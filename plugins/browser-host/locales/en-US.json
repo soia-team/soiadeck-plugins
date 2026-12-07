@@ -1,0 +1,4 @@
+{
+  "plugin.browser_host.name": "Built-in Browser",
+  "plugin.browser_host.desc": "Provides isolated browser sessions, live screencast streams, and takeover controls."
+}

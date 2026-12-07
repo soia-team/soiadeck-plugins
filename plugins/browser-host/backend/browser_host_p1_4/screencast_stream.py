@@ -1,0 +1,268 @@
+"""CDP Page.startScreencast relay with 1-frame latest-slot backpressure over SSE."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from dataclasses import dataclass
+from typing import Any
+
+from .cdp_channel import CdpTransportPort
+
+_LOG = logging.getLogger("browser_host.p1_4.stream")
+
+DEFAULT_DESKTOP_TIER = {"format": "jpeg", "quality": 75, "maxWidth": 1280, "maxHeight": 900, "everyNthFrame": 1}
+MOBILE_RELAY_TIER = {"format": "jpeg", "quality": 50, "maxWidth": 720, "maxHeight": 1280, "everyNthFrame": 2}
+MOBILE_MAX_FRAME_B64_BYTES = 100 * 1024
+DEFAULT_KEEPALIVE_S = 15.0
+
+
+@dataclass(frozen=True)
+class ScreencastFrame:
+    seq: int
+    data_b64: str
+    fmt: str
+    metadata: dict[str, Any]
+    dropped_before: int
+
+
+class LatestFrameSlot:
+    """Single-slot latest-frame ring buffer protecting slow SSE consumers."""
+
+    def __init__(self, *, max_b64_bytes: int | None = None) -> None:
+        self._cond = threading.Condition()
+        self._seq = 0
+        self._latest: ScreencastFrame | None = None
+        self._dropped_total = 0
+        self._closed = False
+        self._max_b64_bytes = max_b64_bytes
+
+    @property
+    def dropped_total(self) -> int:
+        with self._cond:
+            return self._dropped_total
+
+    def publish(self, data_b64: str, fmt: str, metadata: dict[str, Any]) -> bool:
+        if self._max_b64_bytes is not None and len(data_b64.encode("ascii", "ignore")) > self._max_b64_bytes:
+            with self._cond:
+                self._dropped_total += 1
+            return False
+        with self._cond:
+            if self._closed:
+                return False
+            if self._latest is not None:
+                self._dropped_total += 1
+            self._seq += 1
+            self._latest = ScreencastFrame(
+                seq=self._seq,
+                data_b64=data_b64,
+                fmt=fmt,
+                metadata=metadata,
+                dropped_before=self._dropped_total,
+            )
+            self._cond.notify_all()
+            return True
+
+    def take_next(self, timeout_s: float = DEFAULT_KEEPALIVE_S) -> ScreencastFrame | None:
+        with self._cond:
+            if self._latest is None and not self._closed:
+                self._cond.wait(timeout=max(0.05, timeout_s))
+            if self._closed:
+                return None
+            frame = self._latest
+            self._latest = None
+            return frame
+
+    def wake(self) -> None:
+        with self._cond:
+            self._cond.notify_all()
+
+    def close(self) -> None:
+        with self._cond:
+            self._closed = True
+            self._latest = None
+            self._cond.notify_all()
+
+
+class ScreencastRelay:
+    """Manage CDP screencast start/stop refcounts and 1-frame subscriber slots."""
+
+    def __init__(
+        self,
+        transport: CdpTransportPort,
+        *,
+        session_lookup=None,
+    ) -> None:
+        self._cdp = transport
+        self._session_lookup = session_lookup
+        self._lock = threading.Lock()
+        self._subscribers: dict[str, dict[int, LatestFrameSlot]] = {}
+        self._state_subscribers: dict[str, dict[int, list[dict[str, Any]]]] = {}
+        self._next_sub_id = 1
+        self._active_cdp_sessions: set[str] = set()
+        self._unsub_frame = self._cdp.subscribe_event(
+            "Page.screencastFrame", self._on_cdp_screencast_frame
+        )
+
+    def close(self) -> None:
+        self._unsub_frame()
+        with self._lock:
+            sessions = list(self._active_cdp_sessions)
+            for sid_subs in self._subscribers.values():
+                for slot in sid_subs.values():
+                    slot.close()
+            self._subscribers.clear()
+            self._active_cdp_sessions.clear()
+        for sid in sessions:
+            self._stop_cdp_screencast(sid)
+
+    def subscriber_count(self, session_id: str) -> int:
+        with self._lock:
+            return len(self._subscribers.get(session_id, ()))
+
+    def _cdp_target_session(self, session_id: str) -> str | None:
+        if callable(self._session_lookup):
+            record = self._session_lookup(session_id)
+            if record is not None:
+                return getattr(record, "cdp_session_id", None)
+        return None
+
+    def _start_cdp_screencast(self, session_id: str, tier: dict[str, Any]) -> bool:
+        cdp_sid = self._cdp_target_session(session_id)
+        try:
+            self._cdp.call(
+                "Page.startScreencast",
+                {
+                    "format": tier["format"],
+                    "quality": tier["quality"],
+                    "maxWidth": tier["maxWidth"],
+                    "maxHeight": tier["maxHeight"],
+                    "everyNthFrame": tier["everyNthFrame"],
+                },
+                cdp_session_id=cdp_sid,
+            )
+            return True
+        except Exception as exc:  # noqa: BLE001 - report degraded stream without crashing host
+            _LOG.warning(
+                "screencast_start_failed session=%s error=%s",
+                session_id,
+                type(exc).__name__,
+            )
+            return False
+
+    def _stop_cdp_screencast(self, session_id: str) -> None:
+        cdp_sid = self._cdp_target_session(session_id)
+        try:
+            self._cdp.call("Page.stopScreencast", {}, cdp_session_id=cdp_sid, timeout_s=3.0)
+        except Exception as exc:  # noqa: BLE001 - best-effort stop when target closed
+            _LOG.debug(
+                "screencast_stop_ignored session=%s error=%s",
+                session_id,
+                type(exc).__name__,
+            )
+
+    def _on_cdp_screencast_frame(self, event: dict[str, Any]) -> None:
+        params = event.get("params") if isinstance(event, dict) else {}
+        if not isinstance(params, dict):
+            return
+        frame_sid = params.get("sessionId")
+        data_b64 = params.get("data")
+        metadata = params.get("metadata") if isinstance(params.get("metadata"), dict) else {}
+        cdp_sid = event.get("sessionId")
+        if frame_sid is not None:
+            try:
+                self._cdp.call(
+                    "Page.screencastFrameAck",
+                    {"sessionId": frame_sid},
+                    cdp_session_id=cdp_sid,
+                    timeout_s=2.0,
+                )
+            except Exception:  # noqa: BLE001 - target may have navigated/closed
+                pass
+        if not isinstance(data_b64, str) or not data_b64:
+            return
+        with self._lock:
+            target_slots: list[LatestFrameSlot] = []
+            for logical_sid, bucket in self._subscribers.items():
+                mapped_cdp_sid = self._cdp_target_session(logical_sid)
+                if cdp_sid is None or mapped_cdp_sid in (None, cdp_sid):
+                    target_slots.extend(bucket.values())
+        for slot in target_slots:
+            slot.publish(data_b64, "jpeg", metadata)
+
+    def publish_state(self, session_id: str, state_payload: dict[str, Any]) -> None:
+        with self._lock:
+            queues = list(self._state_subscribers.get(session_id, {}).values())
+            slots = list(self._subscribers.get(session_id, {}).values())
+            for q in queues:
+                q.append(dict(state_payload))
+                if len(q) > 16:
+                    del q[:-16]
+        for slot in slots:
+            slot.wake()
+
+    def drain_states(self, session_id: str, sub_id: int) -> list[dict[str, Any]]:
+        with self._lock:
+            q = self._state_subscribers.get(session_id, {}).get(sub_id)
+            if not q:
+                return []
+            items = list(q)
+            q.clear()
+            return items
+
+    def subscribe(
+        self, session_id: str, *, tier_name: str = "desktop"
+    ) -> tuple[int, LatestFrameSlot, list[dict[str, Any]], bool]:
+        max_bytes = MOBILE_MAX_FRAME_B64_BYTES if tier_name == "mobile" else None
+        slot = LatestFrameSlot(max_b64_bytes=max_bytes)
+        state_queue: list[dict[str, Any]] = []
+        tier = MOBILE_RELAY_TIER if tier_name == "mobile" else DEFAULT_DESKTOP_TIER
+        should_start = False
+        with self._lock:
+            sub_id = self._next_sub_id
+            self._next_sub_id += 1
+            bucket = self._subscribers.setdefault(session_id, {})
+            bucket[sub_id] = slot
+            self._state_subscribers.setdefault(session_id, {})[sub_id] = state_queue
+            if session_id not in self._active_cdp_sessions:
+                self._active_cdp_sessions.add(session_id)
+                should_start = True
+        started_ok = True
+        if should_start:
+            started_ok = self._start_cdp_screencast(session_id, tier)
+            if not started_ok:
+                with self._lock:
+                    if not self._subscribers.get(session_id):
+                        self._active_cdp_sessions.discard(session_id)
+        return sub_id, slot, state_queue, started_ok
+
+    def unsubscribe(self, session_id: str, sub_id: int) -> None:
+        should_stop = False
+        with self._lock:
+            bucket = self._subscribers.get(session_id)
+            slot = bucket.pop(sub_id, None) if bucket else None
+            if bucket is not None and not bucket:
+                self._subscribers.pop(session_id, None)
+            state_bucket = self._state_subscribers.get(session_id)
+            if state_bucket is not None:
+                state_bucket.pop(sub_id, None)
+                if not state_bucket:
+                    self._state_subscribers.pop(session_id, None)
+            if not self._subscribers.get(session_id) and session_id in self._active_cdp_sessions:
+                self._active_cdp_sessions.discard(session_id)
+                should_stop = True
+        if slot is not None:
+            slot.close()
+        if should_stop:
+            self._stop_cdp_screencast(session_id)
+
+
+def format_sse_event(event_name: str, data: dict[str, Any], *, event_id: int | None = None) -> bytes:
+    """Encode a single SSE event block cleanly."""
+    lines = []
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
+    lines.append(f"event: {event_name}")
+    lines.append(f"data: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}")
+    return ("\n".join(lines) + "\n\n").encode("utf-8")

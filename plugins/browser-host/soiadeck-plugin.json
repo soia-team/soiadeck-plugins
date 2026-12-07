@@ -1,0 +1,178 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "browser-host",
+  "kind": "product",
+  "version": "0.18.36",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugin.browser_host.name",
+  "description_key": "plugin.browser_host.desc",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 256,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [
+    {
+      "method": "GET",
+      "path": "/api/plugins/browser-host/stream",
+      "operation_class": "stream",
+      "authentication": "local_source",
+      "rate_limit_class": "local-stream",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:read"],
+      "body_limit": 0,
+      "stable_errors": ["request.invalid_payload", "auth.proxy_token_invalid"],
+      "ingress": "local",
+      "may_stream": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/stream",
+      "operation_class": "stream",
+      "authentication": "local_source",
+      "rate_limit_class": "local-stream",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:read"],
+      "body_limit": 0,
+      "stable_errors": ["request.invalid_payload", "auth.proxy_token_invalid"],
+      "ingress": "local",
+      "may_stream": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/input",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 65536,
+      "stable_errors": ["browser.takeover_required", "request.invalid_payload", "cdp.command_failed", "cdp.timeout"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/input",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 65536,
+      "stable_errors": ["browser.takeover_required", "request.invalid_payload", "cdp.command_failed", "cdp.timeout"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/control",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 16384,
+      "stable_errors": ["request.invalid_payload"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/control",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 16384,
+      "stable_errors": ["request.invalid_payload"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/context-menu",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 16384,
+      "stable_errors": ["request.invalid_payload", "cdp.command_failed"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/context-menu",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": ["browser-host.session:write"],
+      "body_limit": 16384,
+      "stable_errors": ["request.invalid_payload", "cdp.command_failed"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/history/clear",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_sensitive",
+      "required_capabilities": ["browser-host.history:write"],
+      "body_limit": 4096,
+      "stable_errors": ["request.invalid_payload"],
+      "ingress": "local"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/browser-host/login-data/clear",
+      "operation_class": "host_action",
+      "authentication": "local_source",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": ["browser-host.profile:write"],
+      "body_limit": 4096,
+      "stable_errors": ["request.confirmation_required", "request.invalid_payload"],
+      "ingress": "local"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "entrypoints": {
+    "backend": "backend/browser_host_p1_4/__main__.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "browser-host.panel",
+      "contribution_type": "workspace_panel",
+      "resource_id": "browser-host.panel"
+    }
+  ],
+  "storage": {
+    "namespace": "browser-host",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": ["browser-profile"]
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": ["zh-CN", "en-US"],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

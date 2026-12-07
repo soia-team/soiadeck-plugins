@@ -1,0 +1,4 @@
+{
+  "plugin.browser_host.name": "内置浏览器",
+  "plugin.browser_host.desc": "提供隔离浏览器会话、实时画面流与接管控制接口。"
+}
