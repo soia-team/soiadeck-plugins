@@ -1,0 +1,7 @@
+{
+  "schema": "soiadeck.plugin-registry/v1",
+  "registry_version": 1,
+  "generated_at": "2026-12-07T00:00:00Z",
+  "publisher_keys_ref": "keys/official-publishers.json",
+  "plugins": []
+}

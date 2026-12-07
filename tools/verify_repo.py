@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Repository verification gates for soia-team/soiadeck-plugins."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".claim-brief"}
+FORBIDDEN_BINARY_SUFFIXES = (".zip", ".key", ".pem", ".priv", ".p8")
+PRIVATE_KEY_MARKERS = (
+    "-----BEGIN " + "PRIVATE KEY-----",
+    "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
+    "-----BEGIN " + "EC PRIVATE KEY-----",
+    "-----BEGIN " + "RSA PRIVATE KEY-----",
+    '"private_' + 'key_b64"',
+    '"secret_' + 'key_b64"',
+)
+LOCAL_PATH_PATTERNS = (
+    re.compile(r"/Us" + r"ers/[A-Za-z0-9._-]+"),
+    re.compile(r"C:\\Us" + r"ers\\[A-Za-z0-9._-]+"),
+)
+SVG_UNSAFE_PATTERNS = (
+    re.compile(r"<script\b", re.IGNORECASE),
+    re.compile(r"javascript:", re.IGNORECASE),
+    re.compile(r"\bon[a-z]+\s*=", re.IGNORECASE),
+)
+REQUIRED_MANIFEST_FIELDS = {
+    "schema",
+    "plugin_id",
+    "kind",
+    "version",
+    "api_version",
+    "host_api",
+    "display_name_key",
+    "description_key",
+    "trust_tier",
+    "runtime",
+    "dependencies",
+    "optional_capabilities",
+    "provides_capabilities",
+    "required_platform_capabilities",
+    "requires",
+    "provides",
+    "interfaces",
+    "settings_schema",
+    "entrypoints",
+    "children",
+    "contributions",
+    "storage",
+    "locales",
+    "lifecycle",
+}
+STDLIB_MODULES = frozenset(getattr(sys, "stdlib_module_names", set()))
+
+
+def _iter_repo_files(repo_root: Path) -> list[Path]:
+    files: list[Path] = []
+    for root, dirs, names in os.walk(repo_root, followlinks=False):
+        root_path = Path(root)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(names):
+            files.append(root_path / name)
+    return files
+
+
+def _check_schemas(repo_root: Path, errors: list[str]) -> None:
+    expected_schemas = (
+        "plugin-manifest-v2.schema.json",
+        "capability-descriptor.schema.json",
+        "official-publishers.schema.json",
+        "registry.schema.json",
+        "revocations.schema.json",
+        "signed-inventory.schema.json",
+    )
+    schemas_dir = repo_root / "schemas"
+    for filename in expected_schemas:
+        schema_path = schemas_dir / filename
+        if not schema_path.is_file():
+            errors.append(f"Missing required schema file: schemas/{filename}")
+            continue
+        try:
+            data = json.loads(schema_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"Invalid JSON in schemas/{filename}: {exc}")
+            continue
+        if not isinstance(data, dict) or "$schema" not in data or "$id" not in data:
+            errors.append(f"Schema missing $schema or $id: schemas/{filename}")
+
+
+def _check_root_json_docs(repo_root: Path, strict_release: bool, errors: list[str]) -> None:
+    publishers_path = repo_root / "keys" / "official-publishers.json"
+    registry_path = repo_root / "registry.json"
+    revocations_path = repo_root / "revocations.json"
+
+    for rel, path in (
+        ("keys/official-publishers.json", publishers_path),
+        ("registry.json", registry_path),
+        ("revocations.json", revocations_path),
+    ):
+        if not path.is_file():
+            errors.append(f"Missing required file: {rel}")
+
+    if publishers_path.is_file():
+        pubs_doc = json.loads(publishers_path.read_text(encoding="utf-8"))
+        if pubs_doc.get("schema") != "soiadeck.official-publishers/v1":
+            errors.append("keys/official-publishers.json schema mismatch")
+        publishers = pubs_doc.get("publishers")
+        if not isinstance(publishers, list) or not publishers:
+            errors.append("keys/official-publishers.json must contain at least one publisher entry")
+        else:
+            for idx, entry in enumerate(publishers):
+                if not isinstance(entry, dict):
+                    errors.append(f"publishers[{idx}] must be an object")
+                    continue
+                if entry.get("algorithm") != "ed25519":
+                    errors.append(f"publishers[{idx}].algorithm must be ed25519")
+                fpr = entry.get("fingerprint", "")
+                if not isinstance(fpr, str) or len(fpr) != 26:
+                    errors.append(f"publishers[{idx}].fingerprint must be 26 characters")
+                status = entry.get("status")
+                if status not in {"placeholder", "active", "rotated", "revoked"}:
+                    errors.append(f"publishers[{idx}].status is invalid: {status}")
+                if strict_release and status == "placeholder":
+                    errors.append(f"publishers[{idx}] is still a placeholder under --strict-release")
+
+    if registry_path.is_file():
+        reg_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+        if reg_doc.get("schema") != "soiadeck.plugin-registry/v1":
+            errors.append("registry.json schema mismatch")
+        if reg_doc.get("publisher_keys_ref") != "keys/official-publishers.json":
+            errors.append("registry.json publisher_keys_ref mismatch")
+
+    if revocations_path.is_file():
+        rev_doc = json.loads(revocations_path.read_text(encoding="utf-8"))
+        if rev_doc.get("schema") != "soiadeck.plugin-revocations/v1":
+            errors.append("revocations.json schema mismatch")
+        if not isinstance(rev_doc.get("revocations"), list):
+            errors.append("revocations.json revocations must be an array")
+
+
+def _check_jsonschema_if_available(repo_root: Path, errors: list[str]) -> None:
+    try:
+        import jsonschema  # type: ignore
+    except ImportError:
+        return
+    pairs = (
+        ("keys/official-publishers.json", "schemas/official-publishers.schema.json"),
+        ("registry.json", "schemas/registry.schema.json"),
+        ("revocations.json", "schemas/revocations.schema.json"),
+    )
+    for data_rel, schema_rel in pairs:
+        data_path = repo_root / data_rel
+        schema_path = repo_root / schema_rel
+        if not data_path.is_file() or not schema_path.is_file():
+            continue
+        data = json.loads(data_path.read_text(encoding="utf-8"))
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        try:
+            jsonschema.Draft202012Validator(schema).validate(data)
+        except jsonschema.ValidationError as exc:
+            errors.append(f"Schema validation failed for {data_rel}: {exc.message}")
+
+
+def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
+    try:
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel_str)
+    except (OSError, UnicodeDecodeError, SyntaxError) as exc:
+        errors.append(f"Failed to parse Python file {rel_str}: {exc}")
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top_mod = alias.name.split(".", 1)[0]
+                if top_mod == "nacl" or (top_mod not in STDLIB_MODULES and not (py_file.parent / f"{top_mod}.py").is_file()):
+                    errors.append(f"Forbidden non-stdlib import '{alias.name}' in {rel_str}:{node.lineno}")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            top_mod = node.module.split(".", 1)[0]
+            if top_mod == "nacl" or (top_mod not in STDLIB_MODULES and not (py_file.parent / f"{top_mod}.py").is_file()):
+                errors.append(f"Forbidden non-stdlib import '{node.module}' in {rel_str}:{node.lineno}")
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
+                errors.append(f"Forbidden builtin call '{node.func.id}' in {rel_str}:{node.lineno}")
+            elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                if node.func.value.id == "os" and node.func.id == "system":
+                    errors.append(f"Forbidden os.system call in {rel_str}:{node.lineno}")
+                if node.func.value.id == "subprocess":
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
+
+
+def _check_plugins(repo_root: Path, errors: list[str]) -> int:
+    plugins_dir = repo_root / "plugins"
+    if not plugins_dir.is_dir():
+        return 0
+    plugin_count = 0
+    for plugin_dir in sorted(plugins_dir.iterdir()):
+        if not plugin_dir.is_dir():
+            continue
+        plugin_count += 1
+        manifest_path = plugin_dir / "soiadeck-plugin.json"
+        if not manifest_path.is_file():
+            errors.append(f"Plugin directory missing soiadeck-plugin.json: plugins/{plugin_dir.name}")
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        missing = sorted(REQUIRED_MANIFEST_FIELDS - set(manifest))
+        if missing:
+            errors.append(f"plugins/{plugin_dir.name} missing manifest fields: {', '.join(missing)}")
+        if manifest.get("schema") != "soiadeck.plugin-manifest/v2":
+            errors.append(f"plugins/{plugin_dir.name} must use soiadeck.plugin-manifest/v2")
+        if manifest.get("plugin_id") != plugin_dir.name:
+            errors.append(f"plugins/{plugin_dir.name} plugin_id mismatch")
+        if manifest.get("runtime") not in {"subprocess", "none"}:
+            errors.append(f"plugins/{plugin_dir.name} runtime must be subprocess or none")
+        mem_limit = manifest.get("memory_limit_mb")
+        if mem_limit is not None and (not isinstance(mem_limit, int) or not 1 <= mem_limit <= 512):
+            errors.append(f"plugins/{plugin_dir.name} memory_limit_mb must be integer in [1, 512]")
+        storage = manifest.get("storage")
+        if isinstance(storage, dict) and storage.get("databases"):
+            errors.append(f"plugins/{plugin_dir.name} third-party custom databases are forbidden (ADR-0021)")
+        for idx, iface in enumerate(manifest.get("interfaces", [])):
+            if isinstance(iface, dict):
+                if iface.get("remote_access") is True or iface.get("ingress", "local") != "local":
+                    errors.append(f"plugins/{plugin_dir.name} interface[{idx}] violates local-only ingress")
+        backend_dir = plugin_dir / "backend"
+        if backend_dir.is_dir():
+            for py_file in sorted(backend_dir.rglob("*.py")):
+                _check_backend_ast(py_file, py_file.relative_to(repo_root).as_posix(), errors)
+        assets_dir = plugin_dir / "assets"
+        if assets_dir.is_dir():
+            for svg_file in sorted(assets_dir.rglob("*.svg")):
+                svg_text = svg_file.read_text(encoding="utf-8", errors="ignore")
+                for pattern in SVG_UNSAFE_PATTERNS:
+                    if pattern.search(svg_text):
+                        errors.append(f"Unsafe SVG content in {svg_file.relative_to(repo_root).as_posix()}")
+    return plugin_count
+
+
+def _check_repo_hygiene(repo_root: Path, errors: list[str]) -> int:
+    files = _iter_repo_files(repo_root)
+    for path in files:
+        rel = path.relative_to(repo_root).as_posix()
+        if path.is_symlink():
+            errors.append(f"Symlinks are forbidden in repository: {rel}")
+            continue
+        if path.suffix.lower() in FORBIDDEN_BINARY_SUFFIXES:
+            errors.append(f"Forbidden binary or key file committed in repository: {rel}")
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        for marker in PRIVATE_KEY_MARKERS:
+            if marker in text:
+                errors.append(f"Forbidden private key marker in {rel}")
+        for pattern in LOCAL_PATH_PATTERNS:
+            if pattern.search(text):
+                errors.append(f"Forbidden local user path in {rel}")
+    return len(files)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify soia-team/soiadeck-plugins repository.")
+    parser.add_argument("--strict-release", action="store_true", help="Disallow placeholder publisher keys")
+    args = parser.parse_args(argv)
+
+    errors: list[str] = []
+    _check_schemas(REPO_ROOT, errors)
+    _check_root_json_docs(REPO_ROOT, args.strict_release, errors)
+    _check_jsonschema_if_available(REPO_ROOT, errors)
+    plugin_count = _check_plugins(REPO_ROOT, errors)
+    file_count = _check_repo_hygiene(REPO_ROOT, errors)
+
+    reg_proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "tools" / "generate_registry.py"), "--check"],
+        capture_output=True,
+        text=True,
+    )
+    if reg_proc.returncode != 0:
+        errors.append(reg_proc.stderr.strip() or reg_proc.stdout.strip() or "generate_registry.py --check failed")
+
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(f"VERIFY_REPO: OK (files={file_count}, plugins={plugin_count})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

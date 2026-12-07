@@ -1,0 +1,60 @@
+name: Repository Verification
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "chore/**"
+      - "plugin/**"
+      - "feat/**"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify repository contracts and hygiene
+        run: python3 tools/verify_repo.py
+      - name: Check canonical registry.json consistency
+        run: python3 tools/generate_registry.py --check
+      - name: Run deterministic packager self-test
+        run: python3 tools/build_package.py --self-test
+      - name: Run offline release preparation self-test
+        run: python3 tools/sign_release.py --self-test
+
+  schema-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install schema validation tool dependency
+        run: python3 -m pip install --no-cache-dir -r tools/requirements-dev.txt
+      - name: Validate root catalogs against Draft 2020-12 JSON Schemas
+        run: |
+          python3 - << 'PY'
+          import json
+          from pathlib import Path
+          import jsonschema
+
+          for data_rel, schema_rel in (
+              ("keys/official-publishers.json", "schemas/official-publishers.schema.json"),
+              ("registry.json", "schemas/registry.schema.json"),
+              ("revocations.json", "schemas/revocations.schema.json"),
+          ):
+              data = json.loads(Path(data_rel).read_text(encoding="utf-8"))
+              schema = json.loads(Path(schema_rel).read_text(encoding="utf-8"))
+              jsonschema.Draft202012Validator(schema).validate(data)
+              print(f"SCHEMA_OK: {data_rel}")
+          PY

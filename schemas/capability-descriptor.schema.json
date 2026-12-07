@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:soiadeck:schema:capability-descriptor:v1",
+  "title": "SoiaDeck versioned capability descriptor",
+  "type": "object",
+  "required": ["capability_id", "contract_version"],
+  "additionalProperties": false,
+  "properties": {
+    "capability_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
+    },
+    "contract_version": {"type": "integer", "minimum": 1}
+  }
+}

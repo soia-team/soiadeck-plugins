@@ -1,0 +1,425 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:soiadeck:schema:plugin-manifest:v2",
+  "title": "SoiaDeck Plugin Manifest Schema v2",
+  "type": "object",
+  "required": [
+    "schema",
+    "plugin_id",
+    "kind",
+    "version",
+    "api_version",
+    "host_api",
+    "display_name_key",
+    "description_key",
+    "trust_tier",
+    "runtime",
+    "dependencies",
+    "optional_capabilities",
+    "provides_capabilities",
+    "required_platform_capabilities",
+    "requires",
+    "provides",
+    "interfaces",
+    "settings_schema",
+    "entrypoints",
+    "children",
+    "contributions",
+    "storage",
+    "locales",
+    "lifecycle"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "soiadeck.plugin-manifest/v2"},
+    "plugin_id": {"$ref": "#/$defs/plugin_id"},
+    "kind": {"enum": ["product", "composite"]},
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+    },
+    "api_version": {"enum": ["soiadeck.plugin/v1", "soiadeck.plugin/v2"]},
+    "host_api": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+(?:(?:,\\s*|\\s+)(?:>=|<=|>|<|=|\\^|~)?[0-9]+\\.[0-9]+\\.[0-9]+)*$"
+    },
+    "display_name_key": {"$ref": "#/$defs/message_key"},
+    "description_key": {"$ref": "#/$defs/message_key"},
+    "trust_tier": {
+      "enum": [
+        "first-party-builtin",
+        "verified-market",
+        "third-party-isolated"
+      ]
+    },
+    "runtime": {"enum": ["builtin", "subprocess", "none"]},
+    "memory_limit_mb": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 512
+    },
+    "dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/plugin_id"}
+    },
+    "optional_capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "urn:soiadeck:schema:capability-descriptor:v1"}
+    },
+    "provides_capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "urn:soiadeck:schema:capability-descriptor:v1"}
+    },
+    "required_platform_capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "urn:soiadeck:schema:capability-descriptor:v1"}
+    },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/requirement_descriptor"}
+    },
+    "provides": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "urn:soiadeck:schema:capability-descriptor:v1"}
+    },
+    "interfaces": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/interface_declaration"}
+    },
+    "settings_schema": {"$ref": "#/$defs/settings_schema_object"},
+    "entrypoints": {"$ref": "#/$defs/entrypoints"},
+    "children": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/plugin_id"}
+    },
+    "contributions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/contribution"}
+    },
+    "storage": {"$ref": "#/$defs/storage"},
+    "locales": {"$ref": "#/$defs/locales"},
+    "lifecycle": {"$ref": "#/$defs/lifecycle_descriptor"}
+  },
+  "$defs": {
+    "plugin_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
+    },
+    "stable_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+$"
+    },
+    "message_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$"
+    },
+    "requirement_descriptor": {
+      "type": "object",
+      "required": ["capability_id", "version_range"],
+      "additionalProperties": false,
+      "properties": {
+        "capability_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)+(?:[:][a-z0-9-]+)?$"
+        },
+        "version_range": {"type": "string", "minLength": 1},
+        "optional": {"type": "boolean"}
+      }
+    },
+    "resource_scope": {
+      "type": "object",
+      "required": ["resource_id", "resource_type"],
+      "additionalProperties": false,
+      "properties": {
+        "resource_id": {"type": "string", "minLength": 1},
+        "resource_type": {"type": "string", "minLength": 1},
+        "default_resource_id": {"type": "string", "minLength": 1}
+      }
+    },
+    "interface_declaration": {
+      "type": "object",
+      "required": [
+        "method",
+        "path",
+        "operation_class",
+        "authentication",
+        "rate_limit_class",
+        "data_classification",
+        "required_capabilities",
+        "body_limit",
+        "stable_errors"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z0-9-]+)+$"
+        },
+        "surface": {"enum": ["main-console", "agent-bridge", "model-router"]},
+        "method": {"enum": ["GET", "POST", "PUT", "DELETE", "PATCH"]},
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/[A-Za-z0-9_./{}-]+$"
+        },
+        "operation_class": {
+          "enum": ["query", "command", "stream", "host_action"]
+        },
+        "audit_class": {
+          "enum": ["query", "command", "stream", "host_action"]
+        },
+        "authentication": {"enum": ["local_source", "local_credential"]},
+        "rate_limit_class": {
+          "enum": [
+            "local-query",
+            "local-command",
+            "local-stream",
+            "local-host-action"
+          ]
+        },
+        "data_classification": {
+          "enum": ["local_internal", "local_sensitive", "user_content"]
+        },
+        "required_capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*\\.[a-z0-9-]+:(?:read|write|execute)$"
+          }
+        },
+        "body_limit": {"type": "integer", "minimum": 0},
+        "stable_errors": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+          }
+        },
+        "ingress": {"enum": ["local", "both"]},
+        "remote_access": {"type": "boolean"},
+        "idempotency": {
+          "enum": [
+            "not_applicable",
+            "natural",
+            "key_required",
+            "optional_client_request_id",
+            "client_message_id"
+          ]
+        },
+        "consistency_guard": {
+          "enum": [
+            "none",
+            "snapshot_version",
+            "immutable_target",
+            "operation_id",
+            "runtime_generation",
+            "server_runtime_snapshot",
+            "turn_id"
+          ]
+        },
+        "content_types": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "resource_scope": {"$ref": "#/$defs/resource_scope"},
+        "may_stream": {"type": "boolean"},
+        "selectors": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "settings_schema_object": {
+      "type": "object",
+      "required": ["type", "properties"],
+      "additionalProperties": true,
+      "properties": {
+        "type": {"const": "object"},
+        "properties": {"type": "object"},
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": {"type": "boolean"}
+      }
+    },
+    "database_declaration": {
+      "type": "object",
+      "required": ["db_id", "path", "object_prefix"],
+      "additionalProperties": false,
+      "properties": {
+        "db_id": {"type": "string", "pattern": "^[a-z][a-z0-9_-]*$"},
+        "path": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(/|$))[A-Za-z0-9._/-]+$"
+        },
+        "object_prefix": {
+          "type": "string",
+          "pattern": "^t_[a-z0-9_]+_$"
+        },
+        "forward_read": {"type": "boolean"}
+      }
+    },
+    "entrypoints": {
+      "type": "object",
+      "required": ["web"],
+      "additionalProperties": false,
+      "properties": {
+        "backend": {"type": "string", "pattern": "^(?:[A-Za-z0-9_./:-]+)?$"},
+        "web": {"type": "string", "pattern": "^(?:[A-Za-z0-9_./-]+)?$"}
+      }
+    },
+    "contribution": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["contribution_id", "contribution_type", "resource_id"],
+          "additionalProperties": false,
+          "properties": {
+            "contribution_id": {"$ref": "#/$defs/stable_id"},
+            "contribution_type": {
+              "enum": [
+                "navigation",
+                "route",
+                "workspace_panel",
+                "settings",
+                "command",
+                "health_card",
+                "notification_type",
+                "attachment_source",
+                "background_task"
+              ]
+            },
+            "resource_id": {"$ref": "#/$defs/stable_id"}
+          }
+        },
+        {"$ref": "#/$defs/composer_action"}
+      ]
+    },
+    "composer_action": {
+      "type": "object",
+      "required": [
+        "contribution_id",
+        "contribution_type",
+        "resource_id",
+        "id",
+        "label",
+        "description",
+        "scope",
+        "handler"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contribution_id": {"$ref": "#/$defs/stable_id"},
+        "contribution_type": {"const": "composer_action"},
+        "resource_id": {"$ref": "#/$defs/stable_id"},
+        "id": {"$ref": "#/$defs/stable_id"},
+        "label": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "description": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z][A-Za-z0-9._-]*$"
+        },
+        "scope": {"enum": ["session", "home", "both"]},
+        "handler": {"$ref": "#/$defs/stable_id"}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": [
+        "namespace",
+        "migration_version",
+        "config_schema_version",
+        "blob_classes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {"$ref": "#/$defs/plugin_id"},
+        "migration_version": {"type": "integer", "minimum": 1},
+        "config_schema_version": {"type": "integer", "minimum": 1},
+        "blob_classes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}
+        },
+        "databases": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/database_declaration"}
+        }
+      }
+    },
+    "locales": {
+      "type": "object",
+      "required": ["default_locale", "supported_locales", "resources"],
+      "additionalProperties": false,
+      "properties": {
+        "default_locale": {"enum": ["zh-CN", "en-US"]},
+        "supported_locales": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"enum": ["zh-CN", "en-US"]}
+        },
+        "resources": {
+          "type": "object",
+          "required": ["zh-CN", "en-US"],
+          "additionalProperties": false,
+          "properties": {
+            "zh-CN": {"const": "locales/zh-CN.json"},
+            "en-US": {"const": "locales/en-US.json"}
+          }
+        }
+      }
+    },
+    "lifecycle_state": {
+      "enum": [
+        "discovered",
+        "verified",
+        "staged",
+        "installed",
+        "disabled",
+        "enabled",
+        "starting",
+        "ready",
+        "degraded",
+        "failed",
+        "quarantined",
+        "update_available",
+        "staged_update",
+        "activated",
+        "rollback",
+        "uninstall_pending",
+        "uninstalled"
+      ]
+    },
+    "lifecycle_descriptor": {
+      "type": "object",
+      "required": ["state_model", "initial_state"],
+      "additionalProperties": false,
+      "properties": {
+        "state_model": {"const": "soiadeck.plugin-lifecycle/v1"},
+        "initial_state": {
+          "$ref": "#/$defs/lifecycle_state",
+          "const": "discovered"
+        }
+      }
+    }
+  }
+}

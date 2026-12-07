@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:soiadeck:schema:plugin-signed-inventory:v1",
+  "title": "SoiaDeck Plugin Package Signed Inventory Schema v1",
+  "type": "object",
+  "required": [
+    "schema",
+    "plugin_id",
+    "version",
+    "host_api",
+    "runtime",
+    "manifest_digest",
+    "package_digest",
+    "files",
+    "signing_status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "soiadeck.plugin-signed-inventory/v1"},
+    "plugin_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z][a-z0-9-]*)*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"
+    },
+    "host_api": {"type": "string", "minLength": 1},
+    "runtime": {"enum": ["subprocess", "none"]},
+    "manifest_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "package_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "files": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "signing_status": {"enum": ["unsigned", "signed"]},
+    "publisher_id": {"type": "string", "minLength": 1},
+    "key_id": {"type": "string", "minLength": 1}
+  }
+}

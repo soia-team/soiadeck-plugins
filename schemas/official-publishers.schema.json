@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:soiadeck:schema:official-publishers:v1",
+  "title": "SoiaDeck Official Publishers Public Key Registry v1",
+  "type": "object",
+  "required": ["schema", "updated_at", "publishers"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "soiadeck.official-publishers/v1"},
+    "updated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "publishers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "publisher_id",
+          "display_name",
+          "key_id",
+          "algorithm",
+          "public_key_b64",
+          "fingerprint",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "publisher_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,62}$"
+          },
+          "display_name": {"type": "string", "minLength": 1},
+          "key_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{2,63}$"
+          },
+          "algorithm": {"const": "ed25519"},
+          "public_key_b64": {"type": "string", "minLength": 16},
+          "fingerprint": {
+            "type": "string",
+            "minLength": 26,
+            "maxLength": 26
+          },
+          "status": {
+            "enum": ["placeholder", "active", "rotated", "revoked"]
+          },
+          "added_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          },
+          "notes": {"type": "string"}
+        }
+      }
+    }
+  }
+}

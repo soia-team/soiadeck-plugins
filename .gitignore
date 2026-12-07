@@ -1,0 +1,23 @@
+# Build & package outputs (never commit binary .zip bundles to Git)
+dist/
+build/
+*.zip
+*.to-sign.json
+*.sig.tmp
+
+# Local environments & Python caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Private keys & secrets (strictly forbidden in repo)
+*.key
+*.pem
+*.priv
+*.p8
+
+# OS & agent scratch files
+.DS_Store
+.claim-brief/
