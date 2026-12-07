@@ -14,6 +14,10 @@
   "optional_capabilities": [],
   "provides_capabilities": [
     {
+      "capability_id": "browser-host.engine",
+      "contract_version": 1
+    },
+    {
       "capability_id": "browser-host.mcp",
       "contract_version": 1
     },
@@ -35,6 +39,10 @@
     }
   ],
   "provides": [
+    {
+      "capability_id": "browser-host.engine",
+      "contract_version": 1
+    },
     {
       "capability_id": "browser-host.mcp",
       "contract_version": 1
@@ -61,7 +69,9 @@
         "auth.authentication_required",
         "permission.capability_denied",
         "resource.scope_denied",
-        "rate_limit.exceeded"
+        "rate_limit.exceeded",
+        "browser.runtime_not_found",
+        "browser.runtime_incompatible"
       ],
       "ingress": "local"
     },
@@ -81,7 +91,9 @@
         "auth.authentication_required",
         "permission.capability_denied",
         "resource.scope_denied",
-        "rate_limit.exceeded"
+        "rate_limit.exceeded",
+        "browser.runtime_not_found",
+        "browser.runtime_incompatible"
       ],
       "ingress": "local"
     },
@@ -89,12 +101,12 @@
       "route_id": "browser-host.session-control",
       "method": "POST",
       "path": "/api/plugins/browser-host/sessions/{session_id}/control",
-      "operation_class": "mutate",
+      "operation_class": "command",
       "authentication": "local_source",
-      "rate_limit_class": "local-mutate",
+      "rate_limit_class": "local-command",
       "data_classification": "local_internal",
       "required_capabilities": [
-        "browser-host.takeover:control"
+        "browser-host.takeover:write"
       ],
       "body_limit": 4096,
       "stable_errors": [

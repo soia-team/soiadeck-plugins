@@ -1,1 +1,1 @@
-"""Official SoiaDeck browser-host plugin backend package."""
+"""Pure-stdlib managed browser host plugin backend."""

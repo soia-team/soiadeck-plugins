@@ -1,6 +1,6 @@
 {
   "plugins.browser_host.title": "Managed Browser Engine",
-  "plugins.browser_host.description": "Workbench managed browser MCP toolset, full human-takeover barrier, and session notification coordinator.",
+  "plugins.browser_host.description": "Anonymous-pipe CDP (--remote-debugging-pipe) browser runtime, SSRF/DNS-rebinding guard, MCP toolset, and full human-takeover barrier for SoiaDeck.",
   "browser-host.takeover_required.title": "Browser takeover required",
   "browser-host.takeover_required.body": "A task requires human intervention in the browser ({{reason}}). Open the session to take over and hand back to the Agent when done."
 }
