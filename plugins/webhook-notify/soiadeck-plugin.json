@@ -20,6 +20,10 @@
     {
       "capability_id": "webhook-notify.delivery:send",
       "contract_version": 1
+    },
+    {
+      "capability_id": "webhook-notify.status:read",
+      "contract_version": 1
     }
   ],
   "required_platform_capabilities": [],
@@ -31,6 +35,10 @@
     },
     {
       "capability_id": "webhook-notify.delivery:send",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "webhook-notify.status:read",
       "contract_version": 1
     }
   ],
