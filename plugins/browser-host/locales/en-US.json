@@ -1,0 +1,4 @@
+{
+  "plugins.browser_host.title": "Managed Browser Engine",
+  "plugins.browser_host.description": "Anonymous-pipe CDP (--remote-debugging-pipe) browser runtime and SSRF/DNS-rebinding guard for SoiaDeck."
+}

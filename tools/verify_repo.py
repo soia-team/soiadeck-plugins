@@ -189,7 +189,7 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
             if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
                 errors.append(f"Forbidden builtin call '{node.func.id}' in {rel_str}:{node.lineno}")
             elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                if node.func.value.id == "os" and node.func.id == "system":
+                if node.func.value.id == "os" and node.func.attr == "system":
                     errors.append(f"Forbidden os.system call in {rel_str}:{node.lineno}")
                 if node.func.value.id == "subprocess":
                     for kw in node.keywords:

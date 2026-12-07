@@ -1,0 +1,535 @@
+"""Managed Chromium engine core: pipe CDP, Context/Tab leases, and runtime guards."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+import threading
+from typing import Any
+
+from .cdp_pipe import CdpPipeClient, sanitize_child_env
+from .chromium_discovery import DiscoveredRuntime, discover_compatible_chromium
+from .errors import BrowserEngineError
+from .security_policy import (
+    HostResolver,
+    UrlSecurityPolicy,
+    ensure_isolated_download_dir,
+    sanitize_download_filename,
+)
+
+MAX_TABS_PER_SESSION = 3
+
+
+def build_chromium_launch_args(
+    *,
+    profile_dir: Path,
+    headless: bool = True,
+    proxy_mode: str = "direct",
+) -> list[str]:
+    """Build hardened Chromium CLI flags enforcing --remote-debugging-pipe and no cert bypass."""
+    args = [
+        "--remote-debugging-pipe",
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-default-apps",
+        "--disable-sync",
+        "--disable-extensions",
+        "--disable-component-update",
+        "--disable-features=Translate,OptimizationHints",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--enforce-webrtc-ip-permission-check",
+    ]
+    if headless:
+        args.append("--headless=new")
+    if proxy_mode == "direct":
+        args.append("--no-proxy-server")
+    return args
+
+
+def _seed_isolated_profile_preferences(profile_dir: Path) -> None:
+    """Create isolated 0700 profile directory with WebRTC non-proxied UDP disabled."""
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(profile_dir, 0o700)
+    default_dir = profile_dir / "Default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(default_dir, 0o700)
+    prefs = {
+        "webrtc": {
+            "ip_handling_policy": "disable_non_proxied_udp",
+            "multiple_routes_enabled": False,
+            "nonproxied_udp_enabled": False,
+        }
+    }
+    prefs_path = default_dir / "Preferences"
+    if not prefs_path.exists():
+        prefs_path.write_text(json.dumps(prefs, separators=(",", ":")), encoding="utf-8")
+        os.chmod(prefs_path, 0o600)
+
+
+@dataclass
+class _SessionState:
+    chat_session_id: str
+    browser_context_id: str
+    owner_mode: str
+    tab_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _TabState:
+    tab_id: str
+    chat_session_id: str
+    target_id: str
+    cdp_session_id: str
+    browser_context_id: str
+    owner_mode: str
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    current_url: str = "about:blank"
+    last_security_error: BrowserEngineError | None = None
+    last_blocked_reason: str | None = None
+    last_download: dict[str, Any] | None = None
+    security_events: list[dict[str, Any]] = field(default_factory=list)
+
+
+class BrowserEngine:
+    """Manages one Chromium process over FD 3/4 pipe with strict isolation and SSRF checks."""
+
+    def __init__(
+        self,
+        *,
+        data_root: Path,
+        configured_executable: str | None = None,
+        proxy_mode: str = "direct",
+        headless: bool = True,
+        protected_ports: tuple[int, ...] = (),
+        resolver: HostResolver | None = None,
+        search_paths: tuple[str, ...] | None = None,
+        env_path: str | None = None,
+        save_dialog_handler: Any = None,
+    ) -> None:
+        self._data_root = data_root.resolve()
+        self._configured_executable = configured_executable
+        self._proxy_mode = proxy_mode if proxy_mode in ("direct", "system") else "direct"
+        self._headless = headless
+        self._search_paths = search_paths
+        self._env_path = env_path
+        self._save_dialog_handler = save_dialog_handler
+        self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
+        self._lock = threading.RLock()
+        self._runtime: DiscoveredRuntime | None = None
+        self._client: CdpPipeClient | None = None
+        self._degraded_error: BrowserEngineError | None = None
+        self._sessions: dict[str, _SessionState] = {}
+        self._tabs: dict[str, _TabState] = {}
+        self._tabs_by_cdp_sid: dict[str, _TabState] = {}
+        self._request_urls: dict[str, tuple[str, str, str]] = {}
+        self._safe_logs: list[str] = []
+
+    def _log_event(self, event: str, **fields: Any) -> None:
+        pairs = " ".join(f"{k}={v}" for k, v in sorted(fields.items()) if v is not None)
+        line = f"{event} {pairs}".strip()
+        with self._lock:
+            self._safe_logs.append(line)
+            if len(self._safe_logs) > 200:
+                del self._safe_logs[:-200]
+
+    @property
+    def logs(self) -> list[str]:
+        """Return redacted English diagnostic log lines."""
+        with self._lock:
+            return list(self._safe_logs)
+
+    @property
+    def launch_args(self) -> list[str]:
+        """Return profile-isolated hardened Chromium CLI arguments."""
+        profile_dir = self._data_root / "profiles" / "engine-default"
+        _seed_isolated_profile_preferences(profile_dir)
+        args = build_chromium_launch_args(
+            profile_dir=profile_dir,
+            headless=self._headless,
+            proxy_mode=self._proxy_mode,
+        )
+        return args
+
+    def health_status(self) -> dict[str, Any]:
+        """Return read-only runtime health status without triggering downloads."""
+        with self._lock:
+            if self._degraded_error is not None:
+                return {
+                    "state": "degraded",
+                    "error": self._degraded_error.to_payload()["error"],
+                    "pipe_transport": True,
+                    "tcp_debug_port": None,
+                }
+            if self._client is not None and self._runtime is not None:
+                return {
+                    "state": "ready",
+                    "runtime_version": self._runtime.version,
+                    "source": self._runtime.source,
+                    "pipe_transport": True,
+                    "tcp_debug_port": None,
+                    "active_sessions": len(self._sessions),
+                    "active_tabs": len(self._tabs),
+                }
+            return {
+                "state": "idle",
+                "pipe_transport": True,
+                "tcp_debug_port": None,
+            }
+
+    def start(self) -> DiscoveredRuntime:
+        """Probe Chromium read-only and boot the --remote-debugging-pipe transport."""
+        with self._lock:
+            if self._client is not None and self._runtime is not None:
+                return self._runtime
+            try:
+                runtime = discover_compatible_chromium(
+                    configured_path=self._configured_executable,
+                    search_paths=self._search_paths,
+                    env_path=self._env_path,
+                    probe_pipe=True,
+                )
+            except BrowserEngineError as exc:
+                self._degraded_error = exc
+                self._log_event("browser_runtime_unavailable", code=exc.code)
+                raise
+
+            profile_dir = self._data_root / "profiles" / "engine-default"
+            _seed_isolated_profile_preferences(profile_dir)
+            cmd = [runtime.executable_path] + build_chromium_launch_args(
+                profile_dir=profile_dir,
+                headless=self._headless,
+                proxy_mode=self._proxy_mode,
+            ) + ["about:blank"]
+            client = CdpPipeClient(
+                cmd,
+                env=sanitize_child_env(allow_proxy_env=(self._proxy_mode == "system")),
+                allow_proxy_env=(self._proxy_mode == "system"),
+                on_event=self._handle_cdp_event,
+            )
+            client.start()
+            try:
+                client.call("Browser.getVersion", timeout=5.0)
+            except BrowserEngineError as exc:
+                client.close()
+                wrapped = (
+                    exc
+                    if exc.code == "browser.runtime_incompatible"
+                    else BrowserEngineError(
+                        "browser.runtime_incompatible",
+                        "Chromium pipe handshake failed after spawn.",
+                        details={"reason": "pipe_handshake_failed"},
+                    )
+                )
+                self._degraded_error = wrapped
+                self._log_event("browser_pipe_start_failed", code=wrapped.code)
+                raise wrapped from exc
+            self._runtime = runtime
+            self._client = client
+            self._degraded_error = None
+            self._log_event("browser_engine_started", source=runtime.source)
+            return runtime
+
+    def open_tab(
+        self,
+        chat_session_id: str,
+        *,
+        url: str = "about:blank",
+        owner_mode: str = "agent",
+    ) -> _TabState:
+        """Create/reuse an isolated session BrowserContext and allocate a leased Tab."""
+        if url != "about:blank":
+            self._policy.validate_url_target(url, resource_type="Document", method="GET")
+        self.start()
+        assert self._client is not None
+
+        with self._lock:
+            sess = self._sessions.get(chat_session_id)
+            if sess is None:
+                ctx_res = self._client.call(
+                    "Target.createBrowserContext",
+                    {"disposeOnDetach": True},
+                )
+                ctx_id = str(ctx_res.get("browserContextId") or "")
+                if not ctx_id:
+                    raise BrowserEngineError("internal_error", "Failed to create isolated BrowserContext.")
+                sess = _SessionState(
+                    chat_session_id=chat_session_id,
+                    browser_context_id=ctx_id,
+                    owner_mode=owner_mode,
+                )
+                self._sessions[chat_session_id] = sess
+            if len(sess.tab_ids) >= MAX_TABS_PER_SESSION:
+                raise BrowserEngineError(
+                    "page_limit",
+                    "Maximum open tabs reached for this session.",
+                    details={"limit": MAX_TABS_PER_SESSION},
+                )
+
+            target_res = self._client.call(
+                "Target.createTarget",
+                {"url": "about:blank", "browserContextId": sess.browser_context_id},
+            )
+            target_id = str(target_res.get("targetId") or "")
+            attach_res = self._client.call(
+                "Target.attachToTarget",
+                {"targetId": target_id, "flatten": True},
+            )
+            cdp_sid = str(attach_res.get("sessionId") or "")
+            tab_id = f"tab-{len(self._tabs) + 1}-{target_id}"
+            tab = _TabState(
+                tab_id=tab_id,
+                chat_session_id=chat_session_id,
+                target_id=target_id,
+                cdp_session_id=cdp_sid,
+                browser_context_id=sess.browser_context_id,
+                owner_mode=owner_mode,
+            )
+            sess.tab_ids.append(tab_id)
+            self._tabs[tab_id] = tab
+            self._tabs_by_cdp_sid[cdp_sid] = tab
+
+        self._configure_tab_security(tab)
+        if url != "about:blank":
+            self.navigate(tab.tab_id, url)
+        return tab
+
+    def _configure_tab_security(self, tab: _TabState) -> None:
+        assert self._client is not None
+        sid = tab.cdp_session_id
+        dl_dir = ensure_isolated_download_dir(self._data_root, tab.chat_session_id)
+        self._client.call("Page.enable", session_id=sid)
+        self._client.call("Network.enable", session_id=sid)
+        self._client.call("Security.enable", session_id=sid)
+        self._client.call("Security.setIgnoreCertificateErrors", {"ignore": False}, session_id=sid)
+        self._client.call("Page.setInterceptFileChooserDialog", {"enabled": True}, session_id=sid)
+        self._client.call(
+            "Browser.setDownloadBehavior",
+            {
+                "behavior": "allowAndName",
+                "downloadPath": str(dl_dir),
+                "browserContextId": tab.browser_context_id,
+                "eventsEnabled": True,
+            },
+        )
+        for perm_name in ("clipboardReadWrite", "clipboardSanitizedWrite", "geolocation", "notifications"):
+            try:
+                self._client.call(
+                    "Browser.setPermission",
+                    {
+                        "permission": {"name": perm_name},
+                        "setting": "denied",
+                        "browserContextId": tab.browser_context_id,
+                    },
+                )
+            except BrowserEngineError:
+                pass
+        self._client.call(
+            "Fetch.enable",
+            {
+                "patterns": [
+                    {"urlPattern": "*", "requestStage": "Request"},
+                    {"urlPattern": "*", "requestStage": "Response"},
+                ]
+            },
+            session_id=sid,
+        )
+
+    def _get_tab(self, tab_id: str) -> _TabState:
+        with self._lock:
+            tab = self._tabs.get(tab_id)
+        if tab is None:
+            raise BrowserEngineError("page_not_found", "Tab does not exist or is already closed.", details={"page_id": tab_id})
+        return tab
+
+    def navigate(self, tab_id: str, url: str) -> dict[str, Any]:
+        """Acquire exclusive tab lock, pre-validate target URL, and navigate via CDP."""
+        tab = self._get_tab(tab_id)
+        if not tab.lock.acquire(blocking=False):
+            raise BrowserEngineError("busy", "Another operation is active on this tab.", retryable=True)
+        try:
+            assert self._client is not None
+            tab.last_security_error = None
+            tab.last_blocked_reason = None
+            host, port, _ips = self._policy.validate_url_target(url, resource_type="Document", method="GET")
+            res = self._client.call("Page.navigate", {"url": url}, session_id=tab.cdp_session_id)
+            if tab.last_security_error is not None:
+                raise tab.last_security_error
+            if res.get("errorText"):
+                err_text = str(res["errorText"])
+                code = "cert_error" if "CERT" in err_text.upper() else "navigation_failed"
+                raise BrowserEngineError(code, "Navigation failed.", retryable=(code == "navigation_failed"), details={"net_error": err_text, "host": host})
+            tab.current_url = url
+            self._log_event("tab_navigated", host=host, port=port)
+            return {"page_id": tab.tab_id, "host": host, "status": "loaded"}
+        finally:
+            tab.lock.release()
+
+    def close_tab(self, tab_id: str) -> None:
+        """Close one leased tab and revoke its map entries."""
+        with self._lock:
+            tab = self._tabs.pop(tab_id, None)
+            if tab is None:
+                return
+            self._tabs_by_cdp_sid.pop(tab.cdp_session_id, None)
+            sess = self._sessions.get(tab.chat_session_id)
+            if sess is not None and tab_id in sess.tab_ids:
+                sess.tab_ids.remove(tab_id)
+        if self._client is not None:
+            try:
+                self._client.call("Target.closeTarget", {"targetId": tab.target_id})
+            except BrowserEngineError:
+                pass
+
+    def close_session(self, chat_session_id: str) -> None:
+        """Dispose one conversation's BrowserContext and all tabs."""
+        with self._lock:
+            sess = self._sessions.pop(chat_session_id, None)
+        if sess is None:
+            return
+        for tab_id in list(sess.tab_ids):
+            self.close_tab(tab_id)
+        if self._client is not None:
+            try:
+                self._client.call("Target.disposeBrowserContext", {"browserContextId": sess.browser_context_id})
+            except BrowserEngineError:
+                pass
+
+    def _handle_cdp_event(self, method: str, params: dict[str, Any], cdp_sid: str | None) -> None:
+        if not cdp_sid:
+            return
+        with self._lock:
+            tab = self._tabs_by_cdp_sid.get(cdp_sid)
+        if tab is None or self._client is None:
+            return
+
+        if method == "Fetch.requestPaused":
+            self._on_fetch_paused(tab, params)
+        elif method == "Network.responseReceived":
+            self._on_network_response(tab, params)
+        elif method == "Network.loadingFailed":
+            err_text = str(params.get("errorText") or "")
+            if "CERT" in err_text.upper():
+                tab.last_security_error = BrowserEngineError(
+                    "cert_error",
+                    "Certificate validation failed; bypass is forbidden.",
+                    details={"net_error": err_text},
+                )
+                self._log_event("cert_error", error=err_text)
+        elif method == "Page.fileChooserOpened":
+            if tab.owner_mode == "agent":
+                tab.last_security_error = BrowserEngineError(
+                    "upload_forbidden",
+                    "File upload dialogs are blocked in agent mode.",
+                )
+                self._client.send_async("Page.handleFileChooser", {"action": "cancel"}, session_id=tab.cdp_session_id)
+                self._log_event("agent_upload_blocked")
+        elif method == "Browser.downloadWillBegin":
+            suggested = str(params.get("suggestedFilename") or "download.bin")
+            try:
+                safe_name = sanitize_download_filename(suggested, mode=tab.owner_mode)
+                staged_path = ensure_isolated_download_dir(self._data_root, tab.chat_session_id) / safe_name
+                if tab.owner_mode != "agent" and callable(self._save_dialog_handler):
+                    chosen = self._save_dialog_handler(safe_name, staged_path)
+                    if chosen is None:
+                        guid = params.get("guid")
+                        if isinstance(guid, str) and guid:
+                            self._client.send_async(
+                                "Browser.cancelDownload",
+                                {"guid": guid, "browserContextId": tab.browser_context_id},
+                            )
+                        staged_path.unlink(missing_ok=True)
+                        tab.last_download = {"cancelled": True, "filename_sanitized": safe_name}
+                        return
+                tab.last_download = {"filename_sanitized": safe_name, "staged": True}
+            except BrowserEngineError as exc:
+                tab.last_security_error = exc
+                tab.security_events.append({"kind": exc.code, **exc.details})
+                guid = params.get("guid")
+                if isinstance(guid, str) and guid:
+                    self._client.send_async(
+                        "Browser.cancelDownload",
+                        {"guid": guid, "browserContextId": tab.browser_context_id},
+                    )
+                self._log_event("download_blocked", code=exc.code, ext=exc.details.get("ext"))
+
+    def _on_fetch_paused(self, tab: _TabState, params: dict[str, Any]) -> None:
+        assert self._client is not None
+        request_id = str(params.get("requestId") or "")
+        req = params.get("request") if isinstance(params.get("request"), dict) else {}
+        req_url = str(req.get("url") or "")
+        req_method = str(req.get("method") or "GET").upper()
+        resource_type = str(params.get("resourceType") or "Other")
+        status_code = params.get("responseStatusCode")
+        if request_id and req_url:
+            self._request_urls[request_id] = (req_url, resource_type, req_method)
+
+        try:
+            if isinstance(status_code, int) and status_code in (301, 302, 303, 307, 308):
+                headers = params.get("responseHeaders") or []
+                location = ""
+                for hdr in headers:
+                    if isinstance(hdr, dict) and str(hdr.get("name") or "").lower() == "location":
+                        location = str(hdr.get("value") or "")
+                        break
+                self._policy.check_redirect_hop(
+                    req_url,
+                    location,
+                    resource_type=resource_type,
+                    method=req_method,
+                )
+            else:
+                self._policy.validate_url_target(
+                    req_url,
+                    resource_type=resource_type,
+                    method=req_method,
+                )
+        except BrowserEngineError as exc:
+            tab.last_security_error = exc
+            tab.last_blocked_reason = str(exc.details.get("reason") or exc.code)
+            tab.security_events.append({"kind": exc.code, **exc.details})
+            self._log_event("fetch_blocked", code=exc.code, reason=tab.last_blocked_reason, method=req_method)
+            self._client.send_async(
+                "Fetch.failRequest",
+                {"requestId": request_id, "errorReason": "BlockedByClient"},
+                session_id=tab.cdp_session_id,
+            )
+            return
+
+        if isinstance(status_code, int):
+            self._client.send_async("Fetch.continueResponse", {"requestId": request_id}, session_id=tab.cdp_session_id)
+        else:
+            self._client.send_async("Fetch.continueRequest", {"requestId": request_id}, session_id=tab.cdp_session_id)
+
+    def _on_network_response(self, tab: _TabState, params: dict[str, Any]) -> None:
+        assert self._client is not None
+        resp = params.get("response") if isinstance(params.get("response"), dict) else {}
+        remote_ip = resp.get("remoteIPAddress")
+        remote_port = resp.get("remotePort")
+        try:
+            self._policy.check_remote_endpoint(
+                str(remote_ip) if remote_ip is not None else None,
+                int(remote_port) if isinstance(remote_port, int) else None,
+            )
+        except BrowserEngineError as exc:
+            tab.last_security_error = exc
+            tab.last_blocked_reason = "dns_rebinding_blocked"
+            tab.security_events.append({"kind": "dns_rebinding_blocked", "code": exc.code})
+            self._log_event("dns_rebinding_blocked", port=remote_port)
+            self._client.send_async("Page.stopLoading", session_id=tab.cdp_session_id)
+
+    def stop(self) -> None:
+        """Dispose all sessions and shut down the Chromium child process."""
+        with self._lock:
+            sids = list(self._sessions)
+        for sid in sids:
+            self.close_session(sid)
+        with self._lock:
+            client = self._client
+            self._client = None
+            self._runtime = None
+        if client is not None:
+            client.close()
