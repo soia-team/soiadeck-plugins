@@ -1,0 +1,197 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "webhook-notify",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.webhook_notify.title",
+  "description_key": "plugins.webhook_notify.description",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 128,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "webhook-notify.notifications:subscribe",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "webhook-notify.delivery:send",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [
+    {
+      "capability_id": "webhook-notify.notifications:subscribe",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "webhook-notify.delivery:send",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "webhook-notify.status",
+      "method": "GET",
+      "path": "/api/plugins/webhook-notify/status",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "webhook-notify.status:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "auth.proxy_token_invalid"
+      ],
+      "ingress": "local"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "notify_needs_me": {
+        "type": "boolean",
+        "title": "Forward Needs-Me Alerts",
+        "description": "Forward permission, question, and held-queue alerts requiring user action.",
+        "default": true
+      },
+      "notify_turn_completed": {
+        "type": "boolean",
+        "title": "Forward Turn Completed",
+        "description": "Forward agent turn completion notifications.",
+        "default": true
+      },
+      "notify_turn_failed": {
+        "type": "boolean",
+        "title": "Forward Turn Failures",
+        "description": "Forward agent turn failure notifications.",
+        "default": true
+      },
+      "app_base_url": {
+        "type": "string",
+        "title": "SoiaDeck Web Base URL",
+        "description": "Optional base URL prepended to jump links (defaults to relative route link).",
+        "maxLength": 256,
+        "default": ""
+      },
+      "feishu_enabled": {
+        "type": "boolean",
+        "title": "Enable Feishu Webhook",
+        "description": "Deliver title and jump link via Feishu custom bot webhook.",
+        "default": false
+      },
+      "feishu_webhook_url": {
+        "type": "string",
+        "title": "Feishu Webhook URL",
+        "description": "Feishu custom bot webhook endpoint (stored as 0600 secret).",
+        "format": "password",
+        "writeOnly": true,
+        "x-soiadeck-secret": true,
+        "maxLength": 512
+      },
+      "feishu_signing_secret": {
+        "type": "string",
+        "title": "Feishu Signing Secret",
+        "description": "Optional Feishu HMAC-SHA256 signing secret (stored as 0600 secret).",
+        "format": "password",
+        "writeOnly": true,
+        "x-soiadeck-secret": true,
+        "maxLength": 256
+      },
+      "wecom_enabled": {
+        "type": "boolean",
+        "title": "Enable WeCom Webhook",
+        "description": "Deliver title and jump link via WeCom group bot webhook.",
+        "default": false
+      },
+      "wecom_webhook_url": {
+        "type": "string",
+        "title": "WeCom Webhook URL",
+        "description": "WeCom group bot webhook endpoint (stored as 0600 secret).",
+        "format": "password",
+        "writeOnly": true,
+        "x-soiadeck-secret": true,
+        "maxLength": 512
+      },
+      "telegram_enabled": {
+        "type": "boolean",
+        "title": "Enable Telegram Bot",
+        "description": "Deliver title and jump link via Telegram Bot sendMessage API.",
+        "default": false
+      },
+      "telegram_bot_token": {
+        "type": "string",
+        "title": "Telegram Bot Token",
+        "description": "Telegram Bot API token (stored as 0600 secret).",
+        "format": "password",
+        "writeOnly": true,
+        "x-soiadeck-secret": true,
+        "maxLength": 256
+      },
+      "telegram_chat_id": {
+        "type": "string",
+        "title": "Telegram Chat ID",
+        "description": "Target Telegram user, group, or channel chat ID.",
+        "maxLength": 128,
+        "default": ""
+      },
+      "telegram_api_base_url": {
+        "type": "string",
+        "title": "Telegram API Base URL",
+        "description": "Telegram Bot API origin (defaults to https://api.telegram.org).",
+        "maxLength": 256,
+        "default": "https://api.telegram.org"
+      }
+    }
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "webhook-notify.settings",
+      "contribution_type": "settings",
+      "resource_id": "webhook-notify.settings"
+    },
+    {
+      "contribution_id": "webhook-notify.health",
+      "contribution_type": "health_card",
+      "resource_id": "webhook-notify.health"
+    }
+  ],
+  "storage": {
+    "namespace": "webhook-notify",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

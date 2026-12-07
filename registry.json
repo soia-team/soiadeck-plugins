@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-07T10:48:31Z",
+  "generated_at": "2026-12-07T11:16:45Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -29,6 +29,32 @@
         }
       ],
       "memory_limit_mb": 384
+    },
+    {
+      "plugin_id": "webhook-notify",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "subprocess",
+      "display_name_key": "plugins.webhook_notify.title",
+      "description_key": "plugins.webhook_notify.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-07T11:05:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip.sig",
+          "size_bytes": 15935,
+          "archive_sha256": "6b97673af1cbad5d9e2a3e2ed4f6e92981cd3feb523f9ee38005dc6bb72078fe",
+          "package_digest": "sha256:abef9ca17193acede15427706c323ff41d35b00e7df5ed7c1dddfbea296d16cc",
+          "manifest_digest": "sha256:fea0576f5805caa81aad656a9b7996d7ead54cc49a00a361dce8b0770931b4cf",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-ed25519-pending",
+          "channel": "official"
+        }
+      ],
+      "memory_limit_mb": 128
     }
   ]
 }
