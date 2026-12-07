@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-07T14:35:00Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/theme-pack-official-v0.1.0/theme-pack-official-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/theme-pack-official-v0.1.0/theme-pack-official-0.1.0.zip.sig",
+      "size_bytes": 5721,
+      "archive_sha256": "b4c903a1de3c610de6b538b1de959334db2186443e0610b5a7ad71aefbe847d5",
+      "package_digest": "sha256:9908e05b1506c3208bf3f43ebdea866cd80599231280d053d2c843a04fcaf982",
+      "manifest_digest": "sha256:fc8777ae53beec69c52312efecfce05581b0156e0a418c74f22b51531b8c0351",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-ed25519-pending",
+      "channel": "official"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" fill="none">
+  <defs>
+    <linearGradient id="skyDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F1714"/>
+      <stop offset="55%" stop-color="#13211C"/>
+      <stop offset="100%" stop-color="#172A23"/>
+    </linearGradient>
+    <radialGradient id="moonGlow" cx="80%" cy="22%" r="36%">
+      <stop offset="0%" stop-color="#5EB89E" stop-opacity="0.26"/>
+      <stop offset="60%" stop-color="#D79E5C" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0F1714" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridgeBackDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1D332B" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#142620" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="ridgeFrontDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#27473B" stop-opacity="0.56"/>
+      <stop offset="100%" stop-color="#10201B" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#skyDark)"/>
+  <rect width="1600" height="1000" fill="url(#moonGlow)"/>
+  <circle cx="1280" cy="220" r="82" fill="#85D0BA" fill-opacity="0.18"/>
+  <path d="M0 710 Q380 560 760 665 T1600 590 L1600 1000 L0 1000 Z" fill="url(#ridgeBackDark)"/>
+  <path d="M0 800 Q460 675 940 770 T1600 680 L1600 1000 L0 1000 Z" fill="url(#ridgeFrontDark)"/>
+</svg>

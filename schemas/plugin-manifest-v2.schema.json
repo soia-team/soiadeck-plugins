@@ -301,7 +301,8 @@
                 "health_card",
                 "notification_type",
                 "attachment_source",
-                "background_task"
+                "background_task",
+                "theme_pack"
               ]
             },
             "resource_id": {"$ref": "#/$defs/stable_id"}
