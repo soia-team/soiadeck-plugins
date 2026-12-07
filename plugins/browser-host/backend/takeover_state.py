@@ -1,0 +1,446 @@
+"""Control state machine, full tool barrier, and sanitized handback summary."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+import re
+import threading
+import time
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .mcp_errors import BrowserToolError
+
+MAX_INFLIGHT_SETTLE_SECONDS = 2.0
+
+# Fail-closed takeover allowlist: during HUMAN_TAKEOVER and AWAITING_HUMAN, only
+# handback requests and pure status queries (no screenshots or DOM reads) are allowed.
+TAKEOVER_ALLOWED_TOOLS = frozenset(
+    {
+        "browser_request_human_takeover",
+        "browser_get_status",
+        "browser_takeover_status",
+    }
+)
+
+SENSITIVE_PATH_HINTS = (
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/auth",
+    "/oauth",
+    "/sso",
+    "/mfa",
+    "/2fa",
+    "/otp",
+    "/captcha",
+    "/challenge",
+    "/checkout",
+    "/payment",
+    "/pay",
+)
+
+SENSITIVE_QUERY_KEYS = frozenset(
+    {
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "code",
+        "password",
+        "passwd",
+        "pwd",
+        "secret",
+        "session",
+        "sid",
+        "cookie",
+        "auth",
+    }
+)
+
+_SENSITIVE_TEXT_PATTERNS = (
+    (re.compile(r"(?i)(password|passwd|pwd|otp|secret|token|cookie)\s*[:=]\s*\S+"), "[REDACTED]"),
+    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"), "[REDACTED]"),
+)
+
+
+class ControlState(str, Enum):
+    """Per-session browser control ownership states."""
+
+    IDLE = "idle"
+    AGENT_ACTIVE = "agent_active"
+    AWAITING_HUMAN = "awaiting_human"
+    HUMAN_TAKEOVER = "human_takeover"
+
+
+def detect_sensitive_reason(
+    *,
+    url: str = "",
+    title: str = "",
+    elements: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+) -> str | None:
+    """Return a bounded takeover reason token if the page indicates login, CAPTCHA, or payment."""
+    parsed = urlsplit(url)
+    path_lower = (parsed.path or "").lower()
+    title_lower = title.lower()
+
+    if any(hint in path_lower for hint in ("/captcha", "/challenge")) or any(
+        word in title_lower for word in ("captcha", "verify you are human", "challenge", "验证码")
+    ):
+        return "captcha"
+    if any(hint in path_lower for hint in ("/checkout", "/payment", "/pay")) or any(
+        word in title_lower for word in ("payment", "checkout", "pay now", "支付", "收银台")
+    ):
+        return "payment"
+    if any(hint in path_lower for hint in ("/login", "/signin", "/sign-in", "/auth", "/oauth", "/sso", "/mfa", "/2fa", "/otp")) or any(
+        word in title_lower for word in ("sign in", "log in", "login", "authenticate", "登录")
+    ):
+        return "login"
+
+    for elem in elements:
+        role = str(elem.get("role", "")).lower()
+        input_type = str(elem.get("input_type", "")).lower()
+        name_lower = str(elem.get("name", "")).lower()
+        if input_type == "password" or "password" in name_lower or "密码" in name_lower:
+            return "login"
+        if role in ("captcha", "challenge") or "captcha" in name_lower or "验证码" in name_lower:
+            return "captcha"
+        if "cvv" in name_lower or "card number" in name_lower or "银行卡" in name_lower:
+            return "payment"
+    return None
+
+
+def sanitize_url(url: str) -> str:
+    """Strip userinfo, sensitive query values, and fragments from a URL before returning to Agent."""
+    if not url:
+        return "about:blank"
+    parsed = urlsplit(url)
+    if parsed.scheme in ("about", "data", "blob"):
+        return f"{parsed.scheme}:redacted" if parsed.scheme != "about" else url
+    netloc = parsed.netloc
+    if "@" in netloc:
+        netloc = netloc.split("@", 1)[1]
+    filtered_q = [
+        (k, "REDACTED" if k.lower() in SENSITIVE_QUERY_KEYS else v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+    ]
+    return urlunsplit((parsed.scheme, netloc, parsed.path, urlencode(filtered_q), ""))
+
+
+def _scrub_text(text: str, *, limit: int = 240) -> str:
+    cleaned = text
+    for pattern, repl in _SENSITIVE_TEXT_PATTERNS:
+        cleaned = pattern.sub(repl, cleaned)
+    cleaned = " ".join(cleaned.split())
+    if len(cleaned) > limit:
+        return cleaned[:limit] + "..."
+    return cleaned
+
+
+def sanitize_element_for_agent(elem: dict[str, Any]) -> dict[str, Any]:
+    """Return an accessible element dict with password inputs and credential values stripped."""
+    role = str(elem.get("role", "generic"))
+    name = str(elem.get("name", ""))
+    input_type = str(elem.get("input_type", "")).lower()
+    autocomplete = str(elem.get("autocomplete", "")).lower()
+    is_secret = (
+        input_type == "password"
+        or "password" in autocomplete
+        or "one-time-code" in autocomplete
+        or any(tok in name.lower() for tok in ("password", "passcode", "otp", "secret", "cvv", "密码", "验证码"))
+    )
+    out: dict[str, Any] = {
+        "ref": str(elem.get("ref", "")),
+        "role": role,
+        "name": _scrub_text(name, limit=120),
+    }
+    if elem.get("disabled") is True:
+        out["disabled"] = True
+    if "value" in elem and elem["value"] is not None:
+        out["value"] = "[REDACTED]" if is_secret else _scrub_text(str(elem["value"]), limit=120)
+    return out
+
+
+def build_sanitized_handback_summary(
+    *,
+    session_id: str,
+    page_id: str | None,
+    url: str,
+    title: str,
+    elements: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+    human_note: str | None = None,
+) -> dict[str, Any]:
+    """Build a secret-free summary after human handback: no cookies, passwords, or screenshots."""
+    sanitized_elements = [sanitize_element_for_agent(item) for item in elements[:30]]
+    summary: dict[str, Any] = {
+        "session_id": session_id,
+        "page_id": page_id,
+        "url": sanitize_url(url),
+        "title": _scrub_text(title, limit=160),
+        "visible_elements_count": len(sanitized_elements),
+        "visible_elements": sanitized_elements,
+    }
+    if human_note is not None and human_note.strip():
+        summary["human_note"] = _scrub_text(human_note.strip(), limit=400)
+    return summary
+
+
+@dataclass
+class InflightCallLease:
+    """Tracks one in-flight atomic agent tool execution against takeover preemption."""
+
+    call_id: int
+    tool_name: str
+    epoch: int
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+
+
+@dataclass
+class _SessionTakeoverState:
+    session_id: str
+    state: ControlState = ControlState.IDLE
+    reason: str | None = None
+    active_page_id: str | None = None
+    epoch: int = 0
+    waiting_request: bool = False
+    wait_outcome: str | None = None
+    handback_note: str | None = None
+    inflight: dict[int, InflightCallLease] = field(default_factory=dict)
+
+
+class TakeoverStateMachine:
+    """Thread-safe takeover barrier enforcing fail-closed read/screenshot/write isolation."""
+
+    def __init__(self, *, settle_timeout_s: float = MAX_INFLIGHT_SETTLE_SECONDS) -> None:
+        self._lock = threading.RLock()
+        self._cond = threading.Condition(self._lock)
+        self._settle_timeout_s = max(0.05, min(float(settle_timeout_s), MAX_INFLIGHT_SETTLE_SECONDS))
+        self._sessions: dict[str, _SessionTakeoverState] = {}
+        self._next_call_id = 1
+        self._logs: list[str] = []
+
+    def _log(self, event: str, **fields: Any) -> None:
+        pairs = " ".join(f"{k}={v}" for k, v in sorted(fields.items()) if v is not None)
+        line = f"{event} {pairs}".strip()
+        with self._lock:
+            self._logs.append(line)
+            if len(self._logs) > 300:
+                del self._logs[:-300]
+
+    @property
+    def logs(self) -> list[str]:
+        """Return safe English state-transition logs without URLs, titles, or secrets."""
+        with self._lock:
+            return list(self._logs)
+
+    def _get_or_create(self, session_id: str) -> _SessionTakeoverState:
+        rec = self._sessions.get(session_id)
+        if rec is None:
+            rec = _SessionTakeoverState(session_id=session_id)
+            self._sessions[session_id] = rec
+        return rec
+
+    def snapshot_state(self, session_id: str) -> dict[str, Any]:
+        """Return current control state snapshot for UI SSE state events or assertions."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            return {
+                "session_id": session_id,
+                "state": rec.state.value,
+                "reason": rec.reason,
+                "active_page_id": rec.active_page_id,
+                "epoch": rec.epoch,
+                "waiting_request": rec.waiting_request,
+            }
+
+    def mark_agent_active(self, session_id: str, *, page_id: str | None = None) -> None:
+        """Promote an idle session to agent_active if not in human takeover."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if rec.state == ControlState.IDLE:
+                rec.state = ControlState.AGENT_ACTIVE
+            if page_id is not None:
+                rec.active_page_id = page_id
+
+    def begin_tool_execution(
+        self,
+        session_id: str,
+        tool_name: str,
+        *,
+        page_id: str | None = None,
+    ) -> InflightCallLease:
+        """Enforce full read/screenshot/write barrier before letting an agent tool run."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if tool_name not in TAKEOVER_ALLOWED_TOOLS and rec.state == ControlState.HUMAN_TAKEOVER:
+                self._log("takeover_barrier_blocked", sid=session_id, tool=tool_name, state=rec.state.value)
+                raise BrowserToolError(
+                    "user_takeover",
+                    "Human takeover is active; all browser reads, screenshots, and writes are blocked until handback.",
+                    retryable=True,
+                    details={"page_id": page_id or rec.active_page_id, "state": rec.state.value},
+                )
+            if tool_name not in TAKEOVER_ALLOWED_TOOLS and rec.state == ControlState.AWAITING_HUMAN:
+                self._log("takeover_barrier_blocked", sid=session_id, tool=tool_name, state=rec.state.value)
+                raise BrowserToolError(
+                    "user_takeover",
+                    "Browser session is awaiting human intervention; wait for handback before continuing.",
+                    retryable=True,
+                    details={
+                        "page_id": page_id or rec.active_page_id,
+                        "state": rec.state.value,
+                        "reason": rec.reason,
+                    },
+                )
+            if rec.state == ControlState.IDLE and tool_name == "browser_open":
+                rec.state = ControlState.AGENT_ACTIVE
+            call_id = self._next_call_id
+            self._next_call_id += 1
+            lease = InflightCallLease(call_id=call_id, tool_name=tool_name, epoch=rec.epoch)
+            rec.inflight[call_id] = lease
+            return lease
+
+    def complete_tool_execution(self, session_id: str, lease: InflightCallLease) -> None:
+        """Ensure an in-flight step cannot bypass a takeover that began during execution."""
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is None:
+                return
+            rec.inflight.pop(lease.call_id, None)
+            self._cond.notify_all()
+            if lease.tool_name not in TAKEOVER_ALLOWED_TOOLS and (
+                lease.cancel_event.is_set()
+                or lease.epoch != rec.epoch
+                or rec.state in (ControlState.HUMAN_TAKEOVER, ControlState.AWAITING_HUMAN)
+            ):
+                raise BrowserToolError(
+                    "user_takeover",
+                    "Execution preempted by human takeover before completion.",
+                    retryable=True,
+                    details={"page_id": rec.active_page_id, "state": rec.state.value},
+                )
+
+    def _preempt_inflight_locked(self, rec: _SessionTakeoverState) -> None:
+        rec.epoch += 1
+        for lease in rec.inflight.values():
+            if lease.tool_name not in TAKEOVER_ALLOWED_TOOLS:
+                lease.cancel_event.set()
+        deadline = time.monotonic() + self._settle_timeout_s
+        while any(l.tool_name not in TAKEOVER_ALLOWED_TOOLS for l in rec.inflight.values()):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            self._cond.wait(timeout=remaining)
+
+    def trigger_awaiting_human(
+        self,
+        session_id: str,
+        *,
+        reason: str,
+        page_id: str | None = None,
+    ) -> bool:
+        """Transition into awaiting_human; return True when newly awaiting human intervention."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if page_id is not None:
+                rec.active_page_id = page_id
+            if rec.state == ControlState.HUMAN_TAKEOVER:
+                return False
+            newly_entered = rec.state != ControlState.AWAITING_HUMAN
+            rec.state = ControlState.AWAITING_HUMAN
+            rec.reason = reason
+            self._preempt_inflight_locked(rec)
+            self._cond.notify_all()
+            self._log("takeover_awaiting_human", sid=session_id, reason=reason, by="signal")
+            return newly_entered
+
+    def enter_takeover(
+        self,
+        session_id: str,
+        *,
+        by: str = "button",
+        reason: str | None = None,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Enter strict human_takeover and preempt any in-flight agent tool calls."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if page_id is not None:
+                rec.active_page_id = page_id
+            rec.state = ControlState.HUMAN_TAKEOVER
+            if reason is not None:
+                rec.reason = reason
+            elif rec.reason is None:
+                rec.reason = "manual"
+            self._preempt_inflight_locked(rec)
+            self._cond.notify_all()
+            self._log("takeover", sid=session_id, page_id=rec.active_page_id, by=by)
+            return self.snapshot_state(session_id)
+
+    def handback(self, session_id: str, *, note: str | None = None) -> dict[str, Any]:
+        """Return control from human_takeover/awaiting_human to agent_active."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            prev = rec.state
+            rec.state = ControlState.AGENT_ACTIVE
+            rec.reason = None
+            rec.handback_note = note
+            if rec.waiting_request:
+                rec.wait_outcome = "handed_back"
+            self._cond.notify_all()
+            self._log("handback", sid=session_id, page_id=rec.active_page_id, prev=prev.value)
+            return self.snapshot_state(session_id)
+
+    def cancel_wait(self, session_id: str) -> dict[str, Any]:
+        """Cancel a pending browser_request_human_takeover wait barrier."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if rec.waiting_request:
+                rec.wait_outcome = "cancelled"
+            if rec.state == ControlState.AWAITING_HUMAN:
+                rec.state = ControlState.AGENT_ACTIVE
+                rec.reason = None
+            self._cond.notify_all()
+            self._log("takeover_wait_cancelled", sid=session_id, state=rec.state.value)
+            return self.snapshot_state(session_id)
+
+    def await_human_handback(self, session_id: str, *, timeout_seconds: float = 300.0) -> tuple[str, str | None]:
+        """Block on explicit browser_request_human_takeover barrier until handback, cancel, or timeout."""
+        deadline = time.monotonic() + max(0.05, float(timeout_seconds))
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            rec.waiting_request = True
+            rec.wait_outcome = None
+            rec.handback_note = None
+            try:
+                while True:
+                    if rec.wait_outcome in ("handed_back", "cancelled"):
+                        outcome = rec.wait_outcome
+                        note = rec.handback_note
+                        rec.handback_note = None
+                        rec.wait_outcome = None
+                        return outcome, note
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        if rec.state == ControlState.AWAITING_HUMAN:
+                            rec.state = ControlState.AGENT_ACTIVE
+                            rec.reason = None
+                        self._log("takeover_wait_timeout", sid=session_id)
+                        return "timeout", None
+                    self._cond.wait(timeout=remaining)
+            finally:
+                rec.waiting_request = False
+
+    def close_session(self, session_id: str) -> None:
+        """Release all waiting barriers and drop state for a closed workbench session."""
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is not None:
+                if rec.waiting_request:
+                    rec.wait_outcome = "cancelled"
+                rec.state = ControlState.IDLE
+                rec.inflight.clear()
+                self._cond.notify_all()
+                self._sessions.pop(session_id, None)
+            self._log("takeover_session_closed", sid=session_id)

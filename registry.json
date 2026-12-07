@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-07T10:07:44Z",
+  "generated_at": "2026-12-07T10:43:37Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -16,13 +16,13 @@
         {
           "version": "0.1.0",
           "host_api": ">=0.18.0 <1.0.0",
-          "released_at": "2026-12-07T00:00:00Z",
+          "released_at": "2026-12-07T09:16:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.sig",
-          "size_bytes": 28747,
-          "archive_sha256": "8c109bd2f349544fb941e33fde25ea6969d17a239bc50c68cc7c206965bade4a",
-          "package_digest": "sha256:d7da2817df32c8a58be38ba541ea2cfaa9188b58cb9fe81c6eba329342313811",
-          "manifest_digest": "sha256:51bed882a952513f274116343f0ce492ca613b8333ce0f7463393d033aa17598",
+          "size_bytes": 51398,
+          "archive_sha256": "6567070282055a1c2c52a32aabbfca5686a20ff3330437a345d2faf1c681ad65",
+          "package_digest": "sha256:80bb465a75c78f784dcb4cd48d9732913893714807d191ec638d9abc2e4f8fe2",
+          "manifest_digest": "sha256:dfad723f8e53222a72f9ed8f322badf68ffce00b01e87711dfa6038e61f806b1",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-ed25519-pending",
           "channel": "official"

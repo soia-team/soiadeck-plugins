@@ -16,13 +16,39 @@
     {
       "capability_id": "browser-host.engine",
       "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.mcp",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.takeover",
+      "contract_version": 1
     }
   ],
-  "required_platform_capabilities": [],
-  "requires": [],
+  "required_platform_capabilities": [
+    {
+      "capability_id": "platform.notifications:emit",
+      "contract_version": 1
+    }
+  ],
+  "requires": [
+    {
+      "capability_id": "platform.notifications:emit",
+      "contract_version": 1
+    }
+  ],
   "provides": [
     {
       "capability_id": "browser-host.engine",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.mcp",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.takeover",
       "contract_version": 1
     }
   ],
@@ -70,6 +96,27 @@
         "browser.runtime_incompatible"
       ],
       "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-control",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/control",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.takeover:write"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "resource.not_found",
+        "validation.invalid_input"
+      ],
+      "ingress": "local"
     }
   ],
   "settings_schema": {
@@ -112,7 +159,7 @@
     {
       "contribution_id": "browser-host.takeover",
       "contribution_type": "notification_type",
-      "resource_id": "browser-host.takeover"
+      "resource_id": "browser-host.takeover_required"
     }
   ],
   "storage": {
