@@ -17,6 +17,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
+from backend.mcp_errors import BrowserToolError
 from backend.mcp_tools import InMemoryStubPageEngine, encode_solid_png, read_png_dimensions
 from backend.p1_3_service import P13BrowserService
 from backend.takeover_notifications import InMemoryNotificationSink
@@ -238,11 +239,19 @@ class P13McpTakeoverTests(unittest.TestCase):
             ("browser_navigate", {"page_id": page_id, "action": "reload"}),
             ("browser_open", {"url": "https://portal.example.test/home"}),
             ("browser_close", {"page_id": page_id}),
+            ("browser_unlisted_experimental_tool", {"page_id": page_id}),
         ]
         for tool_name, args in blocked_calls:
             res = service.dispatcher.call_tool(sid, tool_name, args)
             self.assertTrue(res["isError"], f"{tool_name} should be blocked during human_takeover")
             self.assertEqual(res["structuredContent"]["error"]["code"], "user_takeover")
+
+        # Pure status query allowlist works during human_takeover; unlisted tool is fail-closed.
+        status_lease = service.takeover.begin_tool_execution(sid, "browser_get_status", page_id=page_id)
+        service.takeover.complete_tool_execution(sid, status_lease)
+        with self.assertRaises(BrowserToolError) as unlisted_ctx:
+            service.takeover.begin_tool_execution(sid, "browser_new_unregistered_action", page_id=page_id)
+        self.assertEqual(unlisted_ctx.exception.code, "user_takeover")
 
         # Handback resolves notification idempotently and unlocks agent read/screenshot.
         service.control(sid, action="handback", note="Signed in; password=do-not-leak")
@@ -268,6 +277,12 @@ class P13McpTakeoverTests(unittest.TestCase):
             time.sleep(0.01)
         self.assertTrue(service.takeover.snapshot_state(sid)["waiting_request"])
         self.assertEqual(len(sink.active), 1)
+
+        awaiting_status = service.takeover.begin_tool_execution(sid, "browser_takeover_status", page_id=page_id)
+        service.takeover.complete_tool_execution(sid, awaiting_status)
+        awaiting_unlisted = service.dispatcher.call_tool(sid, "browser_awaiting_unlisted_tool", {"page_id": page_id})
+        self.assertTrue(awaiting_unlisted["isError"])
+        self.assertEqual(awaiting_unlisted["structuredContent"]["error"]["code"], "user_takeover")
 
         service.control(sid, action="takeover", page_id=page_id)
         blocked_mid_wait = service.dispatcher.call_tool(sid, "browser_screenshot", {"page_id": page_id})

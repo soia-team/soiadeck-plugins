@@ -14,20 +14,13 @@ from .mcp_errors import BrowserToolError
 
 MAX_INFLIGHT_SETTLE_SECONDS = 2.0
 
-# During human takeover, ALL agent browser operations (writes, DOM reads, snapshots,
-# screenshots, scrolls, waits, page enumeration) are blocked fail-closed.
-BARRIER_BLOCKED_TOOLS = frozenset(
+# Fail-closed takeover allowlist: during HUMAN_TAKEOVER and AWAITING_HUMAN, only
+# handback requests and pure status queries (no screenshots or DOM reads) are allowed.
+TAKEOVER_ALLOWED_TOOLS = frozenset(
     {
-        "browser_open",
-        "browser_navigate",
-        "browser_screenshot",
-        "browser_snapshot",
-        "browser_pages",
-        "browser_close",
-        "browser_click",
-        "browser_type",
-        "browser_scroll",
-        "browser_wait",
+        "browser_request_human_takeover",
+        "browser_get_status",
+        "browser_takeover_status",
     }
 )
 
@@ -280,7 +273,7 @@ class TakeoverStateMachine:
         """Enforce full read/screenshot/write barrier before letting an agent tool run."""
         with self._lock:
             rec = self._get_or_create(session_id)
-            if tool_name in BARRIER_BLOCKED_TOOLS and rec.state == ControlState.HUMAN_TAKEOVER:
+            if tool_name not in TAKEOVER_ALLOWED_TOOLS and rec.state == ControlState.HUMAN_TAKEOVER:
                 self._log("takeover_barrier_blocked", sid=session_id, tool=tool_name, state=rec.state.value)
                 raise BrowserToolError(
                     "user_takeover",
@@ -288,7 +281,7 @@ class TakeoverStateMachine:
                     retryable=True,
                     details={"page_id": page_id or rec.active_page_id, "state": rec.state.value},
                 )
-            if tool_name in BARRIER_BLOCKED_TOOLS and rec.state == ControlState.AWAITING_HUMAN:
+            if tool_name not in TAKEOVER_ALLOWED_TOOLS and rec.state == ControlState.AWAITING_HUMAN:
                 self._log("takeover_barrier_blocked", sid=session_id, tool=tool_name, state=rec.state.value)
                 raise BrowserToolError(
                     "user_takeover",
@@ -316,7 +309,7 @@ class TakeoverStateMachine:
                 return
             rec.inflight.pop(lease.call_id, None)
             self._cond.notify_all()
-            if lease.tool_name in BARRIER_BLOCKED_TOOLS and (
+            if lease.tool_name not in TAKEOVER_ALLOWED_TOOLS and (
                 lease.cancel_event.is_set()
                 or lease.epoch != rec.epoch
                 or rec.state in (ControlState.HUMAN_TAKEOVER, ControlState.AWAITING_HUMAN)
@@ -331,10 +324,10 @@ class TakeoverStateMachine:
     def _preempt_inflight_locked(self, rec: _SessionTakeoverState) -> None:
         rec.epoch += 1
         for lease in rec.inflight.values():
-            if lease.tool_name in BARRIER_BLOCKED_TOOLS:
+            if lease.tool_name not in TAKEOVER_ALLOWED_TOOLS:
                 lease.cancel_event.set()
         deadline = time.monotonic() + self._settle_timeout_s
-        while any(l.tool_name in BARRIER_BLOCKED_TOOLS for l in rec.inflight.values()):
+        while any(l.tool_name not in TAKEOVER_ALLOWED_TOOLS for l in rec.inflight.values()):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
