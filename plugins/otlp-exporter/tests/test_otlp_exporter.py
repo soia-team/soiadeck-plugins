@@ -200,6 +200,68 @@ class OtlpExporterTests(unittest.TestCase):
             platform.shutdown()
             platform.server_close()
 
+    def test_worker_startup_grace_defers_platform_unreachable_until_expired_or_ready(self) -> None:
+        old_base = os.environ.get("PLUGIN_PLATFORM_BASE_URL")
+        old_tok = os.environ.get("PLUGIN_PLATFORM_OBS_TOKEN")
+        now_box = [100.0]
+
+        with tempfile.TemporaryDirectory(prefix="otlp-grace-") as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            data_dir = root / "data"
+            cfg_dir.mkdir(parents=True)
+            data_dir.mkdir(parents=True)
+            secrets_file = cfg_dir / "secrets.json"
+            (cfg_dir / "settings.json").write_text(
+                json.dumps({"enabled": True, "collector_endpoint": "http://127.0.0.1:4318/v1/traces"}),
+                encoding="utf-8",
+            )
+            os.environ["PLUGIN_PLATFORM_BASE_URL"] = "http://127.0.0.1:9"
+            os.environ["PLUGIN_PLATFORM_OBS_TOKEN"] = "obs-grace-tok"
+            try:
+                worker = ExporterWorker(
+                    data_dir=data_dir,
+                    config_loader=lambda: load_exporter_config(cfg_dir, secrets_file),
+                    startup_grace_seconds=5.0,
+                    monotonic_clock=lambda: now_box[0],
+                )
+                worker._started_at = 100.0
+
+                deferred = worker.export_once(allow_startup_grace=True)
+                self.assertTrue(deferred["ok"])
+                self.assertTrue(deferred["startup_deferred"])
+                self.assertEqual(deferred["export_failures"], 0)
+                self.assertIsNone(deferred["last_error_code"])
+
+                # Manual export_once (e.g. explicit /flush) must still report errors immediately.
+                manual_fail = worker.export_once()
+                self.assertFalse(manual_fail["ok"])
+                self.assertEqual(manual_fail["export_failures"], 1)
+                self.assertEqual(manual_fail["last_error_code"], "platform_unreachable")
+
+                # Once grace expires, background polling counts platform_unreachable too.
+                now_box[0] = 106.0
+                expired_fail = worker.export_once(allow_startup_grace=True)
+                self.assertFalse(expired_fail["ok"])
+                self.assertEqual(expired_fail["export_failures"], 2)
+                self.assertEqual(expired_fail["last_error_code"], "platform_unreachable")
+
+                # If platform has already become ready, even within grace a drop is counted.
+                now_box[0] = 101.0
+                worker._platform_ready = True
+                drop_after_ready = worker.export_once(allow_startup_grace=True)
+                self.assertFalse(drop_after_ready["ok"])
+                self.assertEqual(drop_after_ready["export_failures"], 3)
+            finally:
+                if old_base is None:
+                    os.environ.pop("PLUGIN_PLATFORM_BASE_URL", None)
+                else:
+                    os.environ["PLUGIN_PLATFORM_BASE_URL"] = old_base
+                if old_tok is None:
+                    os.environ.pop("PLUGIN_PLATFORM_OBS_TOKEN", None)
+                else:
+                    os.environ["PLUGIN_PLATFORM_OBS_TOKEN"] = old_tok
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,11 +33,15 @@ class ExporterWorker:
         data_dir: Path,
         config_loader: Callable[[], ExporterConfig] | None = None,
         plugin_version: str = "0.1.0",
+        startup_grace_seconds: float = 5.0,
+        monotonic_clock: Callable[[], float] | None = None,
     ) -> None:
         self._data_dir = data_dir
         self._cursor_file = data_dir / "cursor.json"
         self._plugin_version = plugin_version
         self._config_loader = config_loader or (lambda: load_exporter_config(*resolve_config_paths()))
+        self._startup_grace_seconds = max(0.0, float(startup_grace_seconds))
+        self._monotonic = monotonic_clock or time.monotonic
         self._state_lock = threading.Lock()
         self._export_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -46,6 +50,8 @@ class ExporterWorker:
 
         self._config = self._config_loader()
         self._last_recorded_at, self._seen_ids = self._load_cursor()
+        self._started_at: float | None = None
+        self._platform_ready = False
         self._exported_spans = 0
         self._export_failures = 0
         self._last_export_at: int | None = None
@@ -93,6 +99,7 @@ class ExporterWorker:
         with self._state_lock:
             if self._thread is not None and self._thread.is_alive():
                 return
+            self._started_at = self._monotonic()
             self._stop_event.clear()
             self._thread = threading.Thread(
                 target=self._loop,
@@ -119,17 +126,26 @@ class ExporterWorker:
         self._wake_event.set()
         return self.status_snapshot()
 
+    def _in_startup_grace(self) -> bool:
+        with self._state_lock:
+            if self._platform_ready or self._started_at is None or self._startup_grace_seconds <= 0.0:
+                return False
+            return (self._monotonic() - self._started_at) < self._startup_grace_seconds
+
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             with self._state_lock:
                 enabled = self._config.enabled
                 interval = float(self._config.poll_interval_seconds)
+            wait_seconds = interval
             if enabled:
-                self.export_once()
-            self._wake_event.wait(timeout=interval)
+                res = self.export_once(allow_startup_grace=True)
+                if res.get("startup_deferred"):
+                    wait_seconds = min(0.5, interval)
+            self._wake_event.wait(timeout=wait_seconds)
             self._wake_event.clear()
 
-    def export_once(self) -> dict[str, Any]:
+    def export_once(self, *, allow_startup_grace: bool = False) -> dict[str, Any]:
         """Run one single-flight poll-and-export cycle without propagating errors."""
         if not self._export_lock.acquire(blocking=False):
             return self.status_snapshot()
@@ -149,11 +165,17 @@ class ExporterWorker:
             try:
                 raw_rows = fetch_request_journal(since_ms=last_ts, limit=200)
             except JournalQueryError as exc:
+                if allow_startup_grace and exc.code == "platform_unreachable" and self._in_startup_grace():
+                    _LOGGER.info("otlp journal platform warming up, deferring initial poll")
+                    return {"ok": True, "enabled": True, "exported": 0, "startup_deferred": True, **self.status_snapshot()}
                 _LOGGER.warning("otlp journal fetch failed reason=%s", exc.code)
                 with self._state_lock:
                     self._export_failures += 1
                     self._last_error_code = exc.code
                 return {"ok": False, "enabled": True, "exported": 0, **self.status_snapshot()}
+
+            with self._state_lock:
+                self._platform_ready = True
 
             pending: list[dict[str, Any]] = []
             for row in raw_rows:

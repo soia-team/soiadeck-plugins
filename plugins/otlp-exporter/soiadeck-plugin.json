@@ -109,29 +109,42 @@
     "properties": {
       "enabled": {
         "type": "boolean",
+        "title": "Enable OTLP Export",
+        "description": "Export local platform request metadata spans to an OTLP/HTTP collector.",
         "default": false
       },
       "collector_endpoint": {
         "type": "string",
+        "title": "OTLP/HTTP Traces Endpoint",
+        "description": "Target OTLP/HTTP JSON traces URL (for example, http://127.0.0.1:4318/v1/traces).",
         "default": ""
       },
       "auth_header_name": {
         "type": "string",
+        "title": "Auth Header Name",
+        "description": "Optional HTTP header name used to authenticate with the collector (defaults to Authorization).",
         "default": "Authorization"
       },
       "auth_header_value": {
         "type": "string",
+        "title": "Auth Header Value",
+        "description": "Optional collector credential value sent in the auth header (stored as 0600 secret).",
+        "format": "password",
         "writeOnly": true,
         "x-soiadeck-secret": true
       },
       "poll_interval_seconds": {
         "type": "integer",
+        "title": "Poll Interval (Seconds)",
+        "description": "How frequently to poll the local request journal for new metadata spans (1-300 seconds).",
         "minimum": 1,
         "maximum": 300,
         "default": 2
       },
       "service_name": {
         "type": "string",
+        "title": "OTLP Service Name",
+        "description": "Value reported as OpenTelemetry resource attribute service.name.",
         "default": "soiadeck"
       }
     }
