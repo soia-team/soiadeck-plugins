@@ -1,0 +1,456 @@
+"""Pure-stdlib unit and live HTTP/SSE tests for browser-host P1-4 backend."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import selectors
+import stat
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+_BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+from browser_host_p1_4 import (  # noqa: E402
+    BrowserHostP14Runtime,
+    LatestFrameSlot,
+    PipeCdpTransport,
+    SessionRegistry,
+    start_p1_4_http_server,
+    strip_url_query_and_fragment,
+)
+
+
+class _SyntheticPipeCdpPeer:
+    """Simulated Chromium --remote-debugging-pipe endpoint speaking NUL-delimited JSON-RPC."""
+
+    def __init__(self) -> None:
+        self._h2c_r, self._h2c_w = os.pipe()
+        self._c2h_r, self._c2h_w = os.pipe()
+        os.set_blocking(self._h2c_r, False)
+        os.set_blocking(self._h2c_w, False)
+        os.set_blocking(self._c2h_r, False)
+        os.set_blocking(self._c2h_w, False)
+        self._lock = threading.Lock()
+        self._stop = False
+        self._buf = bytearray()
+        self.calls: list[dict[str, object]] = []
+        self.hit_test_value: dict[str, object] = {
+            "has_selection": False,
+            "can_paste": False,
+            "link_url": None,
+        }
+        self.nav_history: dict[str, object] = {
+            "currentIndex": 1,
+            "entries": [{"id": 10, "url": "https://a.example"}, {"id": 11, "url": "https://b.example"}],
+        }
+        self._cond = threading.Condition()
+        self._thread = threading.Thread(target=self._loop, name="synthetic-cdp-peer", daemon=True)
+        self._thread.start()
+
+    def client_fds(self) -> tuple[int, int]:
+        return self._c2h_r, self._h2c_w
+
+    def close(self) -> None:
+        self._stop = True
+        self._thread.join(timeout=2.0)
+        for fd in (self._h2c_r, self._c2h_w):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    def wait_for_call(self, method: str, *, min_count: int = 1, timeout_s: float = 3.0) -> list[dict[str, object]]:
+        deadline = time.monotonic() + timeout_s
+        with self._cond:
+            while time.monotonic() < deadline:
+                matched = [c for c in self.calls if c["method"] == method]
+                if len(matched) >= min_count:
+                    return matched
+                self._cond.wait(timeout=0.05)
+        return [c for c in self.calls if c["method"] == method]
+
+    def emit_event(self, method: str, params: dict[str, object], *, cdp_session_id: str | None = None) -> None:
+        msg: dict[str, object] = {"method": method, "params": params}
+        if cdp_session_id is not None:
+            msg["sessionId"] = cdp_session_id
+        self._write_frame(msg)
+
+    def _write_frame(self, payload: dict[str, object]) -> None:
+        raw = json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\0"
+        with self._lock:
+            view = memoryview(raw)
+            sent = 0
+            while sent < len(raw):
+                try:
+                    n = os.write(self._c2h_w, view[sent:])
+                    sent += n
+                except BlockingIOError:
+                    time.sleep(0.002)
+
+    def _loop(self) -> None:
+        sel = selectors.DefaultSelector()
+        sel.register(self._h2c_r, selectors.EVENT_READ)
+        try:
+            while not self._stop:
+                for _key, _mask in sel.select(timeout=0.05):
+                    while True:
+                        try:
+                            chunk = os.read(self._h2c_r, 65536)
+                        except BlockingIOError:
+                            break
+                        if not chunk:
+                            return
+                        self._buf.extend(chunk)
+                        self._drain_buf()
+        finally:
+            sel.close()
+
+    def _drain_buf(self) -> None:
+        while True:
+            idx = self._buf.find(b"\0")
+            if idx < 0:
+                return
+            frame = bytes(self._buf[:idx])
+            del self._buf[: idx + 1]
+            if not frame:
+                continue
+            msg = json.loads(frame.decode("utf-8"))
+            method = str(msg.get("method") or "")
+            params = msg.get("params") or {}
+            msg_id = msg.get("id")
+            with self._cond:
+                self.calls.append({"method": method, "params": params, "sessionId": msg.get("sessionId")})
+                self._cond.notify_all()
+            result: dict[str, object] = {}
+            if method == "Runtime.evaluate":
+                result = {"result": {"type": "object", "value": dict(self.hit_test_value)}}
+            elif method == "Page.getNavigationHistory":
+                result = dict(self.nav_history)
+            if msg_id is not None:
+                self._write_frame({"id": msg_id, "result": result})
+
+
+def _read_sse_events(resp: http.client.HTTPResponse, *, count: int, timeout_s: float = 3.0) -> list[dict[str, str]]:
+    events: list[dict[str, str]] = []
+    cur: dict[str, str] = {}
+    deadline = time.monotonic() + timeout_s
+    resp.fp.raw._sock.settimeout(0.2)  # type: ignore[attr-defined]
+    buf = ""
+    while len(events) < count and time.monotonic() < deadline:
+        try:
+            chunk = resp.read1(4096).decode("utf-8", errors="replace")
+        except TimeoutError:
+            continue
+        if not chunk:
+            break
+        buf += chunk
+        while "\n" in buf:
+            line, buf = buf.split("\n", 1)
+            line = line.rstrip("\r")
+            if line == "":
+                if cur:
+                    events.append(cur)
+                    cur = {}
+                    if len(events) >= count:
+                        break
+            elif line.startswith(":"):
+                events.append({"comment": line[1:].strip()})
+                if len(events) >= count:
+                    break
+            elif ":" in line:
+                k, v = line.split(":", 1)
+                cur[k.strip()] = v.lstrip(" ")
+    return events
+
+
+class BrowserHostP14Tests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.tmp.name) / "data"
+        self.profiles_root = self.data_dir / "profiles"
+        self.peer = _SyntheticPipeCdpPeer()
+        read_fd, write_fd = self.peer.client_fds()
+        self.transport = PipeCdpTransport(read_fd, write_fd, close_fds=True)
+        self.registry = SessionRegistry()
+        self.runtime = BrowserHostP14Runtime(
+            self.transport,
+            data_dir=self.data_dir,
+            profiles_root=self.profiles_root,
+            proxy_token="test-proxy-token",
+            keepalive_s=0.15,
+            registry=self.registry,
+        )
+        self.port_file = Path(self.tmp.name) / "plugin.port"
+        self.server, _thread = start_p1_4_http_server(
+            self.runtime, host="127.0.0.1", port=0, port_file=self.port_file
+        )
+        self.port = self.server.server_port
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.runtime.close()
+        self.peer.close()
+        self.tmp.cleanup()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, object] | None = None,
+        *,
+        token: str | None = "test-proxy-token",
+    ) -> tuple[int, dict[str, object]]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        headers: dict[str, str] = {}
+        if token is not None:
+            headers["X-SoiaDeck-Proxy-Token"] = token
+        raw = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            raw = json.dumps(body).encode("utf-8")
+        try:
+            conn.request(method, path, body=raw, headers=headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            return resp.status, data
+        finally:
+            conn.close()
+
+    def test_proxy_token_and_health(self) -> None:
+        self.assertTrue(self.port_file.is_file())
+        self.assertEqual(json.loads(self.port_file.read_text(encoding="utf-8"))["port"], self.port)
+
+        status, body = self._request("GET", "/_internal/health", token="wrong")
+        self.assertEqual(status, 403)
+        self.assertEqual(body["code"], "auth.proxy_token_invalid")
+
+        status, body = self._request("GET", "/_internal/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+
+    def test_sse_stream_backpressure_ack_keepalive_and_stop(self) -> None:
+        self.registry.get_or_create("s1", cdp_session_id="cdp-1", mode="agent_active")
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        resp = None
+        try:
+            conn.request(
+                "GET",
+                "/api/plugins/browser-host/sessions/s1/stream?tier=desktop",
+                headers={"X-SoiaDeck-Proxy-Token": "test-proxy-token"},
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            initial = _read_sse_events(resp, count=1)
+            self.assertEqual(initial[0]["event"], "state")
+            self.assertEqual(json.loads(initial[0]["data"])["mode"], "agent_active")
+
+            starts = self.peer.wait_for_call("Page.startScreencast", min_count=1)
+            self.assertEqual(starts[0]["params"]["quality"], 75)
+            self.assertEqual(starts[0]["params"]["maxWidth"], 1280)
+
+            for idx in range(1, 6):
+                self.peer.emit_event(
+                    "Page.screencastFrame",
+                    {"sessionId": idx, "data": f"frame-{idx}", "metadata": {"timestamp": idx}},
+                    cdp_session_id="cdp-1",
+                )
+
+            acks = self.peer.wait_for_call("Page.screencastFrameAck", min_count=5)
+            self.assertEqual(len(acks), 5)
+
+            collected = _read_sse_events(resp, count=10, timeout_s=0.45)
+            frame_events = [ev for ev in collected if ev.get("event") == "frame"]
+            keepalives = [ev for ev in collected if ev.get("comment") == "keepalive"]
+            self.assertTrue(frame_events)
+            last_frame = json.loads(frame_events[-1]["data"])
+            self.assertEqual(last_frame["data"], "frame-5")
+            self.assertTrue(keepalives)
+        finally:
+            if resp is not None:
+                resp.close()
+            conn.close()
+
+        stops = self.peer.wait_for_call("Page.stopScreencast", min_count=1)
+        self.assertGreaterEqual(len(stops), 1)
+
+    def test_input_gate_takeover_handback_and_context_menu(self) -> None:
+        self.registry.get_or_create(
+            "s2",
+            cdp_session_id="cdp-2",
+            mode="agent_active",
+            viewport_width=1000,
+            viewport_height=500,
+        )
+        for blocked_mode in ("idle", "agent_active", "paused_for_user", "closed"):
+            st = self.registry.get("s2")
+            assert st is not None
+            st.mode = blocked_mode
+            status, payload = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s2/input",
+                {"action": "click", "x": 0.5, "y": 0.5},
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(payload["code"], "browser.takeover_required")
+        self.assertEqual([c for c in self.peer.calls if str(c["method"]).startswith("Input.")], [])
+
+        status, payload = self._request(
+            "POST", "/api/plugins/browser-host/sessions/s2/control", {"action": "takeover"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["state"]["mode"], "human_takeover")
+
+        status, _ = self._request(
+            "POST",
+            "/api/plugins/browser-host/input",
+            {"session_id": "s2", "action": "click", "x": 0.5, "y": 0.4},
+        )
+        self.assertEqual(status, 200)
+        mouse_calls = self.peer.wait_for_call("Input.dispatchMouseEvent", min_count=2)
+        self.assertEqual(mouse_calls[0]["params"]["x"], 500)
+        self.assertEqual(mouse_calls[0]["params"]["y"], 200)
+
+        status, _ = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/s2/input",
+            {"action": "text", "text": "hello"},
+        )
+        self.assertEqual(status, 200)
+        status, _ = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/s2/input",
+            {"action": "nav_back"},
+        )
+        self.assertEqual(status, 200)
+        nav_calls = self.peer.wait_for_call("Page.navigateToHistoryEntry", min_count=1)
+        self.assertEqual(nav_calls[0]["params"]["entryId"], 10)
+
+        self.peer.hit_test_value = {
+            "has_selection": True,
+            "can_paste": True,
+            "link_url": "https://docs.example/page?tab=1",
+        }
+        status, menu = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/s2/context-menu",
+            {"x": 0.2, "y": 0.3},
+        )
+        self.assertEqual(status, 200)
+        ids = [item["id"] for item in menu["items"]]
+        self.assertEqual(ids, ["copy", "paste", "copy_link_address", "open_external_link"])
+        self.assertTrue(all(item["enabled"] for item in menu["items"]))
+
+        self.peer.hit_test_value = {
+            "has_selection": False,
+            "can_paste": False,
+            "link_url": "javascript:alert(1)",
+        }
+        status, menu_bad = self._request(
+            "POST",
+            "/api/plugins/browser-host/context-menu",
+            {"session_id": "s2", "x": 0.2, "y": 0.3},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(menu_bad["items"][2]["enabled"])
+        self.assertIsNone(menu_bad["items"][2]["url"])
+
+        status, handback = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/s2/control",
+            {"action": "handback", "note": "done logging in"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(handback["state"]["mode"], "agent_active")
+
+        status, blocked = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/s2/input",
+            {"action": "click", "x": 0.1, "y": 0.1},
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(blocked["code"], "browser.takeover_required")
+
+    def test_clear_history_0600_no_query_and_clear_login_data(self) -> None:
+        self.assertEqual(
+            strip_url_query_and_fragment("https://user:pass@app.example.com/login?token=sec#hash"),
+            "https://app.example.com/login",
+        )
+        self.runtime.history_store.record_visit(
+            "https://app.example.com/auth?code=secret123#frag", title="Auth"
+        )
+        self.runtime.history_store.record_page_state(
+            "host-1", "s3", "https://app.example.com/auth?code=secret123#frag", title="Auth"
+        )
+        self.assertEqual(stat.S_IMODE(self.runtime.history_store.history_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.runtime.history_store.pages_path.stat().st_mode), 0o600)
+        disk_text = self.runtime.history_store.history_path.read_text(encoding="utf-8")
+        self.assertNotIn("secret123", disk_text)
+        self.assertNotIn("frag", disk_text)
+
+        st = self.registry.get_or_create(
+            "s3",
+            cdp_session_id="cdp-3",
+            mode="agent_active",
+            url="https://app.example.com/auth",
+            evicted_full_url="https://app.example.com/auth?code=secret123",
+        )
+
+        status, cleared = self._request("POST", "/api/plugins/browser-host/history/clear", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(cleared["ok"])
+        self.assertIsNone(st.evicted_full_url)
+        self.assertEqual(json.loads(self.runtime.history_store.history_path.read_text())["entries"], [])
+        self.assertEqual(json.loads(self.runtime.history_store.pages_path.read_text())["pages"], [])
+        self.assertGreaterEqual(len(self.peer.wait_for_call("Page.resetNavigationHistory", min_count=1)), 1)
+
+        default_profile = self.profiles_root / "default"
+        (default_profile / "Local Storage" / "leveldb").mkdir(parents=True)
+        (default_profile / "Cookies").write_text("cookie-db", encoding="utf-8")
+        other_profile = self.profiles_root / "other"
+        other_profile.mkdir(parents=True)
+        (other_profile / "Cookies").write_text("keep-me", encoding="utf-8")
+
+        status, err = self._request(
+            "POST", "/api/plugins/browser-host/login-data/clear", {"profile_id": "default"}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(err["code"], "request.confirmation_required")
+        self.assertTrue((default_profile / "Cookies").exists())
+
+        status, wiped = self._request(
+            "POST",
+            "/api/plugins/browser-host/login-data/clear",
+            {"profile_id": "default", "confirmed": True},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("Cookies", wiped["removed_entries"])
+        self.assertFalse((default_profile / "Cookies").exists())
+        self.assertFalse((default_profile / "Local Storage").exists())
+        self.assertTrue((other_profile / "Cookies").exists())
+        self.assertGreaterEqual(len(self.peer.wait_for_call("Network.clearBrowserCookies", min_count=1)), 1)
+        self.assertGreaterEqual(len(self.peer.wait_for_call("Page.reload", min_count=1)), 1)
+
+    def test_latest_frame_slot_drops_stale_and_enforces_mobile_cap(self) -> None:
+        slot = LatestFrameSlot(max_b64_bytes=16)
+        self.assertFalse(slot.publish("x" * 17, "jpeg", {}))
+        self.assertEqual(slot.dropped_total, 1)
+        self.assertTrue(slot.publish("f1", "jpeg", {}))
+        self.assertTrue(slot.publish("f2", "jpeg", {}))
+        frame = slot.take_next(timeout_s=0.1)
+        self.assertIsNotNone(frame)
+        assert frame is not None
+        self.assertEqual(frame.data_b64, "f2")
+        self.assertEqual(slot.dropped_total, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

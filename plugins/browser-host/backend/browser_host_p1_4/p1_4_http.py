@@ -1,0 +1,364 @@
+"""Standalone pure-stdlib HTTP and SSE server for P1-4 browser host routes."""
+
+from __future__ import annotations
+
+import hmac
+import http.server
+import json
+import logging
+import os
+import re
+import selectors
+import socket
+import socketserver
+import threading
+import time
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from .cdp_channel import CdpCommandError, CdpTransportPort
+from .clear_data import BrowserDataCleaner, BrowserHistoryStore
+from .input_control import InputControlService, SessionRegistry
+from .screencast_stream import DEFAULT_KEEPALIVE_S, ScreencastRelay, format_sse_event
+
+_LOG = logging.getLogger("browser_host.p1_4.http")
+
+API_PREFIX = "/api/plugins/browser-host"
+MAX_BODY_BYTES = 256 * 1024
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_SESSION_ROUTE_RE = re.compile(
+    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|input|control|context-menu|history/clear|login-data/clear)$"
+)
+
+
+class NullCdpTransport:
+    """Fail-closed transport used when no CDP pipe has been attached yet."""
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        cdp_session_id: str | None = None,
+        timeout_s: float = 10.0,
+    ) -> dict[str, Any]:
+        del params, cdp_session_id, timeout_s
+        raise CdpCommandError(f"CDP pipe is not attached for {method}")
+
+    def subscribe_event(self, method: str, callback) -> Any:
+        del method, callback
+        return lambda: None
+
+    def close(self) -> None:
+        return None
+
+
+class BrowserHostP14Runtime:
+    """Wire CDP transport, session registry, screencast relay, input, and cleaners."""
+
+    def __init__(
+        self,
+        transport: CdpTransportPort,
+        *,
+        data_dir: Path,
+        profiles_root: Path | None = None,
+        proxy_token: str = "",
+        keepalive_s: float = DEFAULT_KEEPALIVE_S,
+        registry: SessionRegistry | None = None,
+    ) -> None:
+        self.transport = transport
+        self.data_dir = Path(data_dir)
+        self.profiles_root = Path(profiles_root) if profiles_root is not None else (self.data_dir / "profiles")
+        self.proxy_token = proxy_token.strip()
+        self.keepalive_s = max(0.05, float(keepalive_s))
+        self.shutdown_event = threading.Event()
+        self.registry = registry or SessionRegistry()
+        self.history_store = BrowserHistoryStore(self.data_dir)
+        self.relay = ScreencastRelay(self.transport, session_lookup=self.registry.get)
+        self.input_service = InputControlService(
+            self.transport,
+            self.registry,
+            on_state_change=self.relay.publish_state,
+        )
+        self.cleaner = BrowserDataCleaner(
+            self.transport,
+            self.registry,
+            self.history_store,
+            self.profiles_root,
+            on_state_change=self.relay.publish_state,
+        )
+
+    def close(self) -> None:
+        self.shutdown_event.set()
+        self.relay.close()
+        self.transport.close()
+
+
+class _P14ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: type[http.server.BaseHTTPRequestHandler],
+        runtime: BrowserHostP14Runtime,
+    ) -> None:
+        self.runtime = runtime
+        super().__init__(server_address, handler_cls)
+
+
+def _error_payload(code: str, message: str) -> dict[str, Any]:
+    return {"code": code, "error": {"code": code, "message": message}}
+
+
+class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - BaseHTTPRequestHandler API
+        del format, args
+
+    @property
+    def _runtime(self) -> BrowserHostP14Runtime:
+        return self.server.runtime  # type: ignore[attr-defined]
+
+    def _authorized(self) -> bool:
+        expected = self._runtime.proxy_token
+        if not expected:
+            return True
+        provided = (self.headers.get("X-SoiaDeck-Proxy-Token") or "").strip()
+        return bool(provided) and hmac.compare_digest(provided, expected)
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+        self.wfile.flush()
+
+    def _read_json_body(self) -> tuple[bool, dict[str, Any]]:
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send_json(400, _error_payload("request.invalid_payload", "Invalid Content-Length"))
+            return False, {}
+        if length < 0 or length > MAX_BODY_BYTES:
+            self._send_json(413, _error_payload("request.payload_too_large", "Payload exceeds limit"))
+            return False, {}
+        raw = self.rfile.read(length) if length > 0 else b""
+        if not raw.strip():
+            return True, {}
+        try:
+            decoded = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(400, _error_payload("request.invalid_payload", "Malformed JSON body"))
+            return False, {}
+        if not isinstance(decoded, dict):
+            self._send_json(400, _error_payload("request.invalid_payload", "JSON body must be an object"))
+            return False, {}
+        return True, decoded
+
+    def _resolve_route(
+        self, path: str, query: dict[str, list[str]], body: dict[str, Any] | None = None
+    ) -> tuple[str | None, str | None]:
+        matched = _SESSION_ROUTE_RE.match(path)
+        if matched:
+            return matched.group(2), matched.group(1)
+        if not path.startswith(API_PREFIX + "/"):
+            return None, None
+        action = path[len(API_PREFIX) + 1 :]
+        if action not in {"stream", "input", "control", "context-menu", "history/clear", "login-data/clear"}:
+            return None, None
+        sid = (query.get("session_id") or [None])[0]
+        if not sid and isinstance(body, dict):
+            raw_sid = body.get("session_id")
+            if isinstance(raw_sid, str) and raw_sid.strip():
+                sid = raw_sid.strip()
+        return action, (sid or "default")
+
+    def _peer_closed(self) -> bool:
+        sock = getattr(self, "connection", None)
+        if sock is None:
+            return True
+        sel = selectors.DefaultSelector()
+        try:
+            sel.register(sock, selectors.EVENT_READ)
+            if not sel.select(timeout=0):
+                return False
+            return sock.recv(1, socket.MSG_PEEK) == b""
+        except OSError:
+            return True
+        finally:
+            try:
+                sel.close()
+            except OSError:
+                pass
+
+    def _handle_stream(self, session_id: str, query: dict[str, list[str]]) -> None:
+        if not _SESSION_ID_RE.match(session_id):
+            self._send_json(400, _error_payload("request.invalid_payload", "Invalid session_id"))
+            return
+        tier = (query.get("tier") or ["desktop"])[0]
+        if tier not in ("desktop", "mobile"):
+            tier = "desktop"
+        state = self._runtime.registry.get_or_create(session_id)
+        sub_id, slot, _, _started_ok = self._runtime.relay.subscribe(session_id, tier_name=tier)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-transform")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        try:
+            self.wfile.write(format_sse_event("state", state.to_state_event()))
+            self.wfile.flush()
+            last_emit = time.monotonic()
+            keepalive_s = self._runtime.keepalive_s
+            while not self._runtime.shutdown_event.is_set():
+                if self._peer_closed():
+                    break
+                pending_states = self._runtime.relay.drain_states(session_id, sub_id)
+                for st_payload in pending_states:
+                    self.wfile.write(format_sse_event("state", st_payload))
+                    self.wfile.flush()
+                    last_emit = time.monotonic()
+                remaining = max(0.05, keepalive_s - (time.monotonic() - last_emit))
+                frame = slot.take_next(timeout_s=min(0.25, remaining))
+                if self._runtime.shutdown_event.is_set():
+                    break
+                if frame is not None:
+                    self.wfile.write(
+                        format_sse_event(
+                            "frame",
+                            {
+                                "seq": frame.seq,
+                                "format": frame.fmt,
+                                "data": frame.data_b64,
+                                "metadata": frame.metadata,
+                                "dropped_before": frame.dropped_before,
+                            },
+                            event_id=frame.seq,
+                        )
+                    )
+                    self.wfile.flush()
+                    last_emit = time.monotonic()
+                    continue
+                pending_states = self._runtime.relay.drain_states(session_id, sub_id)
+                if pending_states:
+                    for st_payload in pending_states:
+                        self.wfile.write(format_sse_event("state", st_payload))
+                    self.wfile.flush()
+                    last_emit = time.monotonic()
+                    continue
+                if time.monotonic() - last_emit >= keepalive_s:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    last_emit = time.monotonic()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            self._runtime.relay.unsubscribe(session_id, sub_id)
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if not self._authorized():
+            self._send_json(403, _error_payload("auth.proxy_token_invalid", "Invalid proxy token"))
+            return
+        if path == "/_internal/health":
+            self._send_json(200, {"ok": True, "plugin_id": "browser-host", "module": "p1_4"})
+            return
+        query = parse_qs(parsed.query)
+        action, sid = self._resolve_route(path, query)
+        if action == "stream" and sid is not None:
+            self._handle_stream(sid, query)
+            return
+        self._send_json(404, _error_payload("request.not_found", "Route not found"))
+
+    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        if not self._authorized():
+            self._send_json(403, _error_payload("auth.proxy_token_invalid", "Invalid proxy token"))
+            return
+        ok, body = self._read_json_body()
+        if not ok:
+            return
+        if path == "/_internal/config":
+            self._send_json(200, {"ok": True})
+            return
+        query = parse_qs(parsed.query)
+        action, sid = self._resolve_route(path, query, body)
+        if action is None or sid is None:
+            self._send_json(404, _error_payload("request.not_found", "Route not found"))
+            return
+        if not _SESSION_ID_RE.match(sid):
+            self._send_json(400, _error_payload("request.invalid_payload", "Invalid session_id"))
+            return
+        if action == "input":
+            status, payload = self._runtime.input_service.handle_input(sid, body)
+            self._send_json(status, payload)
+            return
+        if action == "control":
+            status, payload = self._runtime.input_service.handle_control(sid, body)
+            self._send_json(status, payload)
+            return
+        if action == "context-menu":
+            status, payload = self._runtime.input_service.handle_context_menu(sid, body)
+            self._send_json(status, payload)
+            return
+        if action == "history/clear":
+            status, payload = self._runtime.cleaner.clear_history()
+            self._send_json(status, payload)
+            return
+        if action == "login-data/clear":
+            profile_id = str(body.get("profile_id") or "default")
+            confirmed = body.get("confirmed") is True
+            status, payload = self._runtime.cleaner.clear_login_data(
+                profile_id=profile_id, confirmed=confirmed
+            )
+            self._send_json(status, payload)
+            return
+        self._send_json(404, _error_payload("request.not_found", "Route not found"))
+
+
+def write_port_file_atomic(port_file: Path, port: int) -> None:
+    port_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = port_file.with_name(f".{port_file.name}.{os.getpid()}.tmp")
+    payload = json.dumps({"port": int(port)}).encode("utf-8") + b"\n"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        view = memoryview(payload)
+        sent = 0
+        while sent < len(payload):
+            sent += os.write(fd, view[sent:])
+    finally:
+        os.close(fd)
+    os.replace(tmp, port_file)
+
+
+def start_p1_4_http_server(
+    runtime: BrowserHostP14Runtime,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    port_file: Path | None = None,
+) -> tuple[_P14ThreadingHTTPServer, threading.Thread]:
+    """Bind the P1-4 HTTP/SSE server, write optional port file, and start serving."""
+    server = _P14ThreadingHTTPServer((host, port), _P14RequestHandler, runtime)
+    if port_file is not None:
+        write_port_file_atomic(port_file, server.server_port)
+    thread = threading.Thread(
+        target=server.serve_forever,
+        name="browser-host-p1-4-http",
+        daemon=True,
+    )
+    thread.start()
+    _LOG.info("p1_4_http_started host=%s port=%d", host, server.server_port)
+    return server, thread

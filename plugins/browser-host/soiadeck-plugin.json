@@ -24,6 +24,10 @@
     {
       "capability_id": "browser-host.takeover",
       "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.stream",
+      "contract_version": 1
     }
   ],
   "required_platform_capabilities": [
@@ -49,6 +53,10 @@
     },
     {
       "capability_id": "browser-host.takeover",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.stream",
       "contract_version": 1
     }
   ],
@@ -98,6 +106,102 @@
       "ingress": "local"
     },
     {
+      "route_id": "browser-host.stream-flat",
+      "method": "GET",
+      "path": "/api/plugins/browser-host/stream",
+      "operation_class": "stream",
+      "authentication": "local_source",
+      "rate_limit_class": "local-stream",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "request.invalid_payload",
+        "auth.proxy_token_invalid"
+      ],
+      "ingress": "local",
+      "may_stream": true
+    },
+    {
+      "route_id": "browser-host.session-stream",
+      "method": "GET",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/stream",
+      "operation_class": "stream",
+      "authentication": "local_source",
+      "rate_limit_class": "local-stream",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "request.invalid_payload",
+        "auth.proxy_token_invalid"
+      ],
+      "ingress": "local",
+      "may_stream": true
+    },
+    {
+      "route_id": "browser-host.input-flat",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/input",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 65536,
+      "stable_errors": [
+        "browser.takeover_required",
+        "request.invalid_payload",
+        "cdp.command_failed",
+        "cdp.timeout"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-input",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/input",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 65536,
+      "stable_errors": [
+        "browser.takeover_required",
+        "request.invalid_payload",
+        "cdp.command_failed",
+        "cdp.timeout"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.control-flat",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/control",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.takeover:write"
+      ],
+      "body_limit": 16384,
+      "stable_errors": [
+        "request.invalid_payload",
+        "validation.invalid_input"
+      ],
+      "ingress": "local"
+    },
+    {
       "route_id": "browser-host.session-control",
       "method": "POST",
       "path": "/api/plugins/browser-host/sessions/{session_id}/control",
@@ -115,6 +219,77 @@
         "resource.scope_denied",
         "resource.not_found",
         "validation.invalid_input"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.context-menu-flat",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/context-menu",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 16384,
+      "stable_errors": [
+        "request.invalid_payload",
+        "cdp.command_failed"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-context-menu",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/context-menu",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 16384,
+      "stable_errors": [
+        "request.invalid_payload",
+        "cdp.command_failed"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.history-clear",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/history/clear",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "browser-host.history:write"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "request.invalid_payload"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.login-data-clear",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/login-data/clear",
+      "operation_class": "host_action",
+      "authentication": "local_source",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "browser-host.profile:write"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "request.confirmation_required",
+        "request.invalid_payload"
       ],
       "ingress": "local"
     }
