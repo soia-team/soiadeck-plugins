@@ -22,6 +22,8 @@ BLOCKED_SCHEMES = frozenset(
 )
 
 BLOCKED_HOSTNAMES = frozenset({"localhost", "ip6-localhost", "ip6-loopback", "metadata.google.internal"})
+BLOCKED_DOMAIN_SUFFIXES = (".localhost", ".internal", ".local", ".lan", ".home.arpa")
+TUN_FAKE_IP_NET = ipaddress.ip_network("198.18.0.0/15")
 
 BLOCKED_IPV4_NETS = (
     ipaddress.ip_network("0.0.0.0/8"),
@@ -107,7 +109,35 @@ def _unwrap_embedded_ipv4(ip: ipaddress.IPv6Address) -> list[ipaddress.IPv4Addre
     return embedded
 
 
-def is_blocked_ip(raw_ip: str) -> tuple[bool, str | None]:
+def is_tun_fake_ip_eligible_host(raw_host: str) -> bool:
+    """Allow RFC 2544 TUN Fake-IP resolution only for non-literal multi-label public domains."""
+    cleaned = raw_host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    if not cleaned:
+        return False
+    host_no_zone = cleaned.split("%", 1)[0]
+    try:
+        ipaddress.ip_address(host_no_zone)
+    except ValueError:
+        pass
+    else:
+        return False
+    try:
+        host = _normalize_ascii_host(cleaned)
+    except BrowserEngineError:
+        return False
+    if (
+        "." not in host
+        or host in BLOCKED_HOSTNAMES
+        or any(host.endswith(suffix) for suffix in BLOCKED_DOMAIN_SUFFIXES)
+        or _try_parse_nonstandard_ipv4(host) is not None
+    ):
+        return False
+    return True
+
+
+def is_blocked_ip(raw_ip: str, *, allow_tun_fake_ip: bool = False) -> tuple[bool, str | None]:
     """Return ``(blocked, reason)`` for any literal IPv4/IPv6 string."""
     cleaned = raw_ip.strip()
     if cleaned.startswith("[") and cleaned.endswith("]"):
@@ -120,6 +150,8 @@ def is_blocked_ip(raw_ip: str) -> tuple[bool, str | None]:
         return True, "invalid_ip"
 
     if isinstance(ip_obj, ipaddress.IPv4Address):
+        if allow_tun_fake_ip and ip_obj in TUN_FAKE_IP_NET:
+            return False, None
         if any(ip_obj in net for net in BLOCKED_IPV4_NETS) or (
             ip_obj.is_private
             or ip_obj.is_loopback
@@ -285,7 +317,7 @@ class UrlSecurityPolicy:
             return host_no_zone, port, [host_no_zone]
 
         host = _normalize_ascii_host(cleaned)
-        if host in BLOCKED_HOSTNAMES or host.endswith(".localhost") or host.endswith(".internal"):
+        if host in BLOCKED_HOSTNAMES or any(host.endswith(suffix) for suffix in BLOCKED_DOMAIN_SUFFIXES):
             raise BrowserEngineError(
                 "url_blocked",
                 "Target hostname resolves to a restricted local/internal domain.",
@@ -320,8 +352,9 @@ class UrlSecurityPolicy:
                 retryable=True,
                 details={"reason": "dns_empty", "host": host},
             )
+        allow_fake_ip = is_tun_fake_ip_eligible_host(host)
         for addr in resolved:
-            blocked, reason = is_blocked_ip(addr)
+            blocked, reason = is_blocked_ip(addr, allow_tun_fake_ip=allow_fake_ip)
             if blocked:
                 raise BrowserEngineError(
                     "url_blocked",
