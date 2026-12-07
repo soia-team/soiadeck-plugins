@@ -1,4 +1,4 @@
 # Development, CI schema check, and offline Owner signing dependencies ONLY.
 # NEVER install or import these packages inside plugins/*/backend/.
 PyNaCl==1.6.2
-jsonschema>=4.23,<5
+jsonschema==4.23.0
