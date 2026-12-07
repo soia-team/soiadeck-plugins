@@ -1,0 +1,4 @@
+{
+  "plugins.webhook_notify.title": "Webhook Notification Channels",
+  "plugins.webhook_notify.description": "Push needs-me alerts, turn completions, and failures to Feishu, WeCom, and Telegram using title and jump link only without transmitting session bodies or secrets."
+}
