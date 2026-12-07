@@ -1,0 +1,4 @@
+{
+  "plugins.browser_host.title": "受管浏览器引擎",
+  "plugins.browser_host.description": "基于匿名管道 CDP（--remote-debugging-pipe）的作业台浏览器托管与安全隔离核心。"
+}
