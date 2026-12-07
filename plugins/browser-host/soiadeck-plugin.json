@@ -150,6 +150,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 65536,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "browser.takeover_required",
         "request.invalid_payload",
@@ -170,6 +171,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 65536,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "browser.takeover_required",
         "request.invalid_payload",
@@ -190,6 +192,7 @@
         "browser-host.takeover:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "validation.invalid_input"
@@ -208,6 +211,7 @@
         "browser-host.takeover:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "auth.authentication_required",
         "permission.capability_denied",
@@ -229,6 +233,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "cdp.command_failed"
@@ -247,6 +252,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "cdp.command_failed"
@@ -265,6 +271,7 @@
         "browser-host.history:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload"
       ],
@@ -282,6 +289,7 @@
         "browser-host.profile:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.confirmation_required",
         "request.invalid_payload"

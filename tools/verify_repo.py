@@ -287,6 +287,14 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
             if isinstance(iface, dict):
                 if iface.get("remote_access") is True or iface.get("ingress", "local") != "local":
                     errors.append(f"plugins/{plugin_dir.name} interface[{idx}] violates local-only ingress")
+                op_class = iface.get("operation_class")
+                if op_class in {"command", "host_action"}:
+                    eff_idem = iface.get("idempotency") or "key_required"
+                    stable_errs = set(iface.get("stable_errors") or [])
+                    if eff_idem in {"key_required", "optional_client_request_id"} and "conflict.idempotency" not in stable_errs:
+                        errors.append(
+                            f"plugins/{plugin_dir.name} interface[{idx}] omits conflict.idempotency for idempotency={eff_idem!r}"
+                        )
         backend_dir = plugin_dir / "backend"
         if backend_dir.is_dir():
             for py_file in sorted(backend_dir.rglob("*.py")):
