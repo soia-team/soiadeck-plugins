@@ -651,8 +651,50 @@ def test_filtering_proxy_rebinding_ws_and_auth() -> None:
         t_pub.join(timeout=2.0)
 
 
+def test_keychain_isolation_and_tun_fake_ip_policy() -> None:
+    from backend.browser_engine import build_chromium_launch_args
+
+    args = build_chromium_launch_args(profile_dir=Path("/tmp/fake-profile"), headless=True, proxy_port=12345)
+    assert "--use-mock-keychain" in args
+    assert "--password-store=basic" in args
+
+    fake_ip_policy = UrlSecurityPolicy(resolver=lambda _h, _p: ["198.18.1.49"])
+    # Public multi-label domain resolved via TUN Fake-IP (198.18.0.0/15) is permitted.
+    host, port, ips = fake_ip_policy.validate_url_target("https://example.com/")
+    assert host == "example.com" and port == 443 and ips == ["198.18.1.49"]
+
+    # Literal 198.18.x.x, single-label intranet hosts, and .local/.internal domains remain blocked.
+    for blocked_url in (
+        "http://198.18.1.49/",
+        "https://198.18.0.16/",
+        "http://[::ffff:198.18.1.49]/",
+        "http://intranet/",
+        "https://printer.local/",
+        "https://svc.internal/",
+        "https://box.lan/",
+        "http://localhost/",
+    ):
+        try:
+            fake_ip_policy.validate_url_target(blocked_url)
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked", (blocked_url, exc.code)
+        else:
+            raise AssertionError(f"Expected url_blocked for {blocked_url}")
+
+    # Private/loopback/metadata resolved IPs remain strictly blocked even for multi-label domains.
+    for bad_ip in ("127.0.0.1", "10.0.0.1", "100.64.0.1", "100.100.100.200", "169.254.169.254", "172.16.0.1", "192.168.1.1", "::1", "::ffff:127.0.0.1"):
+        p = UrlSecurityPolicy(resolver=lambda _h, _p, ip=bad_ip: [ip])
+        try:
+            p.validate_url_target("https://example.com/")
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked", (bad_ip, exc.code)
+        else:
+            raise AssertionError(f"Expected url_blocked for resolved {bad_ip}")
+
+
 def main() -> int:
     test_url_and_ssrf_policy()
+    test_keychain_isolation_and_tun_fake_ip_policy()
     test_engine_pipe_runtime()
     test_filtering_proxy_rebinding_ws_and_auth()
     print("BROWSER_HOST_ENGINE_SELF_TEST: OK")

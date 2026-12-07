@@ -39,6 +39,9 @@ def build_chromium_launch_args(
         f"--user-data-dir={profile_dir}",
         "--no-first-run",
         "--no-default-browser-check",
+        # Isolated plugin HOME lacks login keychain; prevent macOS Keychain prompt/hang during navigation.
+        "--use-mock-keychain",
+        "--password-store=basic",
         "--disable-background-networking",
         "--disable-default-apps",
         "--disable-sync",

@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .errors import BrowserEngineError
-from .security_policy import UrlSecurityPolicy, is_blocked_ip
+from .security_policy import UrlSecurityPolicy, is_blocked_ip, is_tun_fake_ip_eligible_host
 
 MAX_HEADER_BYTES = 65536
 RELAY_CHUNK_BYTES = 16384
@@ -313,11 +313,13 @@ class LocalFilteringProxy:
             return _RESP_403
         return None
 
-    def _connect_pinned(self, resolved_ips: list[str], port: int) -> socket.socket:
+    def _connect_pinned(
+        self, resolved_ips: list[str], port: int, *, allow_tun_fake_ip: bool = False
+    ) -> socket.socket:
         """Connect only to a validated numeric IP from ``resolved_ips`` without re-resolving."""
         self._policy.check_port(port)
         for addr in resolved_ips:
-            blocked, reason = is_blocked_ip(addr)
+            blocked, reason = is_blocked_ip(addr, allow_tun_fake_ip=allow_tun_fake_ip)
             if blocked:
                 raise BrowserEngineError(
                     "url_blocked",
@@ -409,8 +411,10 @@ class LocalFilteringProxy:
 
     def _handle_connect(self, client_sock: socket.socket, target: str) -> socket.socket:
         host, port = _parse_connect_authority(target)
-        _norm_host, checked_port, ips = self._policy.validate_authority(host, port, method="CONNECT")
-        upstream = self._connect_pinned(ips, checked_port)
+        norm_host, checked_port, ips = self._policy.validate_authority(host, port, method="CONNECT")
+        upstream = self._connect_pinned(
+            ips, checked_port, allow_tun_fake_ip=is_tun_fake_ip_eligible_host(norm_host)
+        )
         client_sock.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         self._relay_duplex(client_sock, upstream)
         return upstream
@@ -441,10 +445,12 @@ class LocalFilteringProxy:
                 details={"reason": "blocked_scheme"},
             )
         resource_type = "WebSocket" if is_upgrade else "Document"
-        _host, port, ips = self._policy.validate_url_target(
+        norm_host, port, ips = self._policy.validate_url_target(
             full_url, resource_type=resource_type, method=method
         )
-        upstream = self._connect_pinned(ips, port)
+        upstream = self._connect_pinned(
+            ips, port, allow_tun_fake_ip=is_tun_fake_ip_eligible_host(norm_host)
+        )
 
         origin_target = split.path or "/"
         if split.query:
