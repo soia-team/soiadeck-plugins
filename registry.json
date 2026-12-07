@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-07T16:14:35Z",
+  "generated_at": "2026-12-07T16:22:30Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -16,7 +16,7 @@
         {
           "version": "0.1.0",
           "host_api": ">=0.18.0 <1.0.0",
-          "released_at": "2026-12-07T09:16:00Z",
+          "released_at": "2026-12-07T16:21:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.sig",
           "size_bytes": 83810,
@@ -24,7 +24,7 @@
           "package_digest": "sha256:92a7657ff06e4f4424006d29e30d672c6fc49b6e6a1b264604d382b85f7474b9",
           "manifest_digest": "sha256:807a1d42e8bb2e0c7397625075a7af99bc2f5cf465ad8ea9ca1661e129daac25",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-ed25519-pending",
+          "key_id": "soia-official-2026-ed25519",
           "channel": "official"
         }
       ],
@@ -42,7 +42,7 @@
         {
           "version": "0.1.0",
           "host_api": ">=0.18.0 <1.0.0",
-          "released_at": "2026-12-07T00:00:00Z",
+          "released_at": "2026-12-07T16:21:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/otlp-exporter-v0.1.0/otlp-exporter-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/otlp-exporter-v0.1.0/otlp-exporter-0.1.0.zip.sig",
           "size_bytes": 14997,
@@ -50,7 +50,7 @@
           "package_digest": "sha256:21da475e19578c6ea5eafa8ba7737ca5972d56a2521e5c08b891ba70e2c17db2",
           "manifest_digest": "sha256:bbc98c3bfdd402594af040f1bf5fb0d761a2e1f553277fbdf14edbb72f26b72c",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-ed25519-pending",
+          "key_id": "soia-official-2026-ed25519",
           "channel": "official"
         }
       ],
@@ -68,7 +68,7 @@
         {
           "version": "0.1.0",
           "host_api": ">=0.18.0 <1.0.0",
-          "released_at": "2026-12-07T14:35:00Z",
+          "released_at": "2026-12-07T16:21:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/theme-pack-official-v0.1.0/theme-pack-official-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/theme-pack-official-v0.1.0/theme-pack-official-0.1.0.zip.sig",
           "size_bytes": 5721,
@@ -76,7 +76,7 @@
           "package_digest": "sha256:9908e05b1506c3208bf3f43ebdea866cd80599231280d053d2c843a04fcaf982",
           "manifest_digest": "sha256:fc8777ae53beec69c52312efecfce05581b0156e0a418c74f22b51531b8c0351",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-ed25519-pending",
+          "key_id": "soia-official-2026-ed25519",
           "channel": "official"
         }
       ]
@@ -93,7 +93,7 @@
         {
           "version": "0.1.0",
           "host_api": ">=0.18.0 <1.0.0",
-          "released_at": "2026-12-07T11:05:00Z",
+          "released_at": "2026-12-07T16:21:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip.sig",
           "size_bytes": 15942,
@@ -101,7 +101,7 @@
           "package_digest": "sha256:323f70ebb8cfe791ab99c2bdacb7ebf25198e723fcda1339e4d7c571ef93216f",
           "manifest_digest": "sha256:c703559b8a4f9e4ed7e76cd2a87af3d471c490f38662fd5df1af3919a3488c78",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-ed25519-pending",
+          "key_id": "soia-official-2026-ed25519",
           "channel": "official"
         }
       ],

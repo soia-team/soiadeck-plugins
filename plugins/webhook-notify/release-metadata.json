@@ -3,7 +3,7 @@
     {
       "version": "0.1.0",
       "host_api": ">=0.18.0 <1.0.0",
-      "released_at": "2026-12-07T11:05:00Z",
+      "released_at": "2026-12-07T16:21:51Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip",
       "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/webhook-notify-v0.1.0/webhook-notify-0.1.0.zip.sig",
       "size_bytes": 15942,
@@ -11,7 +11,7 @@
       "package_digest": "sha256:323f70ebb8cfe791ab99c2bdacb7ebf25198e723fcda1339e4d7c571ef93216f",
       "manifest_digest": "sha256:c703559b8a4f9e4ed7e76cd2a87af3d471c490f38662fd5df1af3919a3488c78",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-ed25519-pending",
+      "key_id": "soia-official-2026-ed25519",
       "channel": "official"
     }
   ]
