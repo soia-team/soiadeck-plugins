@@ -12,6 +12,7 @@ from typing import Any
 from .cdp_pipe import CdpPipeClient, sanitize_child_env
 from .chromium_discovery import DiscoveredRuntime, discover_compatible_chromium
 from .errors import BrowserEngineError
+from .filtering_proxy import DialIpFn, LocalFilteringProxy
 from .security_policy import (
     HostResolver,
     UrlSecurityPolicy,
@@ -26,9 +27,12 @@ def build_chromium_launch_args(
     *,
     profile_dir: Path,
     headless: bool = True,
+    proxy_port: int | None = None,
+    proxy_host: str = "127.0.0.1",
     proxy_mode: str = "direct",
 ) -> list[str]:
-    """Build hardened Chromium CLI flags enforcing --remote-debugging-pipe and no cert bypass."""
+    """Build hardened Chromium CLI flags enforcing --remote-debugging-pipe and filtering proxy."""
+    del proxy_mode
     args = [
         "--remote-debugging-pipe",
         f"--user-data-dir={profile_dir}",
@@ -39,19 +43,21 @@ def build_chromium_launch_args(
         "--disable-sync",
         "--disable-extensions",
         "--disable-component-update",
-        "--disable-features=Translate,OptimizationHints",
+        "--disable-quic",
+        "--disable-features=Translate,OptimizationHints,AsyncDns,DnsOverHttps,PreconnectToSearch,NetworkPrediction",
+        "--proxy-bypass-list=<-loopback>",
         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
         "--enforce-webrtc-ip-permission-check",
     ]
     if headless:
         args.append("--headless=new")
-    if proxy_mode == "direct":
-        args.append("--no-proxy-server")
+    if proxy_port is not None and proxy_port > 0:
+        args.append(f"--proxy-server={proxy_host}:{int(proxy_port)}")
     return args
 
 
 def _seed_isolated_profile_preferences(profile_dir: Path) -> None:
-    """Create isolated 0700 profile directory with WebRTC non-proxied UDP disabled."""
+    """Create isolated 0700 profile directory with DNS prefetch/prediction and non-proxied UDP off."""
     profile_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(profile_dir, 0o700)
     default_dir = profile_dir / "Default"
@@ -62,12 +68,25 @@ def _seed_isolated_profile_preferences(profile_dir: Path) -> None:
             "ip_handling_policy": "disable_non_proxied_udp",
             "multiple_routes_enabled": False,
             "nonproxied_udp_enabled": False,
-        }
+        },
+        "dns_prefetching": {
+            "enabled": False,
+        },
+        "net": {
+            "network_prediction_options": 2,
+        },
     }
     prefs_path = default_dir / "Preferences"
-    if not prefs_path.exists():
-        prefs_path.write_text(json.dumps(prefs, separators=(",", ":")), encoding="utf-8")
-        os.chmod(prefs_path, 0o600)
+    if prefs_path.exists():
+        try:
+            existing = json.loads(prefs_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            existing = {}
+        if isinstance(existing, dict):
+            existing.update(prefs)
+            prefs = existing
+    prefs_path.write_text(json.dumps(prefs, separators=(",", ":")), encoding="utf-8")
+    os.chmod(prefs_path, 0o600)
 
 
 @dataclass
@@ -109,6 +128,7 @@ class BrowserEngine:
         search_paths: tuple[str, ...] | None = None,
         env_path: str | None = None,
         save_dialog_handler: Any = None,
+        dial_validated_ip: DialIpFn | None = None,
     ) -> None:
         self._data_root = data_root.resolve()
         self._configured_executable = configured_executable
@@ -119,6 +139,12 @@ class BrowserEngine:
         self._save_dialog_handler = save_dialog_handler
         self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
         self._lock = threading.RLock()
+        self._safe_logs: list[str] = []
+        self._proxy = LocalFilteringProxy(
+            policy=self._policy,
+            dial_validated_ip=dial_validated_ip,
+            on_event=self._log_event,
+        )
         self._runtime: DiscoveredRuntime | None = None
         self._client: CdpPipeClient | None = None
         self._degraded_error: BrowserEngineError | None = None
@@ -126,7 +152,11 @@ class BrowserEngine:
         self._tabs: dict[str, _TabState] = {}
         self._tabs_by_cdp_sid: dict[str, _TabState] = {}
         self._request_urls: dict[str, tuple[str, str, str]] = {}
-        self._safe_logs: list[str] = []
+
+    @property
+    def proxy(self) -> LocalFilteringProxy:
+        """Return the in-process filtering proxy instance."""
+        return self._proxy
 
     def _log_event(self, event: str, **fields: Any) -> None:
         pairs = " ".join(f"{k}={v}" for k, v in sorted(fields.items()) if v is not None)
@@ -145,24 +175,28 @@ class BrowserEngine:
     @property
     def launch_args(self) -> list[str]:
         """Return profile-isolated hardened Chromium CLI arguments."""
+        with self._lock:
+            proxy_port = self._proxy.start()
         profile_dir = self._data_root / "profiles" / "engine-default"
         _seed_isolated_profile_preferences(profile_dir)
-        args = build_chromium_launch_args(
+        return build_chromium_launch_args(
             profile_dir=profile_dir,
             headless=self._headless,
-            proxy_mode=self._proxy_mode,
+            proxy_port=proxy_port,
+            proxy_host=self._proxy.host,
         )
-        return args
 
     def health_status(self) -> dict[str, Any]:
         """Return read-only runtime health status without triggering downloads."""
         with self._lock:
+            proxy_port = self._proxy.port or None
             if self._degraded_error is not None:
                 return {
                     "state": "degraded",
                     "error": self._degraded_error.to_payload()["error"],
                     "pipe_transport": True,
                     "tcp_debug_port": None,
+                    "proxy_port": proxy_port,
                 }
             if self._client is not None and self._runtime is not None:
                 return {
@@ -171,6 +205,7 @@ class BrowserEngine:
                     "source": self._runtime.source,
                     "pipe_transport": True,
                     "tcp_debug_port": None,
+                    "proxy_port": proxy_port,
                     "active_sessions": len(self._sessions),
                     "active_tabs": len(self._tabs),
                 }
@@ -178,6 +213,7 @@ class BrowserEngine:
                 "state": "idle",
                 "pipe_transport": True,
                 "tcp_debug_port": None,
+                "proxy_port": proxy_port,
             }
 
     def start(self) -> DiscoveredRuntime:
@@ -197,17 +233,19 @@ class BrowserEngine:
                 self._log_event("browser_runtime_unavailable", code=exc.code)
                 raise
 
+            proxy_port = self._proxy.start()
             profile_dir = self._data_root / "profiles" / "engine-default"
             _seed_isolated_profile_preferences(profile_dir)
             cmd = [runtime.executable_path] + build_chromium_launch_args(
                 profile_dir=profile_dir,
                 headless=self._headless,
-                proxy_mode=self._proxy_mode,
+                proxy_port=proxy_port,
+                proxy_host=self._proxy.host,
             ) + ["about:blank"]
             client = CdpPipeClient(
                 cmd,
-                env=sanitize_child_env(allow_proxy_env=(self._proxy_mode == "system")),
-                allow_proxy_env=(self._proxy_mode == "system"),
+                env=sanitize_child_env(allow_proxy_env=False),
+                allow_proxy_env=False,
                 on_event=self._handle_cdp_event,
             )
             client.start()
@@ -215,6 +253,7 @@ class BrowserEngine:
                 client.call("Browser.getVersion", timeout=5.0)
             except BrowserEngineError as exc:
                 client.close()
+                self._proxy.stop()
                 wrapped = (
                     exc
                     if exc.code == "browser.runtime_incompatible"
@@ -230,7 +269,7 @@ class BrowserEngine:
             self._runtime = runtime
             self._client = client
             self._degraded_error = None
-            self._log_event("browser_engine_started", source=runtime.source)
+            self._log_event("browser_engine_started", source=runtime.source, proxy_port=proxy_port)
             return runtime
 
     def open_tab(
@@ -333,7 +372,8 @@ class BrowserEngine:
                 "patterns": [
                     {"urlPattern": "*", "requestStage": "Request"},
                     {"urlPattern": "*", "requestStage": "Response"},
-                ]
+                ],
+                "handleAuthRequests": True,
             },
             session_id=sid,
         )
@@ -408,6 +448,8 @@ class BrowserEngine:
 
         if method == "Fetch.requestPaused":
             self._on_fetch_paused(tab, params)
+        elif method == "Fetch.authRequired":
+            self._on_fetch_auth_required(tab, params)
         elif method == "Network.responseReceived":
             self._on_network_response(tab, params)
         elif method == "Network.loadingFailed":
@@ -521,8 +563,38 @@ class BrowserEngine:
             self._log_event("dns_rebinding_blocked", port=remote_port)
             self._client.send_async("Page.stopLoading", session_id=tab.cdp_session_id)
 
+    def _on_fetch_auth_required(self, tab: _TabState, params: dict[str, Any]) -> None:
+        assert self._client is not None
+        request_id = str(params.get("requestId") or "")
+        if not request_id:
+            return
+        challenge = params.get("authChallenge")
+        challenge_dict = challenge if isinstance(challenge, dict) else {}
+        source = str(challenge_dict.get("source") or "").lower()
+        origin = str(challenge_dict.get("origin") or "").lower()
+        proxy_port = self._proxy.port
+        matches_proxy = (
+            source == "proxy"
+            and proxy_port > 0
+            and (f"127.0.0.1:{proxy_port}" in origin or f"localhost:{proxy_port}" in origin)
+        )
+        if matches_proxy:
+            username, password = self._proxy.credentials
+            auth_response = {
+                "response": "ProvideCredentials",
+                "username": username,
+                "password": password,
+            }
+        else:
+            auth_response = {"response": "CancelAuth" if source == "proxy" else "Default"}
+        self._client.send_async(
+            "Fetch.continueWithAuth",
+            {"requestId": request_id, "authChallengeResponse": auth_response},
+            session_id=tab.cdp_session_id,
+        )
+
     def stop(self) -> None:
-        """Dispose all sessions and shut down the Chromium child process."""
+        """Dispose all sessions, shut down Chromium, and stop the local filtering proxy."""
         with self._lock:
             sids = list(self._sessions)
         for sid in sids:
@@ -533,3 +605,4 @@ class BrowserEngine:
             self._runtime = None
         if client is not None:
             client.close()
+        self._proxy.stop()

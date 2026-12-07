@@ -253,16 +253,29 @@ class UrlSecurityPolicy:
         except ValueError as exc:
             raise BrowserEngineError("url_invalid", "URL contains invalid port.") from exc
         port = explicit_port if explicit_port is not None else _default_port_for_scheme(scheme)
-        self.check_port(port)
+        return self.validate_authority(parsed.hostname, port, method=method)
 
-        raw_host = parsed.hostname
-        host_no_zone = raw_host.split("%", 1)[0]
+    def validate_authority(
+        self,
+        raw_host: str,
+        port: int,
+        *,
+        method: str = "GET",
+    ) -> tuple[str, int, list[str]]:
+        """Validate a host/port target, resolving DNS once and checking every IP."""
+        self.check_port(port)
+        cleaned = raw_host.strip()
+        if cleaned.startswith("[") and cleaned.endswith("]"):
+            cleaned = cleaned[1:-1]
+        if not cleaned:
+            raise BrowserEngineError("url_invalid", "URL missing hostname.")
+        host_no_zone = cleaned.split("%", 1)[0]
         try:
             ipaddress.ip_address(host_no_zone)
         except ValueError:
             pass
         else:
-            blocked, reason = is_blocked_ip(raw_host)
+            blocked, reason = is_blocked_ip(cleaned)
             if blocked:
                 raise BrowserEngineError(
                     "url_blocked",
@@ -271,7 +284,7 @@ class UrlSecurityPolicy:
                 )
             return host_no_zone, port, [host_no_zone]
 
-        host = _normalize_ascii_host(raw_host)
+        host = _normalize_ascii_host(cleaned)
         if host in BLOCKED_HOSTNAMES or host.endswith(".localhost") or host.endswith(".internal"):
             raise BrowserEngineError(
                 "url_blocked",

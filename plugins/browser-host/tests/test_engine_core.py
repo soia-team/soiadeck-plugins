@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
+import socket
 import stat
 import sys
 import tempfile
@@ -16,6 +18,7 @@ sys.path.insert(0, str(PLUGIN_ROOT))
 
 from backend.browser_engine import BrowserEngine
 from backend.errors import BrowserEngineError
+from backend.filtering_proxy import LocalFilteringProxy
 from backend.security_policy import UrlSecurityPolicy, ensure_isolated_download_dir, sanitize_download_filename
 
 
@@ -159,6 +162,25 @@ while True:
                     },
                     session_id=sid,
                 )
+            elif "proxy-auth-check" in url:
+                req_id = f"auth-{mid}"
+                pending_nav[req_id] = (mid, sid)
+                proxy_port = next((a.split(":")[-1] for a in args if a.startswith("--proxy-server=127.0.0.1:")), "0")
+                send_event(
+                    "Fetch.authRequired",
+                    {
+                        "requestId": req_id,
+                        "request": {"url": url, "method": "GET"},
+                        "resourceType": "Document",
+                        "authChallenge": {
+                            "source": "Proxy",
+                            "origin": f"http://127.0.0.1:{proxy_port}",
+                            "scheme": "basic",
+                            "realm": "soiadeck-browser-proxy",
+                        },
+                    },
+                    session_id=sid,
+                )
             else:
                 write_msg({"id": mid, "result": {"frameId": "f1", "loaderId": f"l-{mid}"}})
         elif method == "Fetch.failRequest":
@@ -167,6 +189,13 @@ while True:
             if req_id in pending_nav:
                 nav_mid, _nav_sid = pending_nav.pop(req_id)
                 write_msg({"id": nav_mid, "result": {"frameId": "f1", "errorText": "net::ERR_BLOCKED_BY_CLIENT"}})
+        elif method == "Fetch.continueWithAuth":
+            resp = params.get("authChallengeResponse") or {}
+            req_id = params.get("requestId")
+            if req_id in pending_nav:
+                nav_mid, _nav_sid = pending_nav.pop(req_id)
+                ok = resp.get("response") == "ProvideCredentials" and bool(resp.get("username")) and bool(resp.get("password"))
+                write_msg({"id": nav_mid, "result": {"frameId": "f1", "loaderId": f"l-{nav_mid}"}} if ok else {"id": nav_mid, "result": {"frameId": "f1", "errorText": "net::ERR_PROXY_AUTH_FAILED"}})
         elif method in ("Fetch.continueRequest", "Fetch.continueResponse"):
             write_msg({"id": mid, "result": {}})
             req_id = params.get("requestId")
@@ -383,11 +412,23 @@ def test_engine_pipe_runtime() -> None:
             for entry in boot_lines:
                 argv = entry["argv"]
                 assert "--remote-debugging-pipe" in argv
-                assert "--no-proxy-server" in argv
+                assert "--no-proxy-server" not in argv
+                assert any(item.startswith("--proxy-server=127.0.0.1:") for item in argv)
+                assert "--proxy-bypass-list=<-loopback>" in argv
+                assert "--disable-quic" in argv
+                assert any(
+                    item.startswith("--disable-features=")
+                    and all(f in item for f in ("AsyncDns", "DnsOverHttps", "PreconnectToSearch", "NetworkPrediction"))
+                    for item in argv
+                )
                 assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" in argv
                 assert not any("--remote-debugging-port" in item for item in argv)
                 assert "--ignore-certificate-errors" not in argv
                 assert entry["soiadeck_vars"] == []
+            prefs_path = root / "d-main" / "profiles" / "engine-default" / "Default" / "Preferences"
+            prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
+            assert prefs["dns_prefetching"]["enabled"] is False
+            assert prefs["net"]["network_prediction_options"] == 2
         finally:
             if old_tmpdir is None:
                 os.environ.pop("TMPDIR", None)
@@ -399,9 +440,221 @@ def test_engine_pipe_runtime() -> None:
                 os.environ["SOIADECK_INTERNAL_SECRET"] = old_leak
 
 
+def _raw_proxy_exchange(port: int, payload: bytes) -> bytes:
+    with socket.create_connection(("127.0.0.1", port), timeout=5.0) as conn:
+        conn.sendall(payload)
+        conn.shutdown(socket.SHUT_WR)
+        chunks: list[bytes] = []
+        while True:
+            part = conn.recv(4096)
+            if not part:
+                break
+            chunks.append(part)
+        return b"".join(chunks)
+
+
+def test_filtering_proxy_rebinding_ws_and_auth() -> None:
+    # Start an isolated internal HTTP server representing localhost service that must NEVER be hit.
+    internal_hits = 0
+    internal_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    internal_srv.bind(("127.0.0.1", 0))
+    internal_srv.listen(8)
+    internal_port = int(internal_srv.getsockname()[1])
+    stop_flag = threading.Event()
+
+    def serve_internal() -> None:
+        nonlocal internal_hits
+        internal_srv.settimeout(0.2)
+        while not stop_flag.is_set():
+            try:
+                cs, _ = internal_srv.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            internal_hits += 1
+            cs.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\nSECRET_INTERNAL")
+            cs.close()
+
+    # Start an isolated "public" stub server (HTTP, CONNECT tunnel, and WS Upgrade 101).
+    pub_received_proxy_auth: list[bool] = []
+    pub_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    pub_srv.bind(("127.0.0.1", 0))
+    pub_srv.listen(16)
+    pub_port = int(pub_srv.getsockname()[1])
+
+    def serve_public() -> None:
+        pub_srv.settimeout(0.2)
+        while not stop_flag.is_set():
+            try:
+                cs, _ = pub_srv.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            try:
+                data = bytearray()
+                while True:
+                    chunk = cs.recv(4096)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if data.startswith(b"PING") or b"\r\n\r\n" in data:
+                        if b"\r\n\r\n" in data and b"POST " in data[:16]:
+                            head, body = bytes(data).split(b"\r\n\r\n", 1)
+                            cl_line = [ln for ln in head.split(b"\r\n") if ln.lower().startswith(b"content-length:")]
+                            need = int(cl_line[0].split(b":", 1)[1].strip()) if cl_line else 0
+                            if len(body) < need:
+                                continue
+                        break
+                raw = bytes(data)
+                if raw.startswith(b"PING"):
+                    cs.sendall(b"PONG\n")
+                elif b"Upgrade: websocket" in raw:
+                    pub_received_proxy_auth.append(b"Proxy-Authorization" in raw)
+                    cs.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+                    frame = cs.recv(4096)
+                    if frame:
+                        cs.sendall(b"ws-echo:" + frame)
+                else:
+                    pub_received_proxy_auth.append(b"Proxy-Authorization" in raw)
+                    body = raw.split(b"\r\n\r\n", 1)[-1]
+                    reply = body if raw.startswith(b"POST ") else b"PUBLIC_PROXY_OK"
+                    cs.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(reply)}\r\nConnection: close\r\n\r\n".encode("ascii") + reply)
+            finally:
+                cs.close()
+
+    t_int = threading.Thread(target=serve_internal, daemon=True)
+    t_pub = threading.Thread(target=serve_public, daemon=True)
+    t_int.start()
+    t_pub.start()
+
+    try:
+        # 1. must-block: two-step DNS flip (first call public -> second call 127.0.0.1) + auth + ws + localhost
+        dns_calls = 0
+
+        def flipping_resolver(host: str, _port: int) -> list[str]:
+            nonlocal dns_calls
+            dns_calls += 1
+            if host == "rebind-flip.example":
+                return ["93.184.216.34"] if dns_calls == 1 else ["127.0.0.1"]
+            if host == "pin-flip.example":
+                return ["93.184.216.34"] if dns_calls == 1 else ["127.0.0.1"]
+            return ["93.184.216.34"]
+
+        dial_calls: list[tuple[str, int]] = []
+
+        def stub_dial(pinned_ip: str, port: int) -> socket.socket:
+            dial_calls.append((pinned_ip, port))
+            return socket.create_connection(("127.0.0.1", pub_port), timeout=5.0)
+
+        policy = UrlSecurityPolicy(protected_ports=(21010,), resolver=flipping_resolver)
+        proxy = LocalFilteringProxy(policy=policy, dial_validated_ip=stub_dial)
+        pport = proxy.start()
+        try:
+            auth_hdr = proxy.auth_header_value()
+            # No credentials -> 407, zero DNS calls, zero dials
+            r_no_auth = _raw_proxy_exchange(pport, f"GET http://public.example:{pub_port}/ HTTP/1.1\r\nHost: public.example:{pub_port}\r\n\r\n".encode("ascii"))
+            assert r_no_auth.startswith(b"HTTP/1.1 407 ") and dns_calls == 0 and not dial_calls
+
+            # Wrong credentials -> 403, zero DNS calls, zero dials
+            bad_tok = base64.b64encode(b"wrong:creds").decode("ascii")
+            r_bad_auth = _raw_proxy_exchange(
+                pport,
+                f"CONNECT public.example:{pub_port} HTTP/1.1\r\nHost: public.example:{pub_port}\r\nProxy-Authorization: Basic {bad_tok}\r\n\r\n".encode("ascii"),
+            )
+            assert r_bad_auth.startswith(b"HTTP/1.1 403 ") and dns_calls == 0 and not dial_calls
+
+            # Stage 1 pre-check gets 93.184.216.34; Stage 2 proxy gets 127.0.0.1 -> proxy MUST block with no body leaked
+            policy.validate_url_target(f"http://rebind-flip.example:{internal_port}/secret")
+            r_rebind = _raw_proxy_exchange(
+                pport,
+                f"GET http://rebind-flip.example:{internal_port}/secret HTTP/1.1\r\nHost: rebind-flip.example:{internal_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n".encode("ascii"),
+            )
+            assert r_rebind.startswith(b"HTTP/1.1 403 ")
+            assert b"SECRET_INTERNAL" not in r_rebind
+            assert internal_hits == 0 and not dial_calls
+
+            # WebSocket to loopback (both CONNECT and GET Upgrade) + localhost bypass rejected
+            for bad_req in (
+                f"CONNECT 127.0.0.1:{internal_port} HTTP/1.1\r\nHost: 127.0.0.1:{internal_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+                f"CONNECT [::1]:{internal_port} HTTP/1.1\r\nHost: [::1]:{internal_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+                f"CONNECT localhost:{internal_port} HTTP/1.1\r\nHost: localhost:{internal_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+                f"GET http://localhost:{internal_port}/secret HTTP/1.1\r\nHost: localhost:{internal_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+                f"GET http://127.0.0.1:{internal_port}/ws HTTP/1.1\r\nHost: 127.0.0.1:{internal_port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+                f"CONNECT public.example:21010 HTTP/1.1\r\nHost: public.example:21010\r\nProxy-Authorization: {auth_hdr}\r\n\r\n",
+            ):
+                resp = _raw_proxy_exchange(pport, bad_req.encode("ascii"))
+                assert resp.startswith(b"HTTP/1.1 403 "), resp[:80]
+                assert b"SECRET_INTERNAL" not in resp
+            assert internal_hits == 0 and not dial_calls
+
+            # 2. Single-DNS IP pinning check: even if resolver would return 127.0.0.1 on a 2nd lookup, proxy calls resolver ONCE and dials 93.184.216.34
+            dns_calls = 0
+            r_pin = _raw_proxy_exchange(
+                pport,
+                f"GET http://pin-flip.example:{pub_port}/ok HTTP/1.1\r\nHost: pin-flip.example:{pub_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n".encode("ascii"),
+            )
+            assert r_pin.startswith(b"HTTP/1.1 200 ") and r_pin.endswith(b"PUBLIC_PROXY_OK")
+            assert dns_calls == 1
+            assert dial_calls == [("93.184.216.34", pub_port)]
+
+            # 3. must-pass: GET, POST, CONNECT tunnel, and WS Upgrade through proxy cleanly
+            r_post = _raw_proxy_exchange(
+                pport,
+                f"POST http://public.example:{pub_port}/api HTTP/1.1\r\nHost: public.example:{pub_port}\r\nContent-Length: 7\r\nProxy-Authorization: {auth_hdr}\r\n\r\nhello=1".encode("ascii"),
+            )
+            assert r_post.startswith(b"HTTP/1.1 200 ") and r_post.endswith(b"hello=1")
+
+            with socket.create_connection(("127.0.0.1", pport), timeout=5.0) as conn:
+                conn.sendall(f"CONNECT public.example:{pub_port} HTTP/1.1\r\nHost: public.example:{pub_port}\r\nProxy-Authorization: {auth_hdr}\r\n\r\n".encode("ascii"))
+                head = conn.recv(4096)
+                assert head.startswith(b"HTTP/1.1 200 Connection Established")
+                conn.sendall(b"PING\n")
+                assert conn.recv(4096) == b"PONG\n"
+
+            with socket.create_connection(("127.0.0.1", pport), timeout=5.0) as conn:
+                conn.sendall(
+                    f"GET http://public.example:{pub_port}/ws HTTP/1.1\r\nHost: public.example:{pub_port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nProxy-Authorization: {auth_hdr}\r\n\r\n".encode("ascii")
+                )
+                ws_head = conn.recv(4096)
+                assert b"101 Switching Protocols" in ws_head
+                conn.sendall(b"ws-hi")
+                assert conn.recv(4096) == b"ws-echo:ws-hi"
+
+            assert pub_received_proxy_auth and not any(pub_received_proxy_auth)
+        finally:
+            proxy.stop()
+
+        # Verify BrowserEngine supplies per-session credentials only via pipe Fetch.authRequired and never logs them.
+        with tempfile.TemporaryDirectory(prefix="sd-proxy-pipe-") as tmp:
+            root = Path(tmp)
+            synth_bin = _write_exec(root / "synth-chromium", SYNTHETIC_PIPE_CHROMIUM)
+            engine = BrowserEngine(
+                data_root=root / "engine-data",
+                configured_executable=str(synth_bin),
+                resolver=lambda _h, _p: ["93.184.216.34"],
+            )
+            try:
+                tab = engine.open_tab("chat-auth", url="https://public.example/proxy-auth-check")
+                assert tab.tab_id
+                user, secret = engine.proxy.credentials
+                joined_logs = "\n".join(engine.logs)
+                assert user not in joined_logs and secret not in joined_logs
+            finally:
+                engine.stop()
+    finally:
+        stop_flag.set()
+        internal_srv.close()
+        pub_srv.close()
+        t_int.join(timeout=2.0)
+        t_pub.join(timeout=2.0)
+
+
 def main() -> int:
     test_url_and_ssrf_policy()
     test_engine_pipe_runtime()
+    test_filtering_proxy_rebinding_ws_and_auth()
     print("BROWSER_HOST_ENGINE_SELF_TEST: OK")
     return 0
 
