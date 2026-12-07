@@ -29,9 +29,13 @@ LOCAL_PATH_PATTERNS = (
     re.compile(r"C:\\Us" + r"ers\\[A-Za-z0-9._-]+"),
 )
 SVG_UNSAFE_PATTERNS = (
-    re.compile(r"<script\b", re.IGNORECASE),
+    re.compile(r"<script[\s>]", re.IGNORECASE),
+    re.compile(r"<foreignObject[\s>]", re.IGNORECASE),
     re.compile(r"javascript:", re.IGNORECASE),
     re.compile(r"\bon[a-z]+\s*=", re.IGNORECASE),
+    re.compile(r"(?:href|src)\s*=\s*[\"'](?!#|data:image/)", re.IGNORECASE),
+    re.compile(r"url\(\s*[\"']?(?!#|data:image/)", re.IGNORECASE),
+    re.compile(r"@import", re.IGNORECASE),
 )
 REQUIRED_MANIFEST_FIELDS = {
     "schema",
@@ -306,6 +310,29 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
                 for pattern in SVG_UNSAFE_PATTERNS:
                     if pattern.search(svg_text):
                         errors.append(f"Unsafe SVG content in {svg_file.relative_to(repo_root).as_posix()}")
+        themes_dir = plugin_dir / "themes"
+        if themes_dir.is_dir():
+            for theme_dir in sorted(themes_dir.iterdir()):
+                if not theme_dir.is_dir():
+                    continue
+                theme_manifest = theme_dir / "soiadeck-theme.json"
+                if not theme_manifest.is_file():
+                    errors.append(f"Missing soiadeck-theme.json in {theme_dir.relative_to(repo_root).as_posix()}")
+                else:
+                    try:
+                        theme_doc = json.loads(theme_manifest.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError) as exc:
+                        errors.append(f"Invalid JSON in {theme_manifest.relative_to(repo_root).as_posix()}: {exc}")
+                    else:
+                        if theme_doc.get("schema") != "soiadeck.theme-pack/v1":
+                            errors.append(f"Theme schema mismatch in {theme_manifest.relative_to(repo_root).as_posix()}")
+                        if theme_doc.get("theme_id") != theme_dir.name:
+                            errors.append(f"Theme theme_id mismatch in {theme_manifest.relative_to(repo_root).as_posix()}")
+                for svg_file in sorted(theme_dir.rglob("*.svg")):
+                    svg_text = svg_file.read_text(encoding="utf-8", errors="ignore")
+                    for pattern in SVG_UNSAFE_PATTERNS:
+                        if pattern.search(svg_text):
+                            errors.append(f"Unsafe SVG content in {svg_file.relative_to(repo_root).as_posix()}")
     return plugin_count
 
 

@@ -1,0 +1,100 @@
+{
+  "schema": "soiadeck.theme-pack/v1",
+  "theme_id": "official-solstice",
+  "version": "0.1.0",
+  "order": 260,
+  "group": "scene",
+  "name": {
+    "zh-CN": "冬至 · 云杉",
+    "en-US": "Official Solstice",
+    "ja-JP": "冬至・スプルース",
+    "zh-TW": "冬至 · 雲杉",
+    "de-DE": "Sonnenwende · Fichte"
+  },
+  "hint": {
+    "zh-CN": "官方拓展包 · 云杉松青 · 暖铜晨光",
+    "en-US": "Official pack · spruce pine & warm copper",
+    "ja-JP": "公式パック · 杉木立と温かな銅光",
+    "zh-TW": "官方擴充包 · 雲杉松青 · 暖銅晨光",
+    "de-DE": "Offizielles Paket · Fichtengrün & Kupferlicht"
+  },
+  "author": "SoiaDeck",
+  "modes": [
+    "light",
+    "dark"
+  ],
+  "look": {
+    "accent": "forest",
+    "button_style": "soft",
+    "radius": "rounded",
+    "surface": "paper",
+    "material": "glass",
+    "elevation": "flat",
+    "accent_name": {
+      "zh-CN": "松青",
+      "en-US": "Spruce",
+      "ja-JP": "松青",
+      "zh-TW": "松青",
+      "de-DE": "Fichte"
+    },
+    "surface_name": {
+      "zh-CN": "素霜纸",
+      "en-US": "Frost Paper",
+      "ja-JP": "素霜紙",
+      "zh-TW": "素霜紙",
+      "de-DE": "Frostpapier"
+    }
+  },
+  "colors": {
+    "light": {
+      "bg": "#F4F7F4",
+      "side": "#ECF2ED",
+      "side2": "#E4EDE6",
+      "card": "#FFFFFF",
+      "line": "#D3DFD6",
+      "line2": "#E3ECE5",
+      "text": "#17241D",
+      "text2": "#4A5E53",
+      "text3": "#74887D",
+      "hover": "#E6EFE8",
+      "selected": "#DAE7DD",
+      "code": "#EBF2EC",
+      "accent": "#2E6F5E",
+      "accent_text": "#1F5547",
+      "on_accent": "#FFFFFF"
+    },
+    "dark": {
+      "bg": "#0F1714",
+      "side": "#0B120F",
+      "side2": "#121C18",
+      "card": "#16221D",
+      "line": "#263831",
+      "line2": "#1D2C26",
+      "text": "#E8F0EC",
+      "text2": "#9CB2A7",
+      "text3": "#6B8277",
+      "hover": "#1D2D26",
+      "selected": "#23372F",
+      "code": "#131D19",
+      "accent": "#5EB89E",
+      "accent_text": "#85D0BA",
+      "on_accent": "#0B120F"
+    }
+  },
+  "switches": {
+    "heading_font": "default",
+    "primary_button": "soft",
+    "composer_skin": "paper",
+    "send_button": "soft",
+    "segment_selected": "plain",
+    "title_halo": true,
+    "font_weight": "medium",
+    "popover": "paper"
+  },
+  "scene": {
+    "file": "scene.svg",
+    "file_dark": "scene-dark.svg",
+    "fit": "cover",
+    "anchor": "right bottom"
+  }
+}

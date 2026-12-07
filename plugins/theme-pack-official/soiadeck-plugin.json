@@ -1,0 +1,57 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "theme-pack-official",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.theme_pack_official.title",
+  "description_key": "plugins.theme_pack_official.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "theme-pack-official.theme.solstice",
+      "contribution_type": "theme_pack",
+      "resource_id": "theme-pack-official.official-solstice"
+    }
+  ],
+  "storage": {
+    "namespace": "theme-pack-official",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}
