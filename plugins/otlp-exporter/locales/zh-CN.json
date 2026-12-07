@@ -1,0 +1,4 @@
+{
+  "plugins.otlp_exporter.title": "OpenTelemetry 追踪导出器",
+  "plugins.otlp_exporter.description": "经平台只读请求流水接口将请求元数据以 OTLP/HTTP JSON 格式导出至指定 OpenTelemetry 收集器（默认关闭，不含请求正文与凭据）。"
+}

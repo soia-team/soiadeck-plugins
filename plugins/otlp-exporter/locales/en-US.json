@@ -1,0 +1,4 @@
+{
+  "plugins.otlp_exporter.title": "OpenTelemetry Trace Exporter",
+  "plugins.otlp_exporter.description": "Exports SoiaDeck HTTP request journal metadata over OTLP/HTTP JSON via the platform read-only query API without request bodies or credentials (disabled by default)."
+}
