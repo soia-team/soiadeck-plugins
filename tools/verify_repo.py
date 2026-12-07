@@ -60,6 +60,8 @@ REQUIRED_MANIFEST_FIELDS = {
     "lifecycle",
 }
 STDLIB_MODULES = frozenset(getattr(sys, "stdlib_module_names", set()))
+CAPABILITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$")
+STABLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$")
 
 
 def _iter_repo_files(repo_root: Path) -> list[Path]:
@@ -149,6 +151,41 @@ def _check_root_json_docs(repo_root: Path, strict_release: bool, errors: list[st
             errors.append("revocations.json revocations must be an array")
 
 
+def _validate_manifest_jsonschema(repo_root: Path, jsonschema_mod: object, errors: list[str]) -> None:
+    schemas_dir = repo_root / "schemas"
+    manifest_schema_path = schemas_dir / "plugin-manifest-v2.schema.json"
+    cap_schema_path = schemas_dir / "capability-descriptor.schema.json"
+    if not manifest_schema_path.is_file() or not cap_schema_path.is_file():
+        return
+    manifest_schema = json.loads(manifest_schema_path.read_text(encoding="utf-8"))
+    cap_schema = json.loads(cap_schema_path.read_text(encoding="utf-8"))
+    try:
+        from referencing import Registry, Resource  # type: ignore
+
+        reg = Registry().with_resources(
+            [
+                (manifest_schema["$id"], Resource.from_contents(manifest_schema)),
+                (cap_schema["$id"], Resource.from_contents(cap_schema)),
+            ]
+        )
+        validator = jsonschema_mod.Draft202012Validator(manifest_schema, registry=reg)  # type: ignore[attr-defined]
+    except ImportError:
+        store = {cap_schema["$id"]: cap_schema}
+        resolver = jsonschema_mod.RefResolver.from_schema(manifest_schema, store=store)  # type: ignore[attr-defined]
+        validator = jsonschema_mod.Draft202012Validator(manifest_schema, resolver=resolver)  # type: ignore[attr-defined]
+
+    plugins_dir = repo_root / "plugins"
+    if not plugins_dir.is_dir():
+        return
+    for plugin_dir in sorted(plugins_dir.iterdir()):
+        manifest_path = plugin_dir / "soiadeck-plugin.json"
+        if not plugin_dir.is_dir() or not manifest_path.is_file():
+            continue
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        for exc in validator.iter_errors(data):
+            errors.append(f"Schema validation failed for plugins/{plugin_dir.name}/soiadeck-plugin.json: {exc.message}")
+
+
 def _check_jsonschema_if_available(repo_root: Path, errors: list[str]) -> None:
     try:
         import jsonschema  # type: ignore
@@ -170,6 +207,7 @@ def _check_jsonschema_if_available(repo_root: Path, errors: list[str]) -> None:
             jsonschema.Draft202012Validator(schema).validate(data)
         except jsonschema.ValidationError as exc:
             errors.append(f"Schema validation failed for {data_rel}: {exc.message}")
+    _validate_manifest_jsonschema(repo_root, jsonschema, errors)
 
 
 def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
@@ -229,10 +267,34 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
         storage = manifest.get("storage")
         if isinstance(storage, dict) and storage.get("databases"):
             errors.append(f"plugins/{plugin_dir.name} third-party custom databases are forbidden (ADR-0021)")
+        for field in ("provides_capabilities", "provides", "optional_capabilities", "required_platform_capabilities"):
+            for idx, item in enumerate(manifest.get(field, [])):
+                cap_id = item.get("capability_id", "") if isinstance(item, dict) else ""
+                if not isinstance(cap_id, str) or not CAPABILITY_ID_PATTERN.match(cap_id):
+                    errors.append(f"plugins/{plugin_dir.name} {field}[{idx}].capability_id invalid: {cap_id!r}")
+        for idx, req in enumerate(manifest.get("requires", [])):
+            if not isinstance(req, dict) or not isinstance(req.get("version_range"), str) or "contract_version" in req:
+                errors.append(f"plugins/{plugin_dir.name} requires[{idx}] must declare version_range without contract_version")
+        for idx, contrib in enumerate(manifest.get("contributions", [])):
+            if isinstance(contrib, dict) and "resource_id" in contrib:
+                cid = contrib.get("contribution_id", "")
+                rid = contrib.get("resource_id", "")
+                if not isinstance(cid, str) or not STABLE_ID_PATTERN.match(cid):
+                    errors.append(f"plugins/{plugin_dir.name} contributions[{idx}].contribution_id invalid: {cid!r}")
+                if not isinstance(rid, str) or not STABLE_ID_PATTERN.match(rid):
+                    errors.append(f"plugins/{plugin_dir.name} contributions[{idx}].resource_id invalid: {rid!r}")
         for idx, iface in enumerate(manifest.get("interfaces", [])):
             if isinstance(iface, dict):
                 if iface.get("remote_access") is True or iface.get("ingress", "local") != "local":
                     errors.append(f"plugins/{plugin_dir.name} interface[{idx}] violates local-only ingress")
+                op_class = iface.get("operation_class")
+                if op_class in {"command", "host_action"}:
+                    eff_idem = iface.get("idempotency") or "key_required"
+                    stable_errs = set(iface.get("stable_errors") or [])
+                    if eff_idem in {"key_required", "optional_client_request_id"} and "conflict.idempotency" not in stable_errs:
+                        errors.append(
+                            f"plugins/{plugin_dir.name} interface[{idx}] omits conflict.idempotency for idempotency={eff_idem!r}"
+                        )
         backend_dir = plugin_dir / "backend"
         if backend_dir.is_dir():
             for py_file in sorted(backend_dir.rglob("*.py")):

@@ -14,19 +14,19 @@
   "optional_capabilities": [],
   "provides_capabilities": [
     {
-      "capability_id": "browser-host.engine",
+      "capability_id": "browser-host.engine:execute",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.mcp",
+      "capability_id": "browser-host.mcp:execute",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.takeover",
+      "capability_id": "browser-host.takeover:write",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.stream",
+      "capability_id": "browser-host.stream:read",
       "contract_version": 1
     }
   ],
@@ -36,27 +36,22 @@
       "contract_version": 1
     }
   ],
-  "requires": [
-    {
-      "capability_id": "platform.notifications:emit",
-      "contract_version": 1
-    }
-  ],
+  "requires": [],
   "provides": [
     {
-      "capability_id": "browser-host.engine",
+      "capability_id": "browser-host.engine:execute",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.mcp",
+      "capability_id": "browser-host.mcp:execute",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.takeover",
+      "capability_id": "browser-host.takeover:write",
       "contract_version": 1
     },
     {
-      "capability_id": "browser-host.stream",
+      "capability_id": "browser-host.stream:read",
       "contract_version": 1
     }
   ],
@@ -155,6 +150,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 65536,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "browser.takeover_required",
         "request.invalid_payload",
@@ -175,6 +171,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 65536,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "browser.takeover_required",
         "request.invalid_payload",
@@ -195,6 +192,7 @@
         "browser-host.takeover:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "validation.invalid_input"
@@ -213,6 +211,7 @@
         "browser-host.takeover:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "auth.authentication_required",
         "permission.capability_denied",
@@ -234,6 +233,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "cdp.command_failed"
@@ -252,6 +252,7 @@
         "browser-host.session:write"
       ],
       "body_limit": 16384,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload",
         "cdp.command_failed"
@@ -270,6 +271,7 @@
         "browser-host.history:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.invalid_payload"
       ],
@@ -287,6 +289,7 @@
         "browser-host.profile:write"
       ],
       "body_limit": 4096,
+      "idempotency": "not_applicable",
       "stable_errors": [
         "request.confirmation_required",
         "request.invalid_payload"
@@ -334,7 +337,7 @@
     {
       "contribution_id": "browser-host.takeover",
       "contribution_type": "notification_type",
-      "resource_id": "browser-host.takeover_required"
+      "resource_id": "browser-host.takeover-required"
     }
   ],
   "storage": {
