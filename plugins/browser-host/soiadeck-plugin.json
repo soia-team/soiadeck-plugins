@@ -139,6 +139,52 @@
       "may_stream": true
     },
     {
+      "route_id": "browser-host.navigate-flat",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/navigate",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 16384,
+      "idempotency": "not_applicable",
+      "stable_errors": [
+        "request.invalid_payload",
+        "browser.url_blocked",
+        "browser.navigation_failed",
+        "browser.runtime_not_found",
+        "browser.runtime_incompatible",
+        "cdp.command_failed"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-navigate",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/navigate",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 16384,
+      "idempotency": "not_applicable",
+      "stable_errors": [
+        "request.invalid_payload",
+        "browser.url_blocked",
+        "browser.navigation_failed",
+        "browser.runtime_not_found",
+        "browser.runtime_incompatible",
+        "cdp.command_failed"
+      ],
+      "ingress": "local"
+    },
+    {
       "route_id": "browser-host.input-flat",
       "method": "POST",
       "path": "/api/plugins/browser-host/input",

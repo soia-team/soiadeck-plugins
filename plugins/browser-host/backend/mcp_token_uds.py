@@ -90,12 +90,16 @@ class BrowserHostUdsServer:
         token_store: InMemoryTokenStore,
         is_enabled: Callable[[], bool] | None = None,
         socket_dir: Path | None = None,
+        socket_path: Path | None = None,
+        bridge_token: str = "",
     ) -> None:
         self._dispatcher = dispatcher
         self._token_store = token_store
         self._is_enabled = is_enabled if is_enabled is not None else (lambda: True)
         self._socket_dir = socket_dir
-        self._owns_dir = socket_dir is None
+        self._configured_socket_path = Path(socket_path) if socket_path is not None else None
+        self._bridge_token = bridge_token.strip()
+        self._owns_dir = socket_dir is None and socket_path is None
         self._sock_path: Path | None = None
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
@@ -128,11 +132,17 @@ class BrowserHostUdsServer:
         """Bind a 0600 AF_UNIX socket inside a 0700 directory and begin accepting requests."""
         if self._sock is not None:
             return str(self._sock_path)
-        if self._socket_dir is None:
-            self._socket_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))
-        self._socket_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(self._socket_dir, 0o700)
-        sock_path = self._socket_dir / "b.sock"
+        if self._configured_socket_path is not None:
+            sock_path = self._configured_socket_path
+            parent_dir = sock_path.parent
+            if not parent_dir.exists():
+                parent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        else:
+            if self._socket_dir is None:
+                self._socket_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))
+            self._socket_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(self._socket_dir, 0o700)
+            sock_path = self._socket_dir / "b.sock"
         if sock_path.exists():
             sock_path.unlink()
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -192,7 +202,14 @@ class BrowserHostUdsServer:
         agent_id = str(req.get("agent_id", ""))
         profile_id = str(req.get("profile_id", ""))
         token = str(req.get("token", ""))
-        if not self._token_store.validate(session_id, agent_id, profile_id, token):
+        if not (session_id and agent_id and profile_id and token):
+            self._log("uds_auth_rejected", sid=session_id)
+            return {"ok": False, "error": "unauthorized"}
+        if self._bridge_token:
+            authed = hmac.compare_digest(token, self._bridge_token)
+        else:
+            authed = self._token_store.validate(session_id, agent_id, profile_id, token)
+        if not authed:
             self._log("uds_auth_rejected", sid=session_id)
             return {"ok": False, "error": "unauthorized"}
 

@@ -1,0 +1,40 @@
+{
+  "schema": "soiadeck.plugin-notification-types/v1",
+  "plugin_id": "browser-host",
+  "types": [
+    {
+      "type_id": "browser-host.takeover-required",
+      "source_id": "browser-host.takeover",
+      "contribution_id": "browser-host.takeover",
+      "category": "permission",
+      "default_severity": "warning",
+      "allowed_resource_kinds": [
+        "session"
+      ],
+      "default_channels": [
+        "in_app",
+        "os"
+      ],
+      "preview_policy": "minimal",
+      "dedupe_window_seconds": 86400,
+      "retention_days": 30,
+      "route_id": "ai-workbench.sessions.open",
+      "available_action_ids": [
+        "open"
+      ],
+      "needs_action": true,
+      "message_keys": {
+        "title": "notifications.browser-host.takeover-required.title",
+        "body": "notifications.browser-host.takeover-required.body"
+      },
+      "param_schema": {
+        "args": {
+          "reason": "string"
+        },
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  ]
+}

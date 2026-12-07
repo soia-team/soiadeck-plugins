@@ -604,12 +604,26 @@ class McpToolDispatcher:
         engine: BrowserPageEngine,
         takeover: TakeoverStateMachine,
         notifications: NotificationCoordinator | None = None,
+        on_session_state_change: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self._engine = engine
         self._takeover = takeover
         self._notifications = notifications
+        self._on_session_state_change = on_session_state_change
         self._logs: list[str] = []
         self._log_lock = threading.Lock()
+
+    def _emit_session_state(self, session_id: str, **extra: Any) -> None:
+        if self._on_session_state_change is None:
+            return
+        payload = dict(self._takeover.snapshot_state(session_id))
+        for k, v in extra.items():
+            if v is not None:
+                payload[k] = v
+        try:
+            self._on_session_state_change(session_id, payload)
+        except Exception:  # noqa: BLE001 - UI sync must never break MCP dispatch
+            pass
 
     def _log(self, event: str, **fields: Any) -> None:
         # Never log URLs, titles, screenshots, cookies, typed text, or bearer tokens.
@@ -676,6 +690,14 @@ class McpToolDispatcher:
                     payload["content"] = [{"type": "text", "text": json.dumps(sc, ensure_ascii=False)}]
                     if reason is not None:
                         self._log("mcp_tool_sensitive_signal", sid=session_id, tool=tool_name, reason=reason)
+                    self._emit_session_state(
+                        session_id,
+                        page_id=sc.get("page_id"),
+                        url=sc.get("url"),
+                        title=sc.get("title"),
+                    )
+            elif completed and tool_name == "browser_close":
+                self._emit_session_state(session_id)
             return payload
         except BrowserToolError as exc:
             self._log("mcp_tool_error", sid=session_id, tool=tool_name, code=exc.code)
@@ -857,11 +879,14 @@ class McpToolDispatcher:
         self._takeover.trigger_awaiting_human(session_id, reason=reason, page_id=page_id)
         if self._notifications is not None:
             self._notifications.emit_takeover_required(session_id, reason=reason)
+        self._emit_session_state(session_id, page_id=page_id)
         self._log("takeover_request_waiting", sid=session_id, reason=reason)
 
         outcome, handback_note = self._takeover.await_human_handback(session_id, timeout_seconds=timeout_seconds)
         if self._notifications is not None:
             self._notifications.resolve_takeover_required(session_id, resolution=outcome)
+        if outcome == "timeout":
+            self._emit_session_state(session_id, page_id=page_id)
 
         if outcome == "handed_back":
             page_summary = self._engine.get_page_summary(session_id, page_id)

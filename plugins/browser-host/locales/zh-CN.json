@@ -1,6 +1,6 @@
 {
   "plugins.browser_host.title": "受管浏览器引擎",
   "plugins.browser_host.description": "基于匿名管道 CDP（--remote-debugging-pipe）的作业台浏览器托管、MCP 工具集、人工接管全屏障与安全隔离核心。",
-  "browser-host.takeover_required.title": "需要人工接管浏览器",
-  "browser-host.takeover_required.body": "当前任务遇到需要人工介入的浏览器操作（{{reason}}），请点击进入会话接管并在完成后交还 Agent。"
+  "notifications.browser-host.takeover-required.title": "需要人工接管浏览器",
+  "notifications.browser-host.takeover-required.body": "当前任务遇到需要人工介入的浏览器操作（{{reason}}），请点击进入会话接管并在完成后交还 Agent。"
 }

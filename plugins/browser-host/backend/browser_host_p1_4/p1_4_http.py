@@ -14,12 +14,12 @@ import socketserver
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from .cdp_channel import CdpCommandError, CdpTransportPort
+from .cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 from .clear_data import BrowserDataCleaner, BrowserHistoryStore
-from .input_control import InputControlService, SessionRegistry
+from .input_control import BrowserSessionState, InputControlService, SessionRegistry
 from .screencast_stream import DEFAULT_KEEPALIVE_S, ScreencastRelay, format_sse_event
 
 _LOG = logging.getLogger("browser_host.p1_4.http")
@@ -28,7 +28,7 @@ API_PREFIX = "/api/plugins/browser-host"
 MAX_BODY_BYTES = 256 * 1024
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SESSION_ROUTE_RE = re.compile(
-    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|input|control|context-menu|history/clear|login-data/clear)$"
+    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|navigate|input|control|context-menu|history/clear|login-data/clear)$"
 )
 
 
@@ -44,7 +44,7 @@ class NullCdpTransport:
         timeout_s: float = 10.0,
     ) -> dict[str, Any]:
         del params, cdp_session_id, timeout_s
-        raise CdpCommandError(f"CDP pipe is not attached for {method}")
+        raise CdpCommandError(method, -1, f"CDP pipe is not attached for {method}")
 
     def subscribe_event(self, method: str, callback) -> Any:
         del method, callback
@@ -66,6 +66,9 @@ class BrowserHostP14Runtime:
         proxy_token: str = "",
         keepalive_s: float = DEFAULT_KEEPALIVE_S,
         registry: SessionRegistry | None = None,
+        navigate_handler: Callable[[str, str, str | None, int, int], dict[str, Any]] | None = None,
+        session_tab_ensurer: Callable[[str, BrowserSessionState], None] | None = None,
+        config_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         self.transport = transport
         self.data_dir = Path(data_dir)
@@ -75,6 +78,9 @@ class BrowserHostP14Runtime:
         self.shutdown_event = threading.Event()
         self.registry = registry or SessionRegistry()
         self.history_store = BrowserHistoryStore(self.data_dir)
+        self._navigate_handler = navigate_handler
+        self._session_tab_ensurer = session_tab_ensurer
+        self._config_handler = config_handler
         self.relay = ScreencastRelay(self.transport, session_lookup=self.registry.get)
         self.input_service = InputControlService(
             self.transport,
@@ -88,6 +94,112 @@ class BrowserHostP14Runtime:
             self.profiles_root,
             on_state_change=self.relay.publish_state,
         )
+
+    def ensure_session_attached(self, session_id: str) -> BrowserSessionState:
+        """Ensure session state exists and attach a live Chromium tab when available."""
+        state = self.registry.get_or_create(session_id)
+        if self._session_tab_ensurer is not None:
+            try:
+                self._session_tab_ensurer(session_id, state)
+            except Exception as exc:  # noqa: BLE001 - report degraded stream cleanly
+                _LOG.warning("session_tab_attach_failed session=%s error=%s", session_id, type(exc).__name__)
+        return state
+
+    def apply_config(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Forward runtime configuration update if configured."""
+        if self._config_handler is not None:
+            return self._config_handler(body)
+        return {"ok": True}
+
+    def handle_navigate(self, session_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Execute validated session navigation (goto/back/forward/reload/stop) and push SSE state."""
+        action = str(body.get("action") or ("goto" if body.get("url") else "")).strip()
+        if action not in ("goto", "back", "forward", "reload", "stop"):
+            return 400, _error_payload("request.invalid_payload", f"Unsupported navigate action: {action}")
+        raw_url = body.get("url")
+        target_url: str | None = None
+        if action == "goto":
+            if not isinstance(raw_url, str) or not raw_url.strip():
+                return 400, _error_payload("request.invalid_payload", "URL is required for goto navigation")
+            target_url = raw_url.strip()
+
+        state = self.registry.get_or_create(session_id)
+        try:
+            if self._navigate_handler is not None:
+                res = self._navigate_handler(
+                    session_id,
+                    action,
+                    target_url,
+                    max(320, int(state.viewport_width)),
+                    max(240, int(state.viewport_height)),
+                )
+            else:
+                self.ensure_session_attached(session_id)
+                if action == "goto":
+                    assert target_url is not None
+                    parsed = urlsplit(target_url)
+                    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+                        return 403, _error_payload("browser.url_blocked", "Blocked non-http navigation URL")
+                    self.transport.call("Page.navigate", {"url": target_url}, cdp_session_id=state.cdp_session_id)
+                    res = {"url": target_url, "title": state.title}
+                elif action == "reload":
+                    self.transport.call("Page.reload", {"ignoreCache": False}, cdp_session_id=state.cdp_session_id)
+                    res = {}
+                elif action == "stop":
+                    self.transport.call("Page.stopLoading", {}, cdp_session_id=state.cdp_session_id)
+                    res = {}
+                else:
+                    hist = self.transport.call("Page.getNavigationHistory", {}, cdp_session_id=state.cdp_session_id)
+                    entries = hist.get("entries") or []
+                    cur_idx = int(hist.get("currentIndex") or 0)
+                    target_idx = cur_idx - 1 if action == "back" else cur_idx + 1
+                    if not isinstance(entries, list) or not (0 <= target_idx < len(entries)):
+                        return 409, _error_payload("browser.nav_unavailable", "Navigation history boundary reached")
+                    self.transport.call(
+                        "Page.navigateToHistoryEntry",
+                        {"entryId": entries[target_idx].get("id")},
+                        cdp_session_id=state.cdp_session_id,
+                    )
+                    res = {
+                        "url": str(entries[target_idx].get("url") or state.url),
+                        "title": str(entries[target_idx].get("title") or state.title),
+                        "can_go_back": target_idx > 0,
+                        "can_go_forward": target_idx + 1 < len(entries),
+                    }
+        except CdpTimeoutError as exc:
+            return 504, _error_payload("cdp.timeout", str(exc))
+        except CdpCommandError as exc:
+            return 502, _error_payload("cdp.command_failed", str(exc))
+        except Exception as exc:  # noqa: BLE001 - map BrowserEngineError/runtime errors cleanly
+            err_code = getattr(exc, "code", None) or "browser.navigation_failed"
+            msg = getattr(exc, "message", None) or str(exc) or "Navigation failed"
+            if err_code in ("url_blocked", "cert_error", "dns_rebinding_blocked"):
+                wire_code = f"browser.{err_code}" if not str(err_code).startswith("browser.") else str(err_code)
+                return 403, _error_payload(wire_code, msg)
+            if err_code == "invalid_url":
+                return 400, _error_payload("request.invalid_payload", msg)
+            if err_code in ("browser.nav_unavailable", "busy"):
+                return 409, _error_payload(str(err_code), msg)
+            if err_code in ("browser.runtime_not_found", "browser.runtime_incompatible"):
+                return 503, _error_payload(str(err_code), msg)
+            return 502, _error_payload("browser.navigation_failed", msg)
+
+        if isinstance(res.get("cdp_session_id"), str) and res["cdp_session_id"]:
+            state.cdp_session_id = res["cdp_session_id"]
+        if isinstance(res.get("url"), str) and res["url"]:
+            state.url = res["url"]
+        if isinstance(res.get("title"), str):
+            state.title = res["title"]
+        if isinstance(res.get("can_go_back"), bool):
+            state.can_go_back = res["can_go_back"]
+        if isinstance(res.get("can_go_forward"), bool):
+            state.can_go_forward = res["can_go_forward"]
+        state.updated_at = int(time.time())
+        snap = state.to_state_event()
+        self.relay.publish_state(session_id, snap)
+        if action == "goto" and state.url.startswith(("http://", "https://")):
+            self.history_store.record_visit(state.url, state.title)
+        return 200, {"ok": True, "action": action, "session_id": session_id, "state": snap}
 
     def close(self) -> None:
         self.shutdown_event.set()
@@ -173,7 +285,7 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
         if not path.startswith(API_PREFIX + "/"):
             return None, None
         action = path[len(API_PREFIX) + 1 :]
-        if action not in {"stream", "input", "control", "context-menu", "history/clear", "login-data/clear"}:
+        if action not in {"stream", "navigate", "input", "control", "context-menu", "history/clear", "login-data/clear"}:
             return None, None
         sid = (query.get("session_id") or [None])[0]
         if not sid and isinstance(body, dict):
@@ -207,7 +319,7 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
         tier = (query.get("tier") or ["desktop"])[0]
         if tier not in ("desktop", "mobile"):
             tier = "desktop"
-        state = self._runtime.registry.get_or_create(session_id)
+        state = self._runtime.ensure_session_attached(session_id)
         sub_id, slot, _, _started_ok = self._runtime.relay.subscribe(session_id, tier_name=tier)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -291,7 +403,12 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
         if not ok:
             return
         if path == "/_internal/config":
-            self._send_json(200, {"ok": True})
+            try:
+                res = self._runtime.apply_config(body)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json(500, _error_payload("internal_error", str(exc)))
+                return
+            self._send_json(200, res)
             return
         query = parse_qs(parsed.query)
         action, sid = self._resolve_route(path, query, body)
@@ -301,7 +418,14 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
         if not _SESSION_ID_RE.match(sid):
             self._send_json(400, _error_payload("request.invalid_payload", "Invalid session_id"))
             return
+        if action == "navigate":
+            status, payload = self._runtime.handle_navigate(sid, body)
+            self._send_json(status, payload)
+            return
         if action == "input":
+            existing = self._runtime.registry.get(sid)
+            if existing is not None and existing.mode == "human_takeover" and existing.cdp_session_id is None:
+                self._runtime.ensure_session_attached(sid)
             status, payload = self._runtime.input_service.handle_input(sid, body)
             self._send_json(status, payload)
             return
@@ -310,6 +434,9 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(status, payload)
             return
         if action == "context-menu":
+            existing = self._runtime.registry.get(sid)
+            if existing is not None and existing.cdp_session_id is None:
+                self._runtime.ensure_session_attached(sid)
             status, payload = self._runtime.input_service.handle_context_menu(sid, body)
             self._send_json(status, payload)
             return

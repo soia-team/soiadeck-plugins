@@ -8,8 +8,11 @@ import json
 import os
 from pathlib import Path
 import signal
+import stat
 import sys
+import tempfile
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -20,10 +23,10 @@ if __package__ in (None, ""):
 from .browser_engine import BrowserEngine
 from .browser_host_p1_4.p1_4_http import (
     BrowserHostP14Runtime,
-    NullCdpTransport,
     _P14RequestHandler,
     write_port_file_atomic,
 )
+from .engine_adapters import BrowserEngineCdpTransport, EngineBrowserPageAdapter
 from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
 from .p1_3_service import P13BrowserService
@@ -42,6 +45,54 @@ class _UnifiedServer(ThreadingHTTPServer):
     ) -> None:
         self.runtime = runtime
         super().__init__(server_address, handler_cls)
+
+
+def _load_startup_settings(config_dir: Path) -> dict[str, Any]:
+    """Read host-managed 0600 settings.json safely if present."""
+    settings_path = config_dir / "settings.json"
+    if not settings_path.exists():
+        return {}
+    try:
+        st = os.lstat(settings_path)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return {}
+        loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+        return dict(loaded) if isinstance(loaded, dict) else {}
+    except (OSError, UnicodeDecodeError, ValueError):
+        return {}
+
+
+def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
+    """Resolve 0600 MCP socket path within sun_path limit without creating world-writable paths."""
+    override = os.environ.get("SOIADECK_BROWSER_MCP_SOCKET", "").strip()
+    if override:
+        target = Path(override)
+        if not target.parent.exists():
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return target, None
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
+    candidate = runtime_dir / "mcp.sock"
+    if len(str(candidate).encode("utf-8")) <= 95:
+        return candidate, None
+    fallback_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))
+    os.chmod(fallback_dir, 0o700)
+    return fallback_dir / "mcp.sock", fallback_dir
+
+
+def _write_socket_pointer_atomic(pointer_file: Path, socket_path: str) -> None:
+    pointer_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = pointer_file.with_name(f".{pointer_file.name}.{os.getpid()}.tmp")
+    payload = socket_path.encode("utf-8") + b"\n"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        view = memoryview(payload)
+        sent = 0
+        while sent < len(payload):
+            sent += os.write(fd, view[sent:])
+    finally:
+        os.close(fd)
+    os.replace(tmp, pointer_file)
 
 
 def _make_handler(
@@ -63,7 +114,9 @@ def _make_handler(
             if engine is not None:
                 payload = dict(engine.health_status())
                 if service is not None:
-                    payload["p1_3"] = service.health_status()
+                    p1_3_status = dict(service.health_status())
+                    p1_3_status["mcp_uds_ready"] = True
+                    payload["p1_3"] = p1_3_status
                 if p1_4 is not None:
                     payload["p1_4"] = {"module": "p1_4", "ok": True}
                 return payload
@@ -140,12 +193,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", default=os.environ.get("PLUGIN_DATA_DIR", "."))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PLUGIN_BIND_PORT", "0")))
     parser.add_argument("--browser-path", default="", help="Optional configured Chromium executable path")
-    parser.add_argument("--proxy-mode", default="direct", choices=("direct", "system"))
+    parser.add_argument("--proxy-mode", default=None, choices=("direct", "system"))
     parser.add_argument("--notification-url", default="")
     args = parser.parse_args(argv)
 
     data_root = Path(args.data_dir).resolve()
     data_root.mkdir(parents=True, exist_ok=True)
+    config_dir = Path(os.environ.get("PLUGIN_CONFIG_DIR") or (data_root / "config")).resolve()
+    runtime_dir = Path(os.environ.get("PLUGIN_RUNTIME_DIR") or (data_root / "runtime")).resolve()
+    startup_settings = _load_startup_settings(config_dir)
+
+    configured_exec = (
+        args.browser_path.strip()
+        or str(startup_settings.get("browser_executable_path") or "").strip()
+        or None
+    )
+    proxy_mode = (
+        args.proxy_mode
+        or (str(startup_settings.get("proxy_mode") or "").strip() if startup_settings.get("proxy_mode") in ("direct", "system") else None)
+        or "direct"
+    )
+
     host = os.environ.get("PLUGIN_BIND_HOST", "127.0.0.1")
     port_file_env = os.environ.get("PLUGIN_PORT_FILE", "").strip()
     port_file = Path(port_file_env) if port_file_env else None
@@ -153,26 +221,105 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = BrowserEngine(
         data_root=data_root,
-        configured_executable=args.browser_path or None,
-        proxy_mode=args.proxy_mode,
+        configured_executable=configured_exec,
+        proxy_mode=proxy_mode,
     )
     try:
         engine.start()
     except BrowserEngineError:
         pass
 
-    sink = DaemonHttpNotificationSink(base_url=args.notification_url) if args.notification_url else None
-    service = P13BrowserService(notification_sink=sink)
+    cdp_transport = BrowserEngineCdpTransport(engine)
+    page_adapter = EngineBrowserPageAdapter(engine, transport=cdp_transport)
+    sink = DaemonHttpNotificationSink.from_env(base_url=args.notification_url, fail_open=True)
+    mcp_socket_target, fallback_sock_dir = _resolve_mcp_socket_target(runtime_dir)
+    mcp_bridge_token = os.environ.get("SOIADECK_BROWSER_MCP_BRIDGE_TOKEN", "").strip()
+
+    def _ensure_session_tab(session_id: str, state: Any) -> None:
+        tab = cdp_transport.ensure_session_tab(
+            session_id,
+            width=max(320, int(getattr(state, "viewport_width", 1280))),
+            height=max(240, int(getattr(state, "viewport_height", 800))),
+        )
+        state.cdp_session_id = tab.cdp_session_id
+        if state.url == "about:blank" and tab.current_url:
+            state.url = tab.current_url
+
+    def _apply_internal_config(body: dict[str, Any]) -> dict[str, Any]:
+        settings = body.get("settings")
+        if not isinstance(settings, dict):
+            return {"ok": True, "applied": {}}
+        exec_val = settings.get("browser_executable_path")
+        configured = str(exec_val) if isinstance(exec_val, str) else None
+        mode_val = settings.get("proxy_mode")
+        mode = str(mode_val) if mode_val in ("direct", "system") else None
+        applied = engine.apply_runtime_config(configured_executable=configured, proxy_mode=mode)
+        return {"ok": True, "applied": applied}
+
     p1_4 = BrowserHostP14Runtime(
-        NullCdpTransport(),
+        cdp_transport,
         data_dir=data_root,
         proxy_token=proxy_token,
+        navigate_handler=lambda sid, act, url, w, h: cdp_transport.navigate_session(
+            sid, action=act, url=url, width=w, height=h
+        ),
+        session_tab_ensurer=_ensure_session_tab,
+        config_handler=_apply_internal_config,
     )
+
+    def _sync_p14_from_mcp(session_id: str, snapshot: dict[str, Any]) -> None:
+        state = p1_4.registry.get_or_create(session_id)
+        mode_val = snapshot.get("state")
+        if isinstance(mode_val, str) and mode_val in ("idle", "agent_active", "awaiting_human", "human_takeover"):
+            state.mode = mode_val
+            state.wait_reason = (
+                str(snapshot.get("reason") or "agent_request")
+                if mode_val == "awaiting_human"
+                else None
+            )
+        tab = engine.active_tab_for_session(session_id)
+        if tab is not None:
+            state.cdp_session_id = tab.cdp_session_id
+            cur_url, title, can_back, can_forward = cdp_transport._history_summary(tab)
+            state.url = cur_url
+            state.title = title
+            state.can_go_back = can_back
+            state.can_go_forward = can_forward
+        else:
+            state.cdp_session_id = None
+            state.url = str(snapshot.get("url") or "about:blank")
+            state.title = str(snapshot.get("title") or "")
+            state.can_go_back = False
+            state.can_go_forward = False
+        state.updated_at = int(time.time())
+        p1_4.relay.publish_state(session_id, state.to_state_event())
+
+    service = P13BrowserService(
+        engine=page_adapter,
+        notification_sink=sink,
+        socket_path=mcp_socket_target,
+        bridge_token=mcp_bridge_token,
+        on_session_state_change=_sync_p14_from_mcp,
+    )
+    mcp_socket_path = service.start_uds()
+    os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path
+    socket_pointer_file = runtime_dir / "mcp.socket-path"
+    _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)
     server = _UnifiedServer((host, int(args.port)), _make_handler(service, engine, p1_4), p1_4)
     port = int(server.server_address[1])
     if port_file is not None:
         write_port_file_atomic(port_file, port)
-    print(json.dumps({"event": "ready", "port": port, "health": engine.health_status()}), flush=True)
+    print(
+        json.dumps(
+            {
+                "event": "ready",
+                "port": port,
+                "mcp_socket": mcp_socket_path,
+                "health": engine.health_status(),
+            }
+        ),
+        flush=True,
+    )
 
     def _handle_signal(_signum: int, _frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()
@@ -186,6 +333,15 @@ def main(argv: list[str] | None = None) -> int:
         p1_4.close()
         service.stop()
         engine.stop()
+        try:
+            socket_pointer_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if fallback_sock_dir is not None and fallback_sock_dir.exists():
+            try:
+                fallback_sock_dir.rmdir()
+            except OSError:
+                pass
     return 0
 
 

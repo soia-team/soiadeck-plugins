@@ -4,13 +4,37 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import logging
+import os
 import threading
 from typing import Any, Protocol
 import urllib.error
+import urllib.parse
 import urllib.request
 
-DEFAULT_TAKEOVER_TYPE_ID = "browser-host.takeover_required"
+_LOG = logging.getLogger("browser_host.notifications")
+
+DEFAULT_TAKEOVER_TYPE_ID = "browser-host.takeover-required"
 DEFAULT_ROUTE_ID = "ai-workbench.sessions.open"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _validate_loopback_http_url(raw_url: str, *, field_name: str) -> str:
+    """Require any configured notification callback URL to use plain HTTP on loopback."""
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return ""
+    if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{field_name} must not contain control characters")
+    parsed = urllib.parse.urlsplit(cleaned)
+    if parsed.scheme.lower() != "http":
+        raise ValueError(f"{field_name} must use http:// on a loopback host")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"{field_name} must not include URL credentials")
+    host = (parsed.hostname or "").lower()
+    if host not in _LOOPBACK_HOSTS:
+        raise ValueError(f"{field_name} must target a loopback host (127.0.0.1, localhost, or ::1)")
+    return cleaned
 
 
 def takeover_dedupe_key(session_id: str) -> str:
@@ -55,28 +79,99 @@ class InMemoryNotificationSink:
 class DaemonHttpNotificationSink:
     """Pure-stdlib loopback HTTP sink posting sanitized intents to a local notification endpoint."""
 
-    def __init__(self, *, base_url: str, emit_path: str = "/api/v1/platform/notifications/emit", resolve_path: str = "/api/v1/platform/notifications/resolve", timeout_s: float = 2.0) -> None:
-        self._base_url = base_url.rstrip("/")
+    def __init__(
+        self,
+        *,
+        base_url: str = "",
+        emit_url: str | None = None,
+        resolve_url: str | None = None,
+        token: str | None = None,
+        type_id: str = DEFAULT_TAKEOVER_TYPE_ID,
+        emit_path: str = "/api/v1/platform/plugins/notifications/emit",
+        resolve_path: str = "/api/v1/platform/plugins/notifications/resolve",
+        timeout_s: float = 2.0,
+        fail_open: bool = False,
+    ) -> None:
+        self._base_url = _validate_loopback_http_url(base_url.strip().rstrip("/"), field_name="base_url")
         self._emit_path = emit_path
         self._resolve_path = resolve_path
+        self._type_id = type_id
+        raw_emit = (emit_url or "").strip() or (f"{self._base_url}{emit_path}" if self._base_url else "")
+        self._emit_url = _validate_loopback_http_url(raw_emit, field_name="emit_url")
+        derived_resolve = ""
+        if self._emit_url and not (resolve_url or "").strip():
+            if self._emit_url.endswith("/emit"):
+                derived_resolve = self._emit_url[:-5] + "/resolve"
+            elif self._base_url:
+                derived_resolve = f"{self._base_url}{resolve_path}"
+        raw_resolve = (resolve_url or "").strip() or derived_resolve
+        self._resolve_url = _validate_loopback_http_url(raw_resolve, field_name="resolve_url")
+        self._token = (token or "").strip()
         self._timeout_s = timeout_s
+        self._fail_open = fail_open
 
-    def _post_json(self, path: str, body: dict[str, Any]) -> None:
+    @classmethod
+    def from_env(
+        cls,
+        *,
+        base_url: str = "",
+        fail_open: bool = True,
+    ) -> DaemonHttpNotificationSink | None:
+        """Create HTTP sink from CLI flag and host-injected env vars when configured."""
+        emit_url = os.environ.get("SOIADECK_NOTIFY_EMIT_URL", "").strip()
+        resolve_url = os.environ.get("SOIADECK_NOTIFY_RESOLVE_URL", "").strip()
+        token = os.environ.get("SOIADECK_NOTIFY_TOKEN", "").strip()
+        clean_base = base_url.strip()
+        if not emit_url and not clean_base:
+            return None
+        return cls(
+            base_url=clean_base,
+            emit_url=emit_url or None,
+            resolve_url=resolve_url or None,
+            token=token or None,
+            fail_open=fail_open,
+        )
+
+    def _post_json(self, target_url: str, body: dict[str, Any]) -> None:
+        if not target_url:
+            return
+        safe_url = _validate_loopback_http_url(target_url, field_name="target_url")
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
         req = urllib.request.Request(
-            f"{self._base_url}{path}",
+            safe_url,
             data=raw,
             method="POST",
-            headers={"Content-Type": "application/json; charset=utf-8"},
+            headers=headers,
         )
-        with urllib.request.urlopen(req, timeout=self._timeout_s) as resp:
-            resp.read()
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout_s) as resp:
+                resp.read()
+        except (urllib.error.URLError, OSError) as exc:
+            if not self._fail_open:
+                raise
+            _LOG.warning("notification_delivery_skipped error=%s", type(exc).__name__)
 
     def emit(self, intent: dict[str, Any]) -> None:
-        self._post_json(self._emit_path, intent)
+        raw_args = intent.get("message_args")
+        if not isinstance(raw_args, dict):
+            raw_args = intent.get("params") if isinstance(intent.get("params"), dict) else {}
+        payload: dict[str, Any] = {
+            "type_id": str(intent.get("type_id") or self._type_id),
+            "dedupe_key": str(intent.get("dedupe_key") or ""),
+            "resource": dict(intent.get("resource") or {}) if isinstance(intent.get("resource"), dict) else {},
+            "message_args": dict(raw_args),
+        }
+        self._post_json(self._emit_url, payload)
 
     def resolve(self, dedupe_key: str, *, resolution: str) -> None:
-        self._post_json(self._resolve_path, {"dedupe_key": dedupe_key, "resolution": resolution})
+        del resolution
+        self._post_json(
+            self._resolve_url,
+            {"type_id": self._type_id, "dedupe_key": dedupe_key},
+        )
 
 
 class TakeoverNotificationBridge:

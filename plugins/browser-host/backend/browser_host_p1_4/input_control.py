@@ -11,13 +11,13 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
-from .cdp_channel import CdpTransportPort
+from .cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 
 _LOG = logging.getLogger("browser_host.p1_4.control")
 
 VALID_MODES = frozenset({"idle", "agent_active", "awaiting_human", "human_takeover"})
 MOUSE_ACTIONS = frozenset({"click", "dblclick", "move", "down", "up", "wheel"})
-KEY_ACTIONS = frozenset({"key", "keydown", "keyup", "text"})
+KEY_ACTIONS = frozenset({"key", "keydown", "keyup", "text", "paste"})
 NAV_ACTIONS = frozenset({"nav_back", "nav_forward", "nav_reload", "nav_stop"})
 TAKEOVER_REQUIRED_CODE = "browser.takeover_required"
 MAX_TEXT_LEN = 4096
@@ -80,6 +80,8 @@ class BrowserSessionState:
             "title": self.title,
             "can_go_back": self.can_go_back,
             "can_go_forward": self.can_go_forward,
+            "can_back": self.can_go_back,
+            "can_forward": self.can_go_forward,
             "viewport": {"width": self.viewport_width, "height": self.viewport_height},
             "wait_reason": self.wait_reason,
             "updated_at": self.updated_at,
@@ -167,12 +169,17 @@ class InputControlService:
             vh = max(1, int(state.viewport_height))
 
         action = str(body.get("action") or "").strip()
-        if action in MOUSE_ACTIONS:
-            return self._dispatch_mouse(session_id, cdp_sid, vw, vh, action, body)
-        if action in KEY_ACTIONS:
-            return self._dispatch_key(session_id, cdp_sid, action, body)
-        if action in NAV_ACTIONS:
-            return self._dispatch_nav(state, action)
+        try:
+            if action in MOUSE_ACTIONS:
+                return self._dispatch_mouse(session_id, cdp_sid, vw, vh, action, body)
+            if action in KEY_ACTIONS:
+                return self._dispatch_key(session_id, cdp_sid, action, body)
+            if action in NAV_ACTIONS:
+                return self._dispatch_nav(state, action)
+        except CdpTimeoutError as exc:
+            return 504, _error_payload("cdp.timeout", str(exc))
+        except CdpCommandError as exc:
+            return 502, _error_payload("cdp.command_failed", str(exc))
         return 400, _error_payload("request.invalid_payload", f"Unsupported input action: {action}")
 
     def _dispatch_mouse(
@@ -244,12 +251,12 @@ class InputControlService:
         self, session_id: str, cdp_sid: str | None, action: str, body: dict[str, Any]
     ) -> tuple[int, dict[str, Any]]:
         modifiers = int(body.get("modifiers") or 0)
-        if action == "text":
+        if action in ("text", "paste"):
             text = body.get("text")
             if not isinstance(text, str) or not text or len(text) > MAX_TEXT_LEN:
                 return 400, _error_payload("request.invalid_payload", "Invalid text input payload")
             self._cdp.call("Input.insertText", {"text": text}, cdp_session_id=cdp_sid)
-            _LOG.debug("input_text_dispatched session=%s", session_id)
+            _LOG.debug("input_text_dispatched session=%s action=%s", session_id, action)
             return 200, {"ok": True, "action": action}
 
         key = body.get("key")
@@ -331,14 +338,19 @@ class InputControlService:
 
         px = round(nx * max(1, int(state.viewport_width)))
         py = round(ny * max(1, int(state.viewport_height)))
-        eval_res = self._cdp.call(
-            "Runtime.evaluate",
-            {
-                "expression": f"({_HIT_TEST_JS})({json.dumps(px)}, {json.dumps(py)})",
-                "returnByValue": True,
-            },
-            cdp_session_id=state.cdp_session_id,
-        )
+        try:
+            eval_res = self._cdp.call(
+                "Runtime.evaluate",
+                {
+                    "expression": f"({_HIT_TEST_JS})({json.dumps(px)}, {json.dumps(py)})",
+                    "returnByValue": True,
+                },
+                cdp_session_id=state.cdp_session_id,
+            )
+        except CdpTimeoutError as exc:
+            return 504, _error_payload("cdp.timeout", str(exc))
+        except CdpCommandError as exc:
+            return 502, _error_payload("cdp.command_failed", str(exc))
         raw_val = ((eval_res.get("result") or {}).get("value")) if isinstance(eval_res, dict) else None
         probe = raw_val if isinstance(raw_val, dict) else {}
         has_selection = bool(probe.get("has_selection"))
