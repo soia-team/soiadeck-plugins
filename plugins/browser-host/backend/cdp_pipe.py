@@ -181,6 +181,14 @@ class CdpPipeClient:
         os.close(c_write_fd)
         self._write_fd = p_write_fd
         self._read_fd = p_read_fd
+        if self._proc.stderr is not None:
+            def _drain_stderr(stream=self._proc.stderr) -> None:
+                try:
+                    while stream.read(4096):
+                        pass
+                except OSError:
+                    pass
+            threading.Thread(target=_drain_stderr, name="cdp-stderr-drain", daemon=True).start()
         self._reader_thread = threading.Thread(
             target=self._read_loop,
             name="cdp-pipe-reader",

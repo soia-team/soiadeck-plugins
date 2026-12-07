@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import os
@@ -139,6 +140,7 @@ class BrowserEngine:
         self._save_dialog_handler = save_dialog_handler
         self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
         self._lock = threading.RLock()
+        self._open_tab_lock = threading.RLock()
         self._safe_logs: list[str] = []
         self._proxy = LocalFilteringProxy(
             policy=self._policy,
@@ -152,6 +154,8 @@ class BrowserEngine:
         self._tabs: dict[str, _TabState] = {}
         self._tabs_by_cdp_sid: dict[str, _TabState] = {}
         self._request_urls: dict[str, tuple[str, str, str]] = {}
+        self._cdp_listeners: dict[int, Callable[[str, dict[str, Any], str | None], None]] = {}
+        self._next_listener_id = 1
 
     @property
     def proxy(self) -> LocalFilteringProxy:
@@ -285,51 +289,60 @@ class BrowserEngine:
         self.start()
         assert self._client is not None
 
-        with self._lock:
-            sess = self._sessions.get(chat_session_id)
+        with self._open_tab_lock:
+            with self._lock:
+                client = self._client
+                sess = self._sessions.get(chat_session_id)
+            assert client is not None
             if sess is None:
-                ctx_res = self._client.call(
+                ctx_res = client.call(
                     "Target.createBrowserContext",
                     {"disposeOnDetach": True},
                 )
                 ctx_id = str(ctx_res.get("browserContextId") or "")
                 if not ctx_id:
                     raise BrowserEngineError("internal_error", "Failed to create isolated BrowserContext.")
-                sess = _SessionState(
-                    chat_session_id=chat_session_id,
-                    browser_context_id=ctx_id,
-                    owner_mode=owner_mode,
-                )
-                self._sessions[chat_session_id] = sess
-            if len(sess.tab_ids) >= MAX_TABS_PER_SESSION:
-                raise BrowserEngineError(
-                    "page_limit",
-                    "Maximum open tabs reached for this session.",
-                    details={"limit": MAX_TABS_PER_SESSION},
-                )
+                with self._lock:
+                    sess = self._sessions.get(chat_session_id)
+                    if sess is None:
+                        sess = _SessionState(
+                            chat_session_id=chat_session_id,
+                            browser_context_id=ctx_id,
+                            owner_mode=owner_mode,
+                        )
+                        self._sessions[chat_session_id] = sess
+            with self._lock:
+                if len(sess.tab_ids) >= MAX_TABS_PER_SESSION:
+                    raise BrowserEngineError(
+                        "page_limit",
+                        "Maximum open tabs reached for this session.",
+                        details={"limit": MAX_TABS_PER_SESSION},
+                    )
+                ctx_id = sess.browser_context_id
 
-            target_res = self._client.call(
+            target_res = client.call(
                 "Target.createTarget",
-                {"url": "about:blank", "browserContextId": sess.browser_context_id},
+                {"url": "about:blank", "browserContextId": ctx_id},
             )
             target_id = str(target_res.get("targetId") or "")
-            attach_res = self._client.call(
+            attach_res = client.call(
                 "Target.attachToTarget",
                 {"targetId": target_id, "flatten": True},
             )
             cdp_sid = str(attach_res.get("sessionId") or "")
-            tab_id = f"tab-{len(self._tabs) + 1}-{target_id}"
-            tab = _TabState(
-                tab_id=tab_id,
-                chat_session_id=chat_session_id,
-                target_id=target_id,
-                cdp_session_id=cdp_sid,
-                browser_context_id=sess.browser_context_id,
-                owner_mode=owner_mode,
-            )
-            sess.tab_ids.append(tab_id)
-            self._tabs[tab_id] = tab
-            self._tabs_by_cdp_sid[cdp_sid] = tab
+            with self._lock:
+                tab_id = f"tab-{len(self._tabs) + 1}-{target_id}"
+                tab = _TabState(
+                    tab_id=tab_id,
+                    chat_session_id=chat_session_id,
+                    target_id=target_id,
+                    cdp_session_id=cdp_sid,
+                    browser_context_id=ctx_id,
+                    owner_mode=owner_mode,
+                )
+                sess.tab_ids.append(tab_id)
+                self._tabs[tab_id] = tab
+                self._tabs_by_cdp_sid[cdp_sid] = tab
 
         self._configure_tab_security(tab)
         if url != "about:blank":
@@ -385,6 +398,105 @@ class BrowserEngine:
             raise BrowserEngineError("page_not_found", "Tab does not exist or is already closed.", details={"page_id": tab_id})
         return tab
 
+    def add_cdp_event_listener(
+        self,
+        callback: Callable[[str, dict[str, Any], str | None], None],
+    ) -> Callable[[], None]:
+        """Register a listener for raw CDP events and return an unsubscribe callback."""
+        with self._lock:
+            lid = self._next_listener_id
+            self._next_listener_id += 1
+            self._cdp_listeners[lid] = callback
+
+        def _unsubscribe() -> None:
+            with self._lock:
+                self._cdp_listeners.pop(lid, None)
+
+        return _unsubscribe
+
+    def active_tab_for_session(self, chat_session_id: str) -> _TabState | None:
+        """Return the latest open tab for ``chat_session_id`` if one exists."""
+        with self._lock:
+            sess = self._sessions.get(chat_session_id)
+            if sess is None or not sess.tab_ids:
+                return None
+            for tid in reversed(sess.tab_ids):
+                tab = self._tabs.get(tid)
+                if tab is not None:
+                    return tab
+            return None
+
+    def session_tabs(self, chat_session_id: str) -> list[_TabState]:
+        """Return ordered open tabs belonging to ``chat_session_id``."""
+        with self._lock:
+            sess = self._sessions.get(chat_session_id)
+            if sess is None:
+                return []
+            return [self._tabs[tid] for tid in sess.tab_ids if tid in self._tabs]
+
+    def ensure_session_tab(
+        self,
+        chat_session_id: str,
+        *,
+        owner_mode: str = "agent",
+    ) -> _TabState:
+        """Return the active tab for ``chat_session_id``, opening one if none exists."""
+        existing = self.active_tab_for_session(chat_session_id)
+        if existing is not None:
+            return existing
+        return self.open_tab(chat_session_id, url="about:blank", owner_mode=owner_mode)
+
+    def call_cdp(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        cdp_session_id: str | None = None,
+        timeout: float = 10.0,
+    ) -> dict[str, Any]:
+        """Ensure runtime started and invoke one CDP JSON-RPC command over pipe."""
+        self.start()
+        with self._lock:
+            client = self._client
+        if client is None:
+            raise BrowserEngineError("browser.runtime_incompatible", "CDP pipe client is not available.")
+        return client.call(method, params, session_id=cdp_session_id, timeout=timeout)
+
+    def validate_navigation_url(self, url: str) -> tuple[str, int, list[str]]:
+        """Validate a document navigation URL against the engine's SSRF policy."""
+        return self._policy.validate_url_target(url, resource_type="Document", method="GET")
+
+    def apply_runtime_config(
+        self,
+        *,
+        configured_executable: str | None = None,
+        proxy_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Apply updated settings safely; runtime executable changes take effect immediately when idle."""
+        restart_needed = False
+        with self._lock:
+            if proxy_mode in ("direct", "system"):
+                self._proxy_mode = proxy_mode
+            if configured_executable is not None:
+                cleaned = configured_executable.strip() or None
+                if cleaned != self._configured_executable:
+                    self._configured_executable = cleaned
+                    if self._client is not None:
+                        if not self._sessions:
+                            restart_needed = True
+                        else:
+                            self._log_event("config_executable_pending_restart")
+        if restart_needed:
+            self.stop()
+            try:
+                self.start()
+            except BrowserEngineError:
+                pass
+        return {
+            "proxy_mode": self._proxy_mode,
+            "configured_executable_set": bool(self._configured_executable),
+        }
+
     def navigate(self, tab_id: str, url: str) -> dict[str, Any]:
         """Acquire exclusive tab lock, pre-validate target URL, and navigate via CDP."""
         tab = self._get_tab(tab_id)
@@ -439,64 +551,67 @@ class BrowserEngine:
                 pass
 
     def _handle_cdp_event(self, method: str, params: dict[str, Any], cdp_sid: str | None) -> None:
-        if not cdp_sid:
-            return
         with self._lock:
-            tab = self._tabs_by_cdp_sid.get(cdp_sid)
-        if tab is None or self._client is None:
-            return
-
-        if method == "Fetch.requestPaused":
-            self._on_fetch_paused(tab, params)
-        elif method == "Fetch.authRequired":
-            self._on_fetch_auth_required(tab, params)
-        elif method == "Network.responseReceived":
-            self._on_network_response(tab, params)
-        elif method == "Network.loadingFailed":
-            err_text = str(params.get("errorText") or "")
-            if "CERT" in err_text.upper():
-                tab.last_security_error = BrowserEngineError(
-                    "cert_error",
-                    "Certificate validation failed; bypass is forbidden.",
-                    details={"net_error": err_text},
-                )
-                self._log_event("cert_error", error=err_text)
-        elif method == "Page.fileChooserOpened":
-            if tab.owner_mode == "agent":
-                tab.last_security_error = BrowserEngineError(
-                    "upload_forbidden",
-                    "File upload dialogs are blocked in agent mode.",
-                )
-                self._client.send_async("Page.handleFileChooser", {"action": "cancel"}, session_id=tab.cdp_session_id)
-                self._log_event("agent_upload_blocked")
-        elif method == "Browser.downloadWillBegin":
-            suggested = str(params.get("suggestedFilename") or "download.bin")
-            try:
-                safe_name = sanitize_download_filename(suggested, mode=tab.owner_mode)
-                staged_path = ensure_isolated_download_dir(self._data_root, tab.chat_session_id) / safe_name
-                if tab.owner_mode != "agent" and callable(self._save_dialog_handler):
-                    chosen = self._save_dialog_handler(safe_name, staged_path)
-                    if chosen is None:
-                        guid = params.get("guid")
-                        if isinstance(guid, str) and guid:
-                            self._client.send_async(
-                                "Browser.cancelDownload",
-                                {"guid": guid, "browserContextId": tab.browser_context_id},
-                            )
-                        staged_path.unlink(missing_ok=True)
-                        tab.last_download = {"cancelled": True, "filename_sanitized": safe_name}
-                        return
-                tab.last_download = {"filename_sanitized": safe_name, "staged": True}
-            except BrowserEngineError as exc:
-                tab.last_security_error = exc
-                tab.security_events.append({"kind": exc.code, **exc.details})
-                guid = params.get("guid")
-                if isinstance(guid, str) and guid:
-                    self._client.send_async(
-                        "Browser.cancelDownload",
-                        {"guid": guid, "browserContextId": tab.browser_context_id},
+            tab = self._tabs_by_cdp_sid.get(cdp_sid) if cdp_sid else None
+            listeners = list(self._cdp_listeners.values())
+            client = self._client
+        if tab is not None and client is not None:
+            if method == "Fetch.requestPaused":
+                self._on_fetch_paused(tab, params)
+            elif method == "Fetch.authRequired":
+                self._on_fetch_auth_required(tab, params)
+            elif method == "Network.responseReceived":
+                self._on_network_response(tab, params)
+            elif method == "Network.loadingFailed":
+                err_text = str(params.get("errorText") or "")
+                if "CERT" in err_text.upper():
+                    tab.last_security_error = BrowserEngineError(
+                        "cert_error",
+                        "Certificate validation failed; bypass is forbidden.",
+                        details={"net_error": err_text},
                     )
-                self._log_event("download_blocked", code=exc.code, ext=exc.details.get("ext"))
+                    self._log_event("cert_error", error=err_text)
+            elif method == "Page.fileChooserOpened":
+                if tab.owner_mode == "agent":
+                    tab.last_security_error = BrowserEngineError(
+                        "upload_forbidden",
+                        "File upload dialogs are blocked in agent mode.",
+                    )
+                    client.send_async("Page.handleFileChooser", {"action": "cancel"}, session_id=tab.cdp_session_id)
+                    self._log_event("agent_upload_blocked")
+            elif method == "Browser.downloadWillBegin":
+                suggested = str(params.get("suggestedFilename") or "download.bin")
+                try:
+                    safe_name = sanitize_download_filename(suggested, mode=tab.owner_mode)
+                    staged_path = ensure_isolated_download_dir(self._data_root, tab.chat_session_id) / safe_name
+                    if tab.owner_mode != "agent" and callable(self._save_dialog_handler):
+                        chosen = self._save_dialog_handler(safe_name, staged_path)
+                        if chosen is None:
+                            guid = params.get("guid")
+                            if isinstance(guid, str) and guid:
+                                client.send_async(
+                                    "Browser.cancelDownload",
+                                    {"guid": guid, "browserContextId": tab.browser_context_id},
+                                )
+                            staged_path.unlink(missing_ok=True)
+                            tab.last_download = {"cancelled": True, "filename_sanitized": safe_name}
+                            return
+                    tab.last_download = {"filename_sanitized": safe_name, "staged": True}
+                except BrowserEngineError as exc:
+                    tab.last_security_error = exc
+                    tab.security_events.append({"kind": exc.code, **exc.details})
+                    guid = params.get("guid")
+                    if isinstance(guid, str) and guid:
+                        client.send_async(
+                            "Browser.cancelDownload",
+                            {"guid": guid, "browserContextId": tab.browser_context_id},
+                        )
+                    self._log_event("download_blocked", code=exc.code, ext=exc.details.get("ext"))
+        for cb in listeners:
+            try:
+                cb(method, params, cdp_sid)
+            except Exception:  # noqa: BLE001 - isolate subscriber callback errors from CDP loop
+                pass
 
     def _on_fetch_paused(self, tab: _TabState, params: dict[str, Any]) -> None:
         assert self._client is not None
@@ -551,6 +666,15 @@ class BrowserEngine:
         resp = params.get("response") if isinstance(params.get("response"), dict) else {}
         remote_ip = resp.get("remoteIPAddress")
         remote_port = resp.get("remotePort")
+        if (
+            self._proxy.port > 0
+            and isinstance(remote_ip, str)
+            and remote_ip in ("127.0.0.1", "::1")
+            and remote_port == self._proxy.port
+        ):
+            # Chrome reports the local filtering proxy socket as remoteIPAddress for proxied HTTP loads;
+            # upstream IP pinning and rebinding checks already ran inside LocalFilteringProxy.
+            return
         try:
             self._policy.check_remote_endpoint(
                 str(remote_ip) if remote_ip is not None else None,

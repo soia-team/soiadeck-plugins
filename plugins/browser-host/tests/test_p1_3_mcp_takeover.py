@@ -220,7 +220,7 @@ class P13McpTakeoverTests(unittest.TestCase):
         self.assertEqual(nav_res["structuredContent"]["reason"], "login")
         self.assertEqual(len(sink.active), 1)
         notif = next(iter(sink.active.values()))
-        self.assertEqual(notif["type_id"], "browser-host.takeover_required")
+        self.assertEqual(notif["type_id"], "browser-host.takeover-required")
         self.assertEqual(notif["dedupe_key"], f"browser-takeover:{sid}")
         self.assertEqual(notif["route_id"], "ai-workbench.sessions.open")
         self.assertEqual(notif["resource"], {"kind": "session", "id": sid})

@@ -34,6 +34,8 @@ class P13BrowserService:
         is_enabled: Callable[[], bool] | None = None,
         settle_timeout_s: float = 2.0,
         socket_dir: Path | None = None,
+        socket_path: Path | None = None,
+        bridge_token: str = "",
     ) -> None:
         self.engine: BrowserPageEngine = engine if engine is not None else InMemoryStubPageEngine()
         self.takeover = TakeoverStateMachine(settle_timeout_s=settle_timeout_s)
@@ -53,6 +55,8 @@ class P13BrowserService:
             token_store=self.token_store,
             is_enabled=is_enabled,
             socket_dir=socket_dir,
+            socket_path=socket_path,
+            bridge_token=bridge_token,
         )
 
     def start_uds(self) -> str:
