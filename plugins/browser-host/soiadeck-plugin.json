@@ -1,0 +1,177 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "browser-host",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.browser_host.title",
+  "description_key": "plugins.browser_host.description",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 384,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "browser-host.mcp",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.takeover",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [
+    {
+      "capability_id": "platform.notifications:emit",
+      "contract_version": 1
+    }
+  ],
+  "requires": [
+    {
+      "capability_id": "platform.notifications:emit",
+      "contract_version": 1
+    }
+  ],
+  "provides": [
+    {
+      "capability_id": "browser-host.mcp",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "browser-host.takeover",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "browser-host.health",
+      "method": "GET",
+      "path": "/api/plugins/browser-host/health",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.runtime:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.runtime-status",
+      "method": "GET",
+      "path": "/api/plugins/browser-host/runtime-status",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.runtime:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-control",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/control",
+      "operation_class": "mutate",
+      "authentication": "local_source",
+      "rate_limit_class": "local-mutate",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.takeover:control"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "resource.not_found",
+        "validation.invalid_input"
+      ],
+      "ingress": "local"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "browser_executable_path": {
+        "type": "string"
+      },
+      "proxy_mode": {
+        "type": "string",
+        "enum": [
+          "direct",
+          "system"
+        ]
+      }
+    }
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "browser-host.panel",
+      "contribution_type": "workspace_panel",
+      "resource_id": "browser-host.panel"
+    },
+    {
+      "contribution_id": "browser-host.settings",
+      "contribution_type": "settings",
+      "resource_id": "browser-host.settings"
+    },
+    {
+      "contribution_id": "browser-host.health",
+      "contribution_type": "health_card",
+      "resource_id": "browser-host.health"
+    },
+    {
+      "contribution_id": "browser-host.takeover",
+      "contribution_type": "notification_type",
+      "resource_id": "browser-host.takeover_required"
+    }
+  ],
+  "storage": {
+    "namespace": "browser-host",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": [
+      "profiles",
+      "downloads"
+    ]
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}
