@@ -1,0 +1,177 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "otlp-exporter",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.otlp_exporter.title",
+  "description_key": "plugins.otlp_exporter.description",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 128,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "otlp-exporter.telemetry:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "otlp-exporter.telemetry:execute",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [
+    {
+      "capability_id": "platform.observability:read",
+      "contract_version": 1
+    }
+  ],
+  "requires": [],
+  "provides": [
+    {
+      "capability_id": "otlp-exporter.telemetry:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "otlp-exporter.telemetry:execute",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "otlp-exporter.health",
+      "method": "GET",
+      "path": "/api/plugins/otlp-exporter/health",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "otlp-exporter.telemetry:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "otlp-exporter.status",
+      "method": "GET",
+      "path": "/api/plugins/otlp-exporter/status",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "otlp-exporter.telemetry:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "otlp-exporter.flush",
+      "method": "POST",
+      "path": "/api/plugins/otlp-exporter/flush",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "otlp-exporter.telemetry:execute"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local",
+      "idempotency": "natural",
+      "consistency_guard": "none"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": false
+      },
+      "collector_endpoint": {
+        "type": "string",
+        "default": ""
+      },
+      "auth_header_name": {
+        "type": "string",
+        "default": "Authorization"
+      },
+      "auth_header_value": {
+        "type": "string",
+        "writeOnly": true,
+        "x-soiadeck-secret": true
+      },
+      "poll_interval_seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300,
+        "default": 2
+      },
+      "service_name": {
+        "type": "string",
+        "default": "soiadeck"
+      }
+    }
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "otlp-exporter.settings",
+      "contribution_type": "settings",
+      "resource_id": "otlp-exporter.settings"
+    },
+    {
+      "contribution_id": "otlp-exporter.health",
+      "contribution_type": "health_card",
+      "resource_id": "otlp-exporter.health"
+    }
+  ],
+  "storage": {
+    "namespace": "otlp-exporter",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}
