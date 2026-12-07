@@ -36,6 +36,7 @@ class P13BrowserService:
         socket_dir: Path | None = None,
         socket_path: Path | None = None,
         bridge_token: str = "",
+        on_session_state_change: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self.engine: BrowserPageEngine = engine if engine is not None else InMemoryStubPageEngine()
         self.takeover = TakeoverStateMachine(settle_timeout_s=settle_timeout_s)
@@ -48,6 +49,7 @@ class P13BrowserService:
             engine=self.engine,
             takeover=self.takeover,
             notifications=self.notifications,
+            on_session_state_change=on_session_state_change,
         )
         self.token_store = InMemoryTokenStore()
         self.uds_server = BrowserHostUdsServer(

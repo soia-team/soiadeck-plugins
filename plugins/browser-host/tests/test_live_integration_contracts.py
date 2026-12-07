@@ -22,12 +22,16 @@ _PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
-from backend.browser_engine import BrowserEngine  # noqa: E402
+from backend.browser_engine import BrowserEngine, _TabState  # noqa: E402
 from backend.browser_host_p1_4.cdp_channel import CdpCommandError, CdpTimeoutError  # noqa: E402
 from backend.browser_host_p1_4.input_control import BrowserSessionState, InputControlService, SessionRegistry  # noqa: E402
 from backend.browser_host_p1_4.p1_4_http import BrowserHostP14Runtime, NullCdpTransport, start_p1_4_http_server  # noqa: E402
-from backend.engine_adapters import BrowserEngineCdpTransport  # noqa: E402
-from backend.takeover_notifications import DaemonHttpNotificationSink, TakeoverNotificationBridge  # noqa: E402
+from backend.engine_adapters import BrowserEngineCdpTransport, EngineBrowserPageAdapter  # noqa: E402
+from backend.main import _resolve_mcp_socket_target  # noqa: E402
+from backend.mcp_errors import BrowserToolError  # noqa: E402
+from backend.mcp_tools import InMemoryStubPageEngine  # noqa: E402
+from backend.p1_3_service import P13BrowserService  # noqa: E402
+from backend.takeover_notifications import DaemonHttpNotificationSink, InMemoryNotificationSink, TakeoverNotificationBridge  # noqa: E402
 
 
 class _FakeCdpTransport:
@@ -356,6 +360,195 @@ class LiveIntegrationContractsTests(unittest.TestCase):
                         p.close()
                 srv.shutdown()
                 srv.server_close()
+
+    def test_ref_selector_injection_blocked_and_quoted(self) -> None:
+        tab = _TabState(
+            tab_id="tab-1",
+            chat_session_id="s-ref",
+            target_id="target-1",
+            cdp_session_id="cdp-1",
+            browser_context_id="ctx-1",
+            owner_mode="agent",
+            current_url="https://example.org/",
+        )
+        eval_expressions: list[str] = []
+
+        class _StubEngine:
+            def session_tabs(self, session_id: str):
+                return [tab] if session_id == "s-ref" else []
+
+            def call_cdp(self, method: str, params=None, *, cdp_session_id=None, timeout=10.0):
+                del cdp_session_id, timeout
+                if method == "Runtime.evaluate":
+                    expr = str((params or {}).get("expression") or "")
+                    eval_expressions.append(expr)
+                    return {"result": {"value": {"x": 42.0, "y": 84.0}}}
+                if method == "Page.getNavigationHistory":
+                    return {"currentIndex": 0, "entries": [{"id": 1, "url": "https://example.org/", "title": "Ex"}]}
+                return {}
+
+        adapter = EngineBrowserPageAdapter(_StubEngine())  # type: ignore[arg-type]
+        for bad_ref in ("e1], input[type=password", 'e1"]', "", "e1234567", "#submit", "e1;alert(1)"):
+            with self.assertRaises(BrowserToolError) as ctx:
+                adapter.click_ref("s-ref", "tab-1", ref=bad_ref)
+            self.assertEqual(ctx.exception.code, "invalid_argument")
+            with self.assertRaises(BrowserToolError) as ctx2:
+                adapter.scroll_page("s-ref", "tab-1", ref=bad_ref)
+            self.assertEqual(ctx2.exception.code, "invalid_argument")
+        self.assertEqual(eval_expressions, [])
+
+        res = adapter.click_ref("s-ref", "tab-1", ref="e12")
+        self.assertEqual(res["ref"], "e12")
+        self.assertTrue(any('"[data-soia-ref="' in expr or "'[data-soia-ref=\"'" in expr for expr in eval_expressions))
+
+    def test_notification_sink_rejects_non_loopback_and_non_http(self) -> None:
+        bad_urls = (
+            "https://127.0.0.1:8080/api/v1/platform/plugins/notifications/emit",
+            "http://evil.example/api/v1/platform/plugins/notifications/emit",
+            "http://10.0.0.12:8080/api/v1/platform/plugins/notifications/emit",
+            "http://user:pass@127.0.0.1:8080/api/v1/platform/plugins/notifications/emit",
+        )
+        for bad in bad_urls:
+            with self.assertRaises(ValueError):
+                DaemonHttpNotificationSink(emit_url=bad, token="secret-tok", fail_open=False)
+
+        with self.assertRaises(ValueError):
+            DaemonHttpNotificationSink(
+                emit_url="http://127.0.0.1:8080/emit",
+                resolve_url="http://evil.example/resolve",
+                token="secret-tok",
+            )
+
+        old_env = {k: os.environ.get(k) for k in ("SOIADECK_NOTIFY_EMIT_URL", "SOIADECK_NOTIFY_RESOLVE_URL", "SOIADECK_NOTIFY_TOKEN")}
+        try:
+            os.environ["SOIADECK_NOTIFY_EMIT_URL"] = "http://attacker.invalid/emit"
+            os.environ.pop("SOIADECK_NOTIFY_RESOLVE_URL", None)
+            os.environ["SOIADECK_NOTIFY_TOKEN"] = "do-not-leak"
+            with self.assertRaises(ValueError):
+                DaemonHttpNotificationSink.from_env(fail_open=True)
+        finally:
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        # Loopback variants (127.0.0.1, localhost, [::1]) are accepted cleanly.
+        for ok_url in (
+            "http://127.0.0.1:8080/api/v1/platform/plugins/notifications/emit",
+            "http://localhost:8080/api/v1/platform/plugins/notifications/emit",
+            "http://[::1]:8080/api/v1/platform/plugins/notifications/emit",
+        ):
+            sink = DaemonHttpNotificationSink(emit_url=ok_url, token="tok-ok")
+            self.assertEqual(sink._emit_url, ok_url)
+
+    def test_mcp_navigation_and_takeover_sync_p14_sse_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake = _FakeCdpTransport()
+            runtime = BrowserHostP14Runtime(fake, data_dir=root / "p14", proxy_token="tok-sse")
+            stub_engine = InMemoryStubPageEngine(
+                route_catalog={
+                    "https://portal.test/home": {"title": "Home", "elements": [{"ref": "e1", "role": "button", "name": "Go"}]},
+                    "https://portal.test/login": {
+                        "title": "Sign In - Portal",
+                        "elements": [{"ref": "e1", "role": "textbox", "name": "Password", "input_type": "password"}],
+                    },
+                }
+            )
+
+            def _sync_p14(sid: str, snapshot: dict[str, object]) -> None:
+                st = runtime.registry.get_or_create(sid)
+                mode_val = snapshot.get("state")
+                if isinstance(mode_val, str):
+                    st.mode = mode_val
+                    st.wait_reason = str(snapshot.get("reason") or "agent_request") if mode_val == "awaiting_human" else None
+                if isinstance(snapshot.get("url"), str):
+                    st.url = str(snapshot["url"])
+                if isinstance(snapshot.get("title"), str):
+                    st.title = str(snapshot["title"])
+                st.updated_at = int(time.time())
+                runtime.relay.publish_state(sid, st.to_state_event())
+
+            service = P13BrowserService(
+                engine=stub_engine,
+                notification_sink=InMemoryNotificationSink(),
+                on_session_state_change=_sync_p14,
+            )
+            sub_id, _slot, initial_states, _ok = runtime.relay.subscribe("s-mcp")
+            del initial_states
+            try:
+                open_res = service.dispatcher.call_tool("s-mcp", "browser_open", {"url": "https://portal.test/home"})
+                page_id = open_res["structuredContent"]["page_id"]
+                ev1 = runtime.relay.drain_states("s-mcp", sub_id)
+                self.assertTrue(any(item["url"] == "https://portal.test/home" and item["mode"] == "agent_active" for item in ev1))
+
+                service.dispatcher.call_tool("s-mcp", "browser_navigate", {"page_id": page_id, "url": "https://portal.test/login"})
+                ev2 = runtime.relay.drain_states("s-mcp", sub_id)
+                self.assertTrue(
+                    any(
+                        item["url"] == "https://portal.test/login"
+                        and item["mode"] == "awaiting_human"
+                        and item["wait_reason"] == "login"
+                        for item in ev2
+                    )
+                )
+
+                service.control("s-mcp", action="handback")
+                runtime.input_service.handle_control("s-mcp", {"action": "handback"})
+                runtime.relay.drain_states("s-mcp", sub_id)
+
+                holder: dict[str, object] = {}
+
+                def _req_wait() -> None:
+                    holder["res"] = service.dispatcher.call_tool(
+                        "s-mcp",
+                        "browser_request_human_takeover",
+                        {"page_id": page_id, "reason": "payment", "timeout_seconds": 3.0},
+                    )
+
+                wt = threading.Thread(target=_req_wait)
+                wt.start()
+                deadline = time.monotonic() + 2.0
+                pushed: list[dict[str, object]] = []
+                while time.monotonic() < deadline:
+                    pushed.extend(runtime.relay.drain_states("s-mcp", sub_id))
+                    if any(item["mode"] == "awaiting_human" and item["wait_reason"] == "payment" for item in pushed):
+                        break
+                    time.sleep(0.01)
+                self.assertTrue(any(item["mode"] == "awaiting_human" and item["wait_reason"] == "payment" for item in pushed))
+                service.control("s-mcp", action="handback")
+                wt.join(timeout=2.0)
+            finally:
+                runtime.relay.unsubscribe("s-mcp", sub_id)
+                runtime.close()
+                service.stop()
+
+    def test_resolve_mcp_socket_target_preserves_existing_override_parent_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shared_dir = Path(tmp) / "shared"
+            shared_dir.mkdir(mode=0o755)
+            os.chmod(shared_dir, 0o755)
+            override_sock = shared_dir / "custom.sock"
+            old = os.environ.get("SOIADECK_BROWSER_MCP_SOCKET")
+            os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = str(override_sock)
+            try:
+                target, fallback = _resolve_mcp_socket_target(Path(tmp) / "runtime")
+                self.assertEqual(target, override_sock)
+                self.assertIsNone(fallback)
+                self.assertEqual(stat.S_IMODE(shared_dir.stat().st_mode), 0o755)
+                svc = P13BrowserService(socket_path=target)
+                try:
+                    svc.start_uds()
+                    self.assertEqual(stat.S_IMODE(shared_dir.stat().st_mode), 0o755)
+                    self.assertEqual(stat.S_IMODE(override_sock.stat().st_mode), 0o600)
+                finally:
+                    svc.stop()
+            finally:
+                if old is None:
+                    os.environ.pop("SOIADECK_BROWSER_MCP_SOCKET", None)
+                else:
+                    os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = old
 
 
 if __name__ == "__main__":

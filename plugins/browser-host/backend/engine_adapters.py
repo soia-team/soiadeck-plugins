@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import threading
 from typing import Any, Callable
 
@@ -11,6 +12,8 @@ from .browser_engine import BrowserEngine, _TabState
 from .browser_host_p1_4.cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
+
+_REF_RE = re.compile(r"e[0-9]{1,6}")
 
 _SNAPSHOT_DOM_JS = """(() => {
   const out = [];
@@ -373,8 +376,15 @@ class EngineBrowserPageAdapter:
         return {"closed": True, "page_id": page_id}
 
     def _resolve_ref_coords(self, tab: _TabState, ref: str) -> tuple[float, float]:
+        if not isinstance(ref, str) or _REF_RE.fullmatch(ref) is None:
+            raise BrowserToolError(
+                "invalid_argument",
+                "Argument 'ref' must match e<digits>.",
+                details={"field": "ref"},
+            )
         js = (
-            f"(() => {{ const el = document.querySelector('[data-soia-ref=' + {json.dumps(ref)} + ']');"
+            f"(() => {{ const ref = {json.dumps(ref)};"
+            "const el = document.querySelector('[data-soia-ref=\"' + ref + '\"]');"
             "if (!el) return null;"
             "el.scrollIntoView({block:'center', inline:'center'});"
             "const r = el.getBoundingClientRect();"
@@ -451,7 +461,7 @@ class EngineBrowserPageAdapter:
     ) -> dict[str, Any]:
         tab = self._tab_for_session_page(session_id, page_id)
         try:
-            if ref:
+            if ref is not None:
                 self._resolve_ref_coords(tab, ref)
             res = self._eval_page(
                 tab,

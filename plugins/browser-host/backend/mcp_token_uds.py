@@ -135,8 +135,8 @@ class BrowserHostUdsServer:
         if self._configured_socket_path is not None:
             sock_path = self._configured_socket_path
             parent_dir = sock_path.parent
-            parent_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(parent_dir, 0o700)
+            if not parent_dir.exists():
+                parent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         else:
             if self._socket_dir is None:
                 self._socket_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))

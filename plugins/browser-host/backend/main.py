@@ -12,6 +12,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -66,8 +67,8 @@ def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
     override = os.environ.get("SOIADECK_BROWSER_MCP_SOCKET", "").strip()
     if override:
         target = Path(override)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(target.parent, 0o700)
+        if not target.parent.exists():
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         return target, None
     runtime_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(runtime_dir, 0o700)
@@ -234,17 +235,6 @@ def main(argv: list[str] | None = None) -> int:
     mcp_socket_target, fallback_sock_dir = _resolve_mcp_socket_target(runtime_dir)
     mcp_bridge_token = os.environ.get("SOIADECK_BROWSER_MCP_BRIDGE_TOKEN", "").strip()
 
-    service = P13BrowserService(
-        engine=page_adapter,
-        notification_sink=sink,
-        socket_path=mcp_socket_target,
-        bridge_token=mcp_bridge_token,
-    )
-    mcp_socket_path = service.start_uds()
-    os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path
-    socket_pointer_file = runtime_dir / "mcp.socket-path"
-    _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)
-
     def _ensure_session_tab(session_id: str, state: Any) -> None:
         tab = cdp_transport.ensure_session_tab(
             session_id,
@@ -276,6 +266,45 @@ def main(argv: list[str] | None = None) -> int:
         session_tab_ensurer=_ensure_session_tab,
         config_handler=_apply_internal_config,
     )
+
+    def _sync_p14_from_mcp(session_id: str, snapshot: dict[str, Any]) -> None:
+        state = p1_4.registry.get_or_create(session_id)
+        mode_val = snapshot.get("state")
+        if isinstance(mode_val, str) and mode_val in ("idle", "agent_active", "awaiting_human", "human_takeover"):
+            state.mode = mode_val
+            state.wait_reason = (
+                str(snapshot.get("reason") or "agent_request")
+                if mode_val == "awaiting_human"
+                else None
+            )
+        tab = engine.active_tab_for_session(session_id)
+        if tab is not None:
+            state.cdp_session_id = tab.cdp_session_id
+            cur_url, title, can_back, can_forward = cdp_transport._history_summary(tab)
+            state.url = cur_url
+            state.title = title
+            state.can_go_back = can_back
+            state.can_go_forward = can_forward
+        else:
+            state.cdp_session_id = None
+            state.url = str(snapshot.get("url") or "about:blank")
+            state.title = str(snapshot.get("title") or "")
+            state.can_go_back = False
+            state.can_go_forward = False
+        state.updated_at = int(time.time())
+        p1_4.relay.publish_state(session_id, state.to_state_event())
+
+    service = P13BrowserService(
+        engine=page_adapter,
+        notification_sink=sink,
+        socket_path=mcp_socket_target,
+        bridge_token=mcp_bridge_token,
+        on_session_state_change=_sync_p14_from_mcp,
+    )
+    mcp_socket_path = service.start_uds()
+    os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path
+    socket_pointer_file = runtime_dir / "mcp.socket-path"
+    _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)
     server = _UnifiedServer((host, int(args.port)), _make_handler(service, engine, p1_4), p1_4)
     port = int(server.server_address[1])
     if port_file is not None:

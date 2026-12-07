@@ -9,12 +9,32 @@ import os
 import threading
 from typing import Any, Protocol
 import urllib.error
+import urllib.parse
 import urllib.request
 
 _LOG = logging.getLogger("browser_host.notifications")
 
 DEFAULT_TAKEOVER_TYPE_ID = "browser-host.takeover-required"
 DEFAULT_ROUTE_ID = "ai-workbench.sessions.open"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _validate_loopback_http_url(raw_url: str, *, field_name: str) -> str:
+    """Require any configured notification callback URL to use plain HTTP on loopback."""
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return ""
+    if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{field_name} must not contain control characters")
+    parsed = urllib.parse.urlsplit(cleaned)
+    if parsed.scheme.lower() != "http":
+        raise ValueError(f"{field_name} must use http:// on a loopback host")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(f"{field_name} must not include URL credentials")
+    host = (parsed.hostname or "").lower()
+    if host not in _LOOPBACK_HOSTS:
+        raise ValueError(f"{field_name} must target a loopback host (127.0.0.1, localhost, or ::1)")
+    return cleaned
 
 
 def takeover_dedupe_key(session_id: str) -> str:
@@ -72,18 +92,20 @@ class DaemonHttpNotificationSink:
         timeout_s: float = 2.0,
         fail_open: bool = False,
     ) -> None:
-        self._base_url = base_url.strip().rstrip("/")
+        self._base_url = _validate_loopback_http_url(base_url.strip().rstrip("/"), field_name="base_url")
         self._emit_path = emit_path
         self._resolve_path = resolve_path
         self._type_id = type_id
-        self._emit_url = (emit_url or "").strip() or (f"{self._base_url}{emit_path}" if self._base_url else "")
+        raw_emit = (emit_url or "").strip() or (f"{self._base_url}{emit_path}" if self._base_url else "")
+        self._emit_url = _validate_loopback_http_url(raw_emit, field_name="emit_url")
         derived_resolve = ""
         if self._emit_url and not (resolve_url or "").strip():
             if self._emit_url.endswith("/emit"):
                 derived_resolve = self._emit_url[:-5] + "/resolve"
             elif self._base_url:
                 derived_resolve = f"{self._base_url}{resolve_path}"
-        self._resolve_url = (resolve_url or "").strip() or derived_resolve
+        raw_resolve = (resolve_url or "").strip() or derived_resolve
+        self._resolve_url = _validate_loopback_http_url(raw_resolve, field_name="resolve_url")
         self._token = (token or "").strip()
         self._timeout_s = timeout_s
         self._fail_open = fail_open
@@ -113,12 +135,13 @@ class DaemonHttpNotificationSink:
     def _post_json(self, target_url: str, body: dict[str, Any]) -> None:
         if not target_url:
             return
+        safe_url = _validate_loopback_http_url(target_url, field_name="target_url")
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers = {"Content-Type": "application/json; charset=utf-8"}
         if self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         req = urllib.request.Request(
-            target_url,
+            safe_url,
             data=raw,
             method="POST",
             headers=headers,
