@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".claim-brief"}
@@ -67,6 +68,8 @@ def _iter_repo_files(repo_root: Path) -> list[Path]:
         root_path = Path(root)
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for name in sorted(names):
+            if name in {".git", ".DS_Store"}:
+                continue
             files.append(root_path / name)
     return files
 
@@ -189,7 +192,7 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
             if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
                 errors.append(f"Forbidden builtin call '{node.func.id}' in {rel_str}:{node.lineno}")
             elif isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                if node.func.value.id == "os" and node.func.id == "system":
+                if node.func.value.id == "os" and node.func.attr == "system":
                     errors.append(f"Forbidden os.system call in {rel_str}:{node.lineno}")
                 if node.func.value.id == "subprocess":
                     for kw in node.keywords:
@@ -267,10 +270,60 @@ def _check_repo_hygiene(repo_root: Path, errors: list[str]) -> int:
     return len(files)
 
 
+def run_self_test() -> None:
+    """Verify AST gate accepts stdlib os calls (open/chmod/pipe) and rejects unsafe calls."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        safe_py = root / "safe_backend.py"
+        safe_py.write_text(
+            "\n".join(
+                [
+                    "import json",
+                    "import os",
+                    "import subprocess",
+                    "",
+                    "def ok():",
+                    '    r_fd, w_fd = os.pipe()',
+                    '    os.close(r_fd)',
+                    '    os.close(w_fd)',
+                    '    os.chmod("/tmp/nonexistent", 0o600)',
+                    '    return subprocess.Popen(["/bin/true"], shell=False)',
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        safe_errors: list[str] = []
+        _check_backend_ast(safe_py, "plugins/sample/backend/main.py", safe_errors)
+        if safe_errors:
+            raise AssertionError(f"Expected safe stdlib os/subprocess calls to pass, got: {safe_errors}")
+
+        bad_os_py = root / "bad_os.py"
+        bad_os_py.write_text('import os\nos.system("id")\n', encoding="utf-8")
+        bad_os_errors: list[str] = []
+        _check_backend_ast(bad_os_py, "plugins/sample/backend/bad_os.py", bad_os_errors)
+        if not any("Forbidden os.system call" in msg for msg in bad_os_errors):
+            raise AssertionError(f"Expected os.system to be rejected, got: {bad_os_errors}")
+
+        bad_shell_py = root / "bad_shell.py"
+        bad_shell_py.write_text('import subprocess\nsubprocess.run("id", shell=True)\n', encoding="utf-8")
+        bad_shell_errors: list[str] = []
+        _check_backend_ast(bad_shell_py, "plugins/sample/backend/bad_shell.py", bad_shell_errors)
+        if not any("Forbidden subprocess shell=True" in msg for msg in bad_shell_errors):
+            raise AssertionError(f"Expected shell=True to be rejected, got: {bad_shell_errors}")
+
+    print("VERIFY_REPO_SELF_TEST: OK")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify soia-team/soiadeck-plugins repository.")
     parser.add_argument("--strict-release", action="store_true", help="Disallow placeholder publisher keys")
+    parser.add_argument("--self-test", action="store_true", help="Run AST verifier self-tests and exit")
     args = parser.parse_args(argv)
+
+    if args.self_test:
+        run_self_test()
+        return 0
 
     errors: list[str] = []
     _check_schemas(REPO_ROOT, errors)
