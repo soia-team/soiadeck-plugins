@@ -1,16 +1,17 @@
 {
   "schema": "soiadeck.official-publishers/v1",
-  "updated_at": "2026-12-07T00:00:00Z",
+  "updated_at": "2026-12-07T16:21:51Z",
   "publishers": [
     {
       "publisher_id": "soia-team",
       "display_name": "SoiaDeck Official",
-      "key_id": "soia-official-2026-ed25519-pending",
+      "key_id": "soia-official-2026-ed25519",
       "algorithm": "ed25519",
-      "public_key_b64": "PLACEHOLDER_OWNER_ED25519_PUBLIC_KEY_BASE64",
-      "fingerprint": "PLACEHOLDER_26_CHAR_FPR_00",
-      "status": "placeholder",
-      "notes": "Owner generates the Ed25519 keypair locally and replaces this placeholder with the real public key and 26-character fingerprint before the first signed release."
+      "public_key_b64": "o2NpLLUonFtznGcJiVq26uRLzfSDBztY7bw0Adt/x4M=",
+      "fingerprint": "A6FRYEQ2533P7WMWWQYOSLDEBS",
+      "status": "active",
+      "added_at": "2026-12-07T16:21:51Z",
+      "notes": "Official SoiaDeck 2026 Ed25519 release signing key; private key stored offline outside repository."
     }
   ]
 }
