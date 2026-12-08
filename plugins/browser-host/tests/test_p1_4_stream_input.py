@@ -14,9 +14,15 @@ import time
 import unittest
 from pathlib import Path
 
-_BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+_PLUGIN_DIR = Path(__file__).resolve().parents[1]
+_BACKEND_DIR = _PLUGIN_DIR / "backend"
+if str(_PLUGIN_DIR) not in sys.path:
+    sys.path.insert(0, str(_PLUGIN_DIR))
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
+
+from backend.p1_3_service import P13BrowserService  # noqa: E402
+from backend.security_policy import UrlSecurityPolicy  # noqa: E402
 
 from browser_host_p1_4 import (  # noqa: E402
     BrowserHostP14Runtime,
@@ -570,6 +576,114 @@ class BrowserHostP14Tests(unittest.TestCase):
             if resp is not None:
                 resp.close()
             conn.close()
+
+    def test_localhost_exemption_endpoint_enforces_narrow_policy_and_mcp_isolation(self) -> None:
+        policy = UrlSecurityPolicy(protected_ports=(24500,))
+
+        def _nav(sid: str, action: str, target_url: str | None, _w: int, _h: int) -> dict[str, object]:
+            if action == "goto":
+                assert target_url is not None
+                policy.validate_url_target(target_url, resource_type="Document", method="GET", session_id=sid)
+                return {"url": target_url, "title": "Local Preview", "can_go_back": False, "can_go_forward": False}
+            return {}
+
+        runtime = BrowserHostP14Runtime(
+            self.transport,
+            data_dir=Path(self.tmp.name) / "ex-data",
+            proxy_token="test-proxy-token",
+            navigate_handler=_nav,
+            security_policy=policy,
+        )
+        ex_srv, _ex_thread = start_p1_4_http_server(runtime, host="127.0.0.1", port=0)
+        ex_port = int(ex_srv.server_port)
+        policy.add_protected_ports([ex_port])
+
+        def _req(method: str, path: str, body: dict[str, object]) -> tuple[int, dict[str, object]]:
+            conn = http.client.HTTPConnection("127.0.0.1", ex_port, timeout=3.0)
+            try:
+                raw = json.dumps(body).encode("utf-8")
+                conn.request(
+                    method,
+                    path,
+                    body=raw,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Content-Length": str(len(raw)),
+                        "X-SoiaDeck-Proxy-Token": "test-proxy-token",
+                    },
+                )
+                resp = conn.getresponse()
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+            finally:
+                conn.close()
+
+        try:
+            st1, b1 = _req("POST", "/api/plugins/browser-host/sessions/s-dev/navigate", {"action": "goto", "url": "http://127.0.0.1:4173/"})
+            self.assertEqual(st1, 403)
+            self.assertEqual(b1["code"], "browser.url_blocked")
+            err_obj = b1["error"]
+            assert isinstance(err_obj, dict)
+            self.assertTrue(err_obj["details"]["exemptable"])
+
+            for forbidden in (
+                "http://127.0.0.1:5173/",
+                f"http://127.0.0.1:{ex_port}/",
+                "http://127.0.0.1:24500/",
+                "http://192.168.1.20:3000/",
+                "http://169.254.169.254/latest/",
+                "https://127.0.0.1:4173/",
+            ):
+                ns, nb = _req("POST", "/api/plugins/browser-host/sessions/s-dev/navigate", {"action": "goto", "url": forbidden})
+                self.assertEqual(ns, 403)
+                nb_err = nb["error"]
+                assert isinstance(nb_err, dict)
+                self.assertFalse(nb_err["details"].get("exemptable"), (forbidden, nb))
+                gs, _ = _req("POST", "/api/plugins/browser-host/sessions/s-dev/localhost-exemptions", {"action": "grant", "url": forbidden})
+                self.assertEqual(gs, 403)
+
+            dyns, _ = _req(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-dev/localhost-exemptions",
+                {"action": "grant", "url": "http://127.0.0.1:38888/", "protected_ports": [38888]},
+            )
+            self.assertEqual(dyns, 403)
+
+            for bad in (
+                {"action": "grant", "url": "http://127.0.0.1:4173/", "session_id": "wrong"},
+                {"action": "grant", "host": "127.0.0.1", "port": True},
+                {"action": "grant", "host": "127.0.0.1", "port": "4173"},
+                {"action": "unknown", "url": "http://127.0.0.1:4173/"},
+            ):
+                bs, bb = _req("POST", "/api/plugins/browser-host/sessions/s-dev/localhost-exemptions", bad)
+                self.assertEqual(bs, 400, bad)
+                self.assertEqual(bb["code"], "request.invalid_body")
+
+            gs, gb = _req("POST", "/api/plugins/browser-host/sessions/s-dev/localhost-exemptions", {"action": "grant", "url": "http://127.0.0.1:4173/foo"})
+            self.assertEqual(gs, 200)
+            self.assertEqual(gb["origin"], "http://127.0.0.1:4173")
+
+            ok_st, _ = _req("POST", "/api/plugins/browser-host/sessions/s-dev/navigate", {"action": "goto", "url": "http://127.0.0.1:4173/foo"})
+            self.assertEqual(ok_st, 200)
+
+            other_st, _ = _req("POST", "/api/plugins/browser-host/sessions/s-other/navigate", {"action": "goto", "url": "http://127.0.0.1:4173/foo"})
+            self.assertEqual(other_st, 403)
+
+            rv_st, _ = _req("POST", "/api/plugins/browser-host/sessions/s-dev/localhost-exemptions", {"action": "revoke", "url": "http://127.0.0.1:4173/"})
+            self.assertEqual(rv_st, 200)
+            after_st, _ = _req("POST", "/api/plugins/browser-host/sessions/s-dev/navigate", {"action": "goto", "url": "http://127.0.0.1:4173/foo"})
+            self.assertEqual(after_st, 403)
+
+            p13 = P13BrowserService(socket_dir=Path(self.tmp.name) / "uds")
+            try:
+                tool_provider, _ = p13.workbench_hooks()
+                tool_names = [t.get("name", "") for t in tool_provider("s-dev", "codex", "/tmp")]
+                self.assertFalse(any("exempt" in str(name) or "localhost" in str(name) for name in tool_names), tool_names)
+            finally:
+                p13.stop()
+        finally:
+            ex_srv.shutdown()
+            ex_srv.server_close()
+            runtime.close()
 
 
 if __name__ == "__main__":

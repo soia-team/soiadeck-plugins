@@ -7,6 +7,7 @@ import ipaddress
 import os
 from pathlib import Path, PurePosixPath
 import socket
+import threading
 from urllib.parse import urljoin, urlsplit
 
 from .errors import BrowserEngineError
@@ -17,6 +18,7 @@ PROTECTED_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21998, 21999})
 
 ALLOWED_NAVIGATION_SCHEMES = frozenset({"http", "https"})
 ALLOWED_WEBSOCKET_SCHEMES = frozenset({"ws", "wss"})
+ALLOWED_EXEMPT_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 BLOCKED_SCHEMES = frozenset(
     {"file", "javascript", "chrome", "chrome-extension", "devtools", "data", "blob", "ftp", "vbscript"}
 )
@@ -219,8 +221,169 @@ def _normalize_ascii_host(hostname: str) -> str:
         raise BrowserEngineError("url_invalid", "Invalid IDNA hostname.") from exc
 
 
+def is_strict_loopback_ip(raw_ip: str) -> bool:
+    """Return True only when ``raw_ip`` is an unmasked IPv4/IPv6 loopback literal (127.0.0.0/8 or ::1)."""
+    cleaned = raw_ip.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    if not cleaned or "%" in cleaned or "::ffff:" in cleaned.lower():
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    if isinstance(ip_obj, ipaddress.IPv4Address):
+        return ip_obj.is_loopback
+    return ip_obj == ipaddress.IPv6Address("::1")
+
+
+def _canonicalize_loopback_host_token(raw_host: str) -> str | None:
+    cleaned = raw_host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    cleaned = cleaned.rstrip(".").lower()
+    if not cleaned or "%" in cleaned or "::ffff:" in cleaned:
+        return None
+    if cleaned == "127.0.0.1":
+        return "127.0.0.1"
+    if cleaned == "localhost":
+        return "localhost"
+    if ":" in cleaned:
+        try:
+            ip_obj = ipaddress.ip_address(cleaned)
+        except ValueError:
+            return None
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj == ipaddress.IPv6Address("::1"):
+            return "::1"
+    return None
+
+
+def _format_origin(scheme: str, host: str, port: int) -> str:
+    host_wire = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{host_wire}:{port}"
+
+
+def canonicalize_loopback_target(
+    raw_url: str | None = None,
+    *,
+    host: str | None = None,
+    port: int | None = None,
+) -> tuple[str, int, str]:
+    """Validate and canonicalize an HTTP loopback single-port exemption target."""
+    resolved_host: str | None = None
+    resolved_port: int | None = None
+
+    if raw_url is not None:
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            raise BrowserEngineError("url_invalid", "Exemption URL must be a non-empty string.")
+        if len(raw_url) > MAX_URL_LENGTH:
+            raise BrowserEngineError(
+                "url_blocked",
+                "URL exceeds maximum allowed length.",
+                details={"reason": "too_long", "exemptable": False},
+            )
+        try:
+            parsed = urlsplit(raw_url.strip())
+        except ValueError as exc:
+            raise BrowserEngineError("url_invalid", "Invalid exemption URL.") from exc
+        if parsed.scheme.lower() != "http":
+            raise BrowserEngineError(
+                "url_blocked",
+                "Only plain http:// loopback targets can be exempted.",
+                details={"reason": "exemption_scheme_forbidden", "exemptable": False},
+            )
+        if parsed.username is not None or parsed.password is not None:
+            raise BrowserEngineError(
+                "url_blocked",
+                "Credentials inside URL authority are forbidden.",
+                details={"reason": "userinfo", "exemptable": False},
+            )
+        if not parsed.hostname:
+            raise BrowserEngineError("url_invalid", "Exemption URL is missing hostname.")
+        try:
+            explicit_port = parsed.port
+        except ValueError as exc:
+            raise BrowserEngineError("url_invalid", "Exemption URL contains invalid port.") from exc
+        resolved_port = explicit_port if explicit_port is not None else 80
+        resolved_host = _canonicalize_loopback_host_token(parsed.hostname)
+        if resolved_host is None:
+            raise BrowserEngineError(
+                "url_blocked",
+                "Target host is ineligible for localhost exemption.",
+                details={"reason": "exemption_target_forbidden", "exemptable": False},
+            )
+
+    if host is not None:
+        if not isinstance(host, str) or not host.strip():
+            raise BrowserEngineError("url_invalid", "Host must be a non-empty string.")
+        canon_h = _canonicalize_loopback_host_token(host)
+        if canon_h is None:
+            raise BrowserEngineError(
+                "url_blocked",
+                "Target host is ineligible for localhost exemption.",
+                details={"reason": "exemption_target_forbidden", "exemptable": False},
+            )
+        if resolved_host is not None and resolved_host != canon_h:
+            raise BrowserEngineError("url_invalid", "URL host does not match target host.")
+        resolved_host = canon_h
+
+    if port is not None:
+        if isinstance(port, bool) or not isinstance(port, int):
+            raise BrowserEngineError("url_invalid", "Port must be an integer.")
+        if not 1 <= port <= 65535:
+            raise BrowserEngineError("url_invalid", "Port out of range (1..65535).")
+        if resolved_port is not None and resolved_port != port:
+            raise BrowserEngineError("url_invalid", "URL port does not match target port.")
+        resolved_port = port
+
+    if resolved_host is None or resolved_port is None:
+        raise BrowserEngineError("url_invalid", "Exemption target requires URL or host/port.")
+    if not 1 <= resolved_port <= 65535:
+        raise BrowserEngineError("url_invalid", "Port out of range (1..65535).")
+    return resolved_host, resolved_port, _format_origin("http", resolved_host, resolved_port)
+
+
+def _extract_http_origin_tuple(raw_url: str | None) -> tuple[str, str, int] | None:
+    """Return ``(scheme, normalized_host, port)`` or ``None`` if absent; ``("", "", 0)`` if malformed."""
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return None
+    cleaned = raw_url.strip()
+    if cleaned == "about:blank":
+        return None
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        return ("", "", 0)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https", "ws", "wss") or not parsed.hostname:
+        return ("", "", 0)
+    try:
+        explicit_port = parsed.port
+    except ValueError:
+        return ("", "", 0)
+    port = explicit_port if explicit_port is not None else _default_port_for_scheme(scheme)
+    canon_loopback = _canonicalize_loopback_host_token(parsed.hostname)
+    if canon_loopback is not None:
+        return (scheme, canon_loopback, port)
+    try:
+        ascii_host = _normalize_ascii_host(parsed.hostname)
+    except BrowserEngineError:
+        return ("", "", 0)
+    return (scheme, ascii_host, port)
+
+
+def _norm_host_key(raw_host: str) -> str:
+    cleaned = raw_host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    canon = _canonicalize_loopback_host_token(cleaned)
+    if canon is not None:
+        return canon
+    return cleaned.split("%", 1)[0].rstrip(".").lower()
+
+
 class UrlSecurityPolicy:
-    """Enforces scheme, host, IPv4/IPv6, port, redirect, and DNS-rebinding guards."""
+    """Enforces scheme, host, IPv4/IPv6, port, redirect, DNS-rebinding, and narrow loopback guards."""
 
     def __init__(
         self,
@@ -228,19 +391,224 @@ class UrlSecurityPolicy:
         protected_ports: Sequence[int] = (),
         resolver: HostResolver | None = None,
     ) -> None:
-        self._protected_ports = PROTECTED_PORTS.union(int(p) for p in protected_ports if int(p) > 0)
+        self._lock = threading.RLock()
+        self._protected_ports = set(PROTECTED_PORTS).union(int(p) for p in protected_ports if int(p) > 0)
         self._resolver = resolver or default_host_resolver
+        self._exemptions: dict[str, set[tuple[str, int]]] = {}
+
+    @property
+    def protected_ports(self) -> frozenset[int]:
+        with self._lock:
+            return frozenset(self._protected_ports)
+
+    def add_protected_ports(self, ports: Sequence[int]) -> None:
+        """Append dynamic host/plugin ports to the immutable blocklist."""
+        valid = [
+            int(p)
+            for p in ports
+            if isinstance(p, int) and not isinstance(p, bool) and 1 <= int(p) <= 65535
+        ]
+        if not valid:
+            return
+        with self._lock:
+            self._protected_ports.update(valid)
 
     def check_port(self, port: int) -> None:
         """Reject invalid or protected host/daemon ports."""
-        if not 1 <= port <= 65535:
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise BrowserEngineError("url_invalid", "URL port out of range.")
-        if port in self._protected_ports:
+        with self._lock:
+            is_protected = port in self._protected_ports
+        if is_protected:
             raise BrowserEngineError(
                 "url_blocked",
                 "Target port is protected and forbidden.",
-                details={"reason": "protected_port", "port": port},
+                details={"reason": "protected_port", "port": port, "exemptable": False},
             )
+
+    def is_exemptable_target(
+        self,
+        raw_url: str | None = None,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+        extra_protected_ports: Sequence[int] = (),
+    ) -> bool:
+        """Return True iff target is a valid non-protected exact HTTP loopback origin."""
+        try:
+            _chost, cport, _origin = canonicalize_loopback_target(raw_url, host=host, port=port)
+        except BrowserEngineError:
+            return False
+        extra = {
+            int(p)
+            for p in extra_protected_ports
+            if isinstance(p, int) and not isinstance(p, bool) and 1 <= int(p) <= 65535
+        }
+        with self._lock:
+            return cport not in self._protected_ports and cport not in extra
+
+    def grant_localhost_exemption(
+        self,
+        session_id: str,
+        *,
+        raw_url: str | None = None,
+        host: str | None = None,
+        port: int | None = None,
+        extra_protected_ports: Sequence[int] = (),
+    ) -> tuple[str, int, str]:
+        """Grant an in-memory ``(session_id, loopback_host, exact_port)`` exemption after safety checks."""
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            raise BrowserEngineError("url_invalid", "Exemption requires a valid session_id.")
+        self.add_protected_ports(extra_protected_ports)
+        canon_host, resolved_port, origin = canonicalize_loopback_target(raw_url, host=host, port=port)
+        self.check_port(resolved_port)
+        if canon_host == "localhost":
+            try:
+                resolved_ips = list(self._resolver("localhost", resolved_port))
+            except OSError as exc:
+                raise BrowserEngineError(
+                    "url_blocked",
+                    "Loopback hostname failed DNS verification.",
+                    details={"reason": "internal_origin", "exemptable": False},
+                ) from exc
+            if not resolved_ips or not all(is_strict_loopback_ip(ip) for ip in resolved_ips):
+                raise BrowserEngineError(
+                    "url_blocked",
+                    "Loopback hostname resolved outside local loopback range.",
+                    details={"reason": "internal_origin", "exemptable": False},
+                )
+        with self._lock:
+            self._exemptions.setdefault(clean_sid, set()).add((canon_host, resolved_port))
+        return canon_host, resolved_port, origin
+
+    def revoke_localhost_exemption(
+        self,
+        session_id: str,
+        *,
+        raw_url: str | None = None,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> bool:
+        """Revoke one single-port exemption for ``session_id``."""
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return False
+        canon_host, resolved_port, _origin = canonicalize_loopback_target(raw_url, host=host, port=port)
+        with self._lock:
+            entries = self._exemptions.get(clean_sid)
+            if not entries or (canon_host, resolved_port) not in entries:
+                return False
+            entries.discard((canon_host, resolved_port))
+            if not entries:
+                self._exemptions.pop(clean_sid, None)
+        return True
+
+    def revoke_session_exemptions(self, session_id: str) -> int:
+        """Revoke every localhost exemption bound to ``session_id``."""
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return 0
+        with self._lock:
+            entries = self._exemptions.pop(clean_sid, None)
+            return len(entries) if entries else 0
+
+    def list_session_exemptions(self, session_id: str) -> list[tuple[str, int]]:
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return []
+        with self._lock:
+            return sorted(self._exemptions.get(clean_sid, ()))
+
+    def is_session_exempted(self, session_id: str | None, host: str, port: int) -> bool:
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return False
+        canon = _canonicalize_loopback_host_token(host)
+        if canon is None:
+            return False
+        with self._lock:
+            if port in self._protected_ports:
+                return False
+            return (canon, port) in self._exemptions.get(clean_sid, ())
+
+    def has_any_active_exemption(self, host: str, port: int) -> bool:
+        canon = _canonicalize_loopback_host_token(host)
+        if canon is None:
+            return False
+        with self._lock:
+            if port in self._protected_ports:
+                return False
+            return any((canon, port) in entries for entries in self._exemptions.values())
+
+    def _is_exemption_active(
+        self,
+        *,
+        host: str,
+        port: int,
+        session_id: str | None,
+        use_active_exemptions: bool,
+    ) -> bool:
+        if session_id is not None:
+            return self.is_session_exempted(session_id, host, port)
+        if use_active_exemptions:
+            return self.has_any_active_exemption(host, port)
+        return False
+
+    def _enforce_same_origin_exemption_context(
+        self,
+        *,
+        target_host: str,
+        target_port: int,
+        resource_type: str,
+        top_level_url: str | None,
+        referer_url: str | None,
+        origin_url: str | None,
+        require_same_top_origin: bool = False,
+    ) -> None:
+        expected = ("http", target_host, target_port)
+        if resource_type != "Document" or require_same_top_origin:
+            top_origin = _extract_http_origin_tuple(top_level_url) if top_level_url is not None else None
+            if top_origin is not None and top_origin != expected:
+                reason = (
+                    "cross_origin_navigation_to_loopback"
+                    if resource_type == "Document"
+                    else "cross_origin_subresource_to_loopback"
+                )
+                raise BrowserEngineError(
+                    "url_blocked",
+                    "Cross-origin access from non-exempt top-level document to localhost is forbidden.",
+                    details={"reason": reason, "exemptable": False},
+                )
+        for ctx_label, ctx_url in (("referer", referer_url), ("origin", origin_url)):
+            parsed_ctx = _extract_http_origin_tuple(ctx_url)
+            if parsed_ctx is not None and (parsed_ctx[1], parsed_ctx[2]) != (target_host, target_port):
+                raise BrowserEngineError(
+                    "url_blocked",
+                    "Cross-origin access to an exempted localhost port is forbidden.",
+                    details={"reason": f"cross_origin_{ctx_label}_to_loopback", "exemptable": False},
+                )
+
+    def _blocked_error(
+        self,
+        message: str,
+        *,
+        raw_url: str | None = None,
+        reason: str = "internal_origin",
+        host: str | None = None,
+        method: str = "GET",
+    ) -> BrowserEngineError:
+        exemptable = bool(raw_url and self.is_exemptable_target(raw_url))
+        details: dict[str, object] = {
+            "reason": reason,
+            "method": method.upper(),
+            "exemptable": exemptable,
+        }
+        if host is not None:
+            details["host"] = host
+        if raw_url is not None:
+            details["url"] = raw_url
+        return BrowserEngineError("url_blocked", message, details=details)
 
     def validate_url_target(
         self,
@@ -248,15 +616,21 @@ class UrlSecurityPolicy:
         *,
         resource_type: str = "Document",
         method: str = "GET",
+        session_id: str | None = None,
+        use_active_exemptions: bool = False,
+        top_level_url: str | None = None,
+        referer_url: str | None = None,
+        origin_url: str | None = None,
+        require_same_top_origin: bool = False,
     ) -> tuple[str, int, list[str]]:
-        """Validate scheme, format, ports, literal IPs, and every DNS-resolved IP."""
+        """Validate scheme, format, ports, literal IPs, DNS-resolved IPs, and narrow exemptions."""
         if not isinstance(raw_url, str) or not raw_url.strip():
             raise BrowserEngineError("url_invalid", "Empty URL.")
         if len(raw_url) > MAX_URL_LENGTH:
             raise BrowserEngineError(
                 "url_blocked",
                 "URL exceeds maximum allowed length.",
-                details={"reason": "too_long"},
+                details={"reason": "too_long", "exemptable": False},
             )
         if raw_url == "about:blank" and resource_type in ("Document", "SubFrame"):
             return "about:blank", 0, []
@@ -270,13 +644,13 @@ class UrlSecurityPolicy:
             raise BrowserEngineError(
                 "url_blocked" if scheme in BLOCKED_SCHEMES else "url_invalid",
                 f"Blocked URL scheme '{scheme}'.",
-                details={"reason": "blocked_scheme", "scheme": scheme},
+                details={"reason": "blocked_scheme", "scheme": scheme, "exemptable": False},
             )
         if parsed.username is not None or parsed.password is not None:
             raise BrowserEngineError(
                 "url_blocked",
                 "Credentials inside URL authority are forbidden.",
-                details={"reason": "userinfo"},
+                details={"reason": "userinfo", "exemptable": False},
             )
         if parsed.hostname is None:
             raise BrowserEngineError("url_invalid", "URL missing hostname.")
@@ -285,7 +659,20 @@ class UrlSecurityPolicy:
         except ValueError as exc:
             raise BrowserEngineError("url_invalid", "URL contains invalid port.") from exc
         port = explicit_port if explicit_port is not None else _default_port_for_scheme(scheme)
-        return self.validate_authority(parsed.hostname, port, method=method)
+        return self.validate_authority(
+            parsed.hostname,
+            port,
+            method=method,
+            scheme=scheme,
+            resource_type=resource_type,
+            raw_url=raw_url,
+            session_id=session_id,
+            use_active_exemptions=use_active_exemptions,
+            top_level_url=top_level_url,
+            referer_url=referer_url,
+            origin_url=origin_url,
+            require_same_top_origin=require_same_top_origin,
+        )
 
     def validate_authority(
         self,
@@ -293,6 +680,15 @@ class UrlSecurityPolicy:
         port: int,
         *,
         method: str = "GET",
+        scheme: str = "http",
+        resource_type: str = "Document",
+        raw_url: str | None = None,
+        session_id: str | None = None,
+        use_active_exemptions: bool = False,
+        top_level_url: str | None = None,
+        referer_url: str | None = None,
+        origin_url: str | None = None,
+        require_same_top_origin: bool = False,
     ) -> tuple[str, int, list[str]]:
         """Validate a host/port target, resolving DNS once and checking every IP."""
         self.check_port(port)
@@ -302,36 +698,92 @@ class UrlSecurityPolicy:
         if not cleaned:
             raise BrowserEngineError("url_invalid", "URL missing hostname.")
         host_no_zone = cleaned.split("%", 1)[0]
+        canon_loopback = _canonicalize_loopback_host_token(cleaned)
+        scheme_allows_exemption = scheme == "http" or (scheme == "ws" and resource_type.lower() == "websocket")
+        exempt_active = (
+            canon_loopback is not None
+            and scheme_allows_exemption
+            and self._is_exemption_active(
+                host=canon_loopback,
+                port=port,
+                session_id=session_id,
+                use_active_exemptions=use_active_exemptions,
+            )
+        )
+
         try:
             ipaddress.ip_address(host_no_zone)
         except ValueError:
             pass
         else:
+            if exempt_active and is_strict_loopback_ip(host_no_zone):
+                self._enforce_same_origin_exemption_context(
+                    target_host=canon_loopback,  # type: ignore[arg-type]
+                    target_port=port,
+                    resource_type=resource_type,
+                    top_level_url=top_level_url,
+                    referer_url=referer_url,
+                    origin_url=origin_url,
+                    require_same_top_origin=require_same_top_origin,
+                )
+                return canon_loopback, port, [canon_loopback]  # type: ignore[return-value]
             blocked, reason = is_blocked_ip(cleaned)
             if blocked:
-                raise BrowserEngineError(
-                    "url_blocked",
+                raise self._blocked_error(
                     "Target IP literal is blocked.",
-                    details={"reason": reason or "internal_origin", "method": method.upper()},
+                    raw_url=raw_url,
+                    reason=reason or "internal_origin",
+                    method=method,
                 )
             return host_no_zone, port, [host_no_zone]
 
         host = _normalize_ascii_host(cleaned)
         if host in BLOCKED_HOSTNAMES or any(host.endswith(suffix) for suffix in BLOCKED_DOMAIN_SUFFIXES):
-            raise BrowserEngineError(
-                "url_blocked",
+            if exempt_active and canon_loopback == "localhost":
+                self._enforce_same_origin_exemption_context(
+                    target_host="localhost",
+                    target_port=port,
+                    resource_type=resource_type,
+                    top_level_url=top_level_url,
+                    referer_url=referer_url,
+                    origin_url=origin_url,
+                    require_same_top_origin=require_same_top_origin,
+                )
+                try:
+                    resolved_local = list(self._resolver("localhost", port))
+                except OSError as exc:
+                    raise BrowserEngineError(
+                        "navigation_failed",
+                        f"DNS resolution failed: {type(exc).__name__}.",
+                        retryable=True,
+                        details={"reason": "dns_resolution_failed", "host": host},
+                    ) from exc
+                if not resolved_local or not all(is_strict_loopback_ip(addr) for addr in resolved_local):
+                    raise self._blocked_error(
+                        "Loopback hostname resolved outside local loopback range.",
+                        raw_url=raw_url,
+                        reason="internal_origin",
+                        host=host,
+                        method=method,
+                    )
+                return "localhost", port, resolved_local
+            raise self._blocked_error(
                 "Target hostname resolves to a restricted local/internal domain.",
-                details={"reason": "internal_origin", "host": host, "method": method.upper()},
+                raw_url=raw_url,
+                reason="internal_origin",
+                host=host,
+                method=method,
             )
 
         literal_ip = _try_parse_nonstandard_ipv4(host)
         if literal_ip is not None:
             blocked, reason = is_blocked_ip(literal_ip)
             if blocked:
-                raise BrowserEngineError(
-                    "url_blocked",
+                raise self._blocked_error(
                     "Target numeric IP is blocked.",
-                    details={"reason": reason or "internal_origin", "method": method.upper()},
+                    raw_url=raw_url,
+                    reason=reason or "internal_origin",
+                    method=method,
                 )
             return host, port, [literal_ip]
 
@@ -356,10 +808,12 @@ class UrlSecurityPolicy:
         for addr in resolved:
             blocked, reason = is_blocked_ip(addr, allow_tun_fake_ip=allow_fake_ip)
             if blocked:
-                raise BrowserEngineError(
-                    "url_blocked",
+                raise self._blocked_error(
                     "Resolved IP address falls within a restricted range.",
-                    details={"reason": reason or "internal_origin", "host": host, "method": method.upper()},
+                    raw_url=raw_url,
+                    reason=reason or "internal_origin",
+                    host=host,
+                    method=method,
                 )
         return host, port, resolved
 
@@ -370,25 +824,74 @@ class UrlSecurityPolicy:
         *,
         resource_type: str = "Document",
         method: str = "GET",
+        session_id: str | None = None,
+        use_active_exemptions: bool = False,
+        top_level_url: str | None = None,
     ) -> tuple[str, int, list[str]]:
         """Resolve a 3xx ``Location`` header relative to ``current_url`` and validate it."""
         if not isinstance(location_header, str) or not location_header.strip():
             raise BrowserEngineError("url_invalid", "Redirect response missing Location header.")
         next_url = urljoin(current_url, location_header.strip())
-        return self.validate_url_target(next_url, resource_type=resource_type, method=method)
+        cur_origin = _extract_http_origin_tuple(current_url)
+        next_origin = _extract_http_origin_tuple(next_url)
+        if next_origin is not None and _canonicalize_loopback_host_token(next_origin[1]) is not None:
+            if cur_origin is None or (cur_origin[0], cur_origin[1], cur_origin[2]) != (
+                "http",
+                next_origin[1],
+                next_origin[2],
+            ):
+                raise BrowserEngineError(
+                    "url_blocked",
+                    "Cross-origin redirect to localhost is forbidden.",
+                    details={
+                        "reason": "cross_origin_redirect_to_loopback",
+                        "method": method.upper(),
+                        "exemptable": False,
+                    },
+                )
+        return self.validate_url_target(
+            next_url,
+            resource_type=resource_type,
+            method=method,
+            session_id=session_id,
+            use_active_exemptions=use_active_exemptions,
+            top_level_url=top_level_url or current_url,
+            referer_url=current_url,
+        )
 
-    def check_remote_endpoint(self, remote_ip: str | None, remote_port: int | None = None) -> None:
+    def check_remote_endpoint(
+        self,
+        remote_ip: str | None,
+        remote_port: int | None = None,
+        *,
+        session_id: str | None = None,
+        top_level_url: str | None = None,
+    ) -> None:
         """Re-check the post-connect TCP peer IP/port against DNS rebinding (TOCTOU)."""
         if remote_port is not None and int(remote_port) > 0:
             self.check_port(int(remote_port))
         if not isinstance(remote_ip, str) or not remote_ip.strip():
             return
+        if (
+            session_id is not None
+            and remote_port is not None
+            and int(remote_port) > 0
+            and is_strict_loopback_ip(remote_ip)
+        ):
+            top_origin = _extract_http_origin_tuple(top_level_url)
+            if (
+                top_origin is not None
+                and top_origin[0] == "http"
+                and top_origin[2] == int(remote_port)
+                and self.is_session_exempted(session_id, top_origin[1], int(remote_port))
+            ):
+                return
         blocked, reason = is_blocked_ip(remote_ip)
         if blocked:
             raise BrowserEngineError(
                 "url_blocked",
                 "Connected peer IP violated policy (DNS rebinding blocked).",
-                details={"reason": reason or "dns_rebinding_blocked"},
+                details={"reason": reason or "dns_rebinding_blocked", "exemptable": False},
             )
 
 

@@ -197,10 +197,11 @@ class BrowserEngineCdpTransport(CdpTransportPort):
             target = (url or "").strip()
             if not target:
                 raise BrowserEngineError("invalid_url", "URL is required for goto navigation.")
-            self._engine.validate_navigation_url(target)
+            self._engine.validate_navigation_url(target, session_id=session_id)
             tab = self.ensure_session_tab(session_id, width=width, height=height)
             self._engine.navigate(tab.tab_id, target)
             tab.current_url = target
+            tab.top_level_url = target
         else:
             tab = self.ensure_session_tab(session_id, width=width, height=height)
             if action == "reload":

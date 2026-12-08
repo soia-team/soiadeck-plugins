@@ -697,11 +697,217 @@ def test_keychain_isolation_and_tun_fake_ip_policy() -> None:
             raise AssertionError(f"Expected url_blocked for resolved {bad_ip}")
 
 
+def test_localhost_single_port_exemption_and_proxy_guards() -> None:
+    import http.client
+    import http.server
+
+    # Ensure policy defaults reject loopback, LAN, metadata, and protected ports before any exemption.
+    resolved_ips_map: dict[str, list[str]] = {"localhost": ["127.0.0.1"], "public.example": ["93.184.216.34"]}
+    policy = UrlSecurityPolicy(
+        protected_ports=(24500,),
+        resolver=lambda h, _p: list(resolved_ips_map.get(h, ["93.184.216.34"])),
+    )
+
+    class _DevHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+        def do_GET(self) -> None:
+            if self.path == "/bounce":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/target")
+                self.end_headers()
+                return
+            if self.path == "/redirect-other":
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:4199/target")
+                self.end_headers()
+                return
+            body = b"hello-dev"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    dev_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DevHandler)
+    dev_port = int(dev_srv.server_port)
+    dev_thread = threading.Thread(target=dev_srv.serve_forever, daemon=True)
+    dev_thread.start()
+
+    # Use a second ephemeral HTTP server pretending to be a public upstream returning 302 -> loopback.
+    pub_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DevHandler)
+    pub_port = int(pub_srv.server_port)
+    pub_thread = threading.Thread(target=pub_srv.serve_forever, daemon=True)
+    pub_thread.start()
+    resolved_ips_map["public.example"] = ["93.184.216.34"]
+
+    class _MockRedirectDialProxy(LocalFilteringProxy):
+        pass
+
+    try:
+        try:
+            policy.validate_url_target(f"http://127.0.0.1:{dev_port}/")
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+            assert exc.details.get("exemptable") is True
+        else:
+            raise AssertionError("Default loopback target must be blocked")
+
+        # Permanent deny list cannot ever be exempted.
+        for bad_target in (
+            "http://127.0.0.1:5173/",
+            "http://127.0.0.1:24500/",
+            "http://127.0.0.1:21010/",
+            "http://192.168.1.10:8080/",
+            "http://10.0.0.5:3000/",
+            "http://172.16.0.5:3000/",
+            "http://100.64.0.1:3000/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::ffff:127.0.0.1]:4173/",
+            "http://127.0.0.2:4173/",
+            "http://sub.localhost:4173/",
+            f"https://127.0.0.1:{dev_port}/",
+            "file:///etc/passwd",
+        ):
+            try:
+                policy.grant_localhost_exemption("sess-a", raw_url=bad_target)
+            except BrowserEngineError as exc:
+                assert exc.code == "url_blocked", (bad_target, exc.code)
+                assert exc.details.get("exemptable") is False, (bad_target, exc.details)
+            else:
+                raise AssertionError(f"Forbidden target was exempted: {bad_target}")
+
+        # Exact (session_id, host, port) scoping.
+        chost, cport, origin = policy.grant_localhost_exemption("sess-a", raw_url=f"http://127.0.0.1:{dev_port}/app")
+        assert (chost, cport, origin) == ("127.0.0.1", dev_port, f"http://127.0.0.1:{dev_port}")
+        policy.validate_url_target(f"http://127.0.0.1:{dev_port}/app", session_id="sess-a")
+        # Same-origin subresource works when top-level doc matches exempted origin.
+        policy.validate_url_target(
+            f"http://127.0.0.1:{dev_port}/main.js",
+            resource_type="Script",
+            session_id="sess-a",
+            top_level_url=f"http://127.0.0.1:{dev_port}/app",
+        )
+        # Other session, other loopback host (localhost), or other port remain blocked.
+        for must_block in (
+            (f"http://127.0.0.1:{dev_port}/", "sess-b"),
+            (f"http://localhost:{dev_port}/", "sess-a"),
+            (f"http://127.0.0.1:{dev_port + 1}/", "sess-a"),
+            ("http://[::1]:4173/", "sess-a"),
+        ):
+            try:
+                policy.validate_url_target(must_block[0], session_id=must_block[1])
+            except BrowserEngineError as exc:
+                assert exc.code == "url_blocked"
+            else:
+                raise AssertionError(f"Isolation bypass for {must_block}")
+
+        # Public page cannot redirect or pull subresources from exempted loopback port.
+        try:
+            policy.check_redirect_hop(
+                "https://public.example/bounce",
+                f"http://127.0.0.1:{dev_port}/secret",
+                session_id="sess-a",
+            )
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+        else:
+            raise AssertionError("Public 302 redirect to exempted localhost must be blocked")
+
+        try:
+            policy.validate_url_target(
+                f"http://127.0.0.1:{dev_port}/secret.json",
+                resource_type="XHR",
+                session_id="sess-a",
+                top_level_url="https://public.example/page",
+            )
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+        else:
+            raise AssertionError("Public page subresource to exempted localhost must be blocked")
+
+        # Same-origin 302 inside exempted dev port is permitted; redirecting to different port is blocked.
+        policy.check_redirect_hop(
+            f"http://127.0.0.1:{dev_port}/start",
+            "/dashboard",
+            session_id="sess-a",
+        )
+        try:
+            policy.check_redirect_hop(
+                f"http://127.0.0.1:{dev_port}/start",
+                "http://127.0.0.1:4199/",
+                session_id="sess-a",
+            )
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+        else:
+            raise AssertionError("Cross-port redirect must be blocked")
+
+        # localhost DNS poisoning check rejects grant when resolver returns non-loopback IP.
+        resolved_ips_map["localhost"] = ["127.0.0.1", "10.0.0.99"]
+        try:
+            policy.grant_localhost_exemption("sess-a", raw_url=f"http://localhost:{dev_port}/")
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+        else:
+            raise AssertionError("Poisoned localhost DNS must reject exemption")
+        resolved_ips_map["localhost"] = ["127.0.0.1"]
+
+        # LocalFilteringProxy forwards exempted loopback HTTP, blocks unexempted host, and blocks upstream 302 -> loopback.
+        def _dial_with_public_stub(ip: str, port: int) -> socket.socket:
+            if ip == "93.184.216.34" and port == pub_port:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.connect(("127.0.0.1", pub_port))
+                return s
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.connect((ip, port))
+            return s
+
+        proxy = _MockRedirectDialProxy(policy=policy, dial_validated_ip=_dial_with_public_stub)
+        proxy_port = proxy.start()
+        try:
+            # Exempted 127.0.0.1:<dev_port> succeeds through proxy.
+            c1 = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=3.0)
+            c1.request("GET", f"http://127.0.0.1:{dev_port}/app", headers={"Proxy-Authorization": proxy.auth_header_value()})
+            r1 = c1.getresponse()
+            assert r1.status == 200 and r1.read() == b"hello-dev"
+            c1.close()
+
+            # Upstream public stub returning 302 Location: http://127.0.0.1:<pub_port>/target (even if exempt!) is blocked by proxy.
+            policy.grant_localhost_exemption("sess-a", raw_url=f"http://127.0.0.1:{pub_port}/")
+            c2 = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=3.0)
+            c2.request(
+                "GET",
+                f"http://public.example:{pub_port}/bounce",
+                headers={"Proxy-Authorization": proxy.auth_header_value()},
+            )
+            r2 = c2.getresponse()
+            assert r2.status == 403 and r2.getheader("X-SoiaDeck-Blocked") == "1"
+            c2.close()
+        finally:
+            proxy.stop()
+
+        # Session close revokes all exemptions cleanly.
+        assert policy.revoke_session_exemptions("sess-a") == 2
+        try:
+            policy.validate_url_target(f"http://127.0.0.1:{dev_port}/", session_id="sess-a")
+        except BrowserEngineError as exc:
+            assert exc.code == "url_blocked"
+        else:
+            raise AssertionError("Revoked exemption must block again")
+    finally:
+        dev_srv.shutdown()
+        dev_srv.server_close()
+        pub_srv.shutdown()
+        pub_srv.server_close()
+
+
 def main() -> int:
     test_url_and_ssrf_policy()
     test_keychain_isolation_and_tun_fake_ip_policy()
     test_engine_pipe_runtime()
     test_filtering_proxy_rebinding_ws_and_auth()
+    test_localhost_single_port_exemption_and_proxy_guards()
     print("BROWSER_HOST_ENGINE_SELF_TEST: OK")
     return 0
 

@@ -14,7 +14,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .errors import BrowserEngineError
-from .security_policy import UrlSecurityPolicy, is_blocked_ip, is_tun_fake_ip_eligible_host
+from .security_policy import (
+    UrlSecurityPolicy,
+    is_blocked_ip,
+    is_strict_loopback_ip,
+    is_tun_fake_ip_eligible_host,
+)
 
 MAX_HEADER_BYTES = 65536
 RELAY_CHUNK_BYTES = 16384
@@ -314,17 +319,28 @@ class LocalFilteringProxy:
         return None
 
     def _connect_pinned(
-        self, resolved_ips: list[str], port: int, *, allow_tun_fake_ip: bool = False
+        self,
+        resolved_ips: list[str],
+        port: int,
+        *,
+        allow_tun_fake_ip: bool = False,
+        exempt_loopback_host: str | None = None,
     ) -> socket.socket:
         """Connect only to a validated numeric IP from ``resolved_ips`` without re-resolving."""
         self._policy.check_port(port)
         for addr in resolved_ips:
+            if (
+                exempt_loopback_host is not None
+                and is_strict_loopback_ip(addr)
+                and self._policy.has_any_active_exemption(exempt_loopback_host, port)
+            ):
+                continue
             blocked, reason = is_blocked_ip(addr, allow_tun_fake_ip=allow_tun_fake_ip)
             if blocked:
                 raise BrowserEngineError(
                     "url_blocked",
                     "Resolved IP violates proxy pin policy.",
-                    details={"reason": reason or "internal_origin"},
+                    details={"reason": reason or "internal_origin", "exemptable": False},
                 )
         pinned_ip = resolved_ips[0]
         sock = self._dial_fn(pinned_ip, port)
@@ -446,10 +462,19 @@ class LocalFilteringProxy:
             )
         resource_type = "WebSocket" if is_upgrade else "Document"
         norm_host, port, ips = self._policy.validate_url_target(
-            full_url, resource_type=resource_type, method=method
+            full_url,
+            resource_type=resource_type,
+            method=method,
+            use_active_exemptions=True,
+            referer_url=header_map.get("referer"),
+            origin_url=header_map.get("origin"),
         )
+        exempt_host = norm_host if self._policy.has_any_active_exemption(norm_host, port) else None
         upstream = self._connect_pinned(
-            ips, port, allow_tun_fake_ip=is_tun_fake_ip_eligible_host(norm_host)
+            ips,
+            port,
+            allow_tun_fake_ip=is_tun_fake_ip_eligible_host(norm_host),
+            exempt_loopback_host=exempt_host,
         )
 
         origin_target = split.path or "/"
@@ -472,11 +497,19 @@ class LocalFilteringProxy:
         if resp_head is None:
             return upstream
         resp_bytes, resp_trailing = resp_head
-        client_sock.sendall(resp_bytes + b"\r\n\r\n")
         resp_headers = _parse_headers(resp_bytes.split(b"\r\n")[1:])[1]
         status_line = resp_bytes.split(b"\r\n", 1)[0].decode("latin-1")
         status_parts = status_line.split(" ", 2)
         status_code = int(status_parts[1]) if len(status_parts) >= 2 and status_parts[1].isdigit() else 0
+        if status_code in (301, 302, 303, 307, 308) and "location" in resp_headers:
+            self._policy.check_redirect_hop(
+                full_url,
+                resp_headers["location"],
+                resource_type=resource_type,
+                method=method,
+                use_active_exemptions=True,
+            )
+        client_sock.sendall(resp_bytes + b"\r\n\r\n")
         if is_upgrade and status_code == 101:
             if resp_trailing:
                 client_sock.sendall(resp_trailing)

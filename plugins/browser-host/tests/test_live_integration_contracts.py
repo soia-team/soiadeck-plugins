@@ -107,11 +107,20 @@ class LiveIntegrationContractsTests(unittest.TestCase):
 
     def test_manifest_and_notification_types_contracts(self) -> None:
         manifest = json.loads((_PLUGIN_ROOT / "soiadeck-plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "0.1.2")
+        self.assertEqual(manifest["version"], "0.1.3")
         by_id = {iface["route_id"]: iface for iface in manifest["interfaces"]}
         self.assertIn("browser-host.navigate-flat", by_id)
         self.assertIn("browser-host.session-navigate", by_id)
         self.assertIn("browser-host.session-viewport", by_id)
+        self.assertIn("browser-host.session-localhost-exemption", by_id)
+        self.assertEqual(by_id["browser-host.session-localhost-exemption"]["method"], "POST")
+        self.assertEqual(
+            by_id["browser-host.session-localhost-exemption"]["path"],
+            "/api/plugins/browser-host/sessions/{session_id}/localhost-exemptions",
+        )
+        self.assertEqual(by_id["browser-host.session-localhost-exemption"]["ingress"], "local")
+        self.assertEqual(by_id["browser-host.session-localhost-exemption"]["authentication"], "local_source")
+        self.assertEqual(by_id["browser-host.session-localhost-exemption"]["idempotency"], "not_applicable")
         self.assertEqual(by_id["browser-host.session-viewport"]["method"], "POST")
         self.assertEqual(
             by_id["browser-host.session-viewport"]["path"],

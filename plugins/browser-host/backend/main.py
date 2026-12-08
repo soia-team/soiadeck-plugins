@@ -47,6 +47,19 @@ class _UnifiedServer(ThreadingHTTPServer):
         super().__init__(server_address, handler_cls)
 
 
+def _parse_protected_ports_env(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    out: list[int] = []
+    for part in str(raw).split(","):
+        cleaned = part.strip()
+        if cleaned.isdigit():
+            val = int(cleaned)
+            if 1 <= val <= 65535:
+                out.append(val)
+    return out
+
+
 def _load_startup_settings(config_dir: Path) -> dict[str, Any]:
     """Read host-managed 0600 settings.json safely if present."""
     settings_path = config_dir / "settings.json"
@@ -223,7 +236,10 @@ def main(argv: list[str] | None = None) -> int:
         data_root=data_root,
         configured_executable=configured_exec,
         proxy_mode=proxy_mode,
+        protected_ports=tuple(_parse_protected_ports_env(os.environ.get("PLUGIN_PROTECTED_PORTS"))),
     )
+    if args.port > 0:
+        engine.add_protected_ports([int(args.port)])
     try:
         engine.start()
     except BrowserEngineError:
@@ -248,12 +264,54 @@ def main(argv: list[str] | None = None) -> int:
         settings = body.get("settings")
         if not isinstance(settings, dict):
             return {"ok": True, "applied": {}}
+        raw_protected = settings.get("protected_ports")
+        if isinstance(raw_protected, list):
+            valid_ports = [
+                int(p)
+                for p in raw_protected
+                if isinstance(p, int) and not isinstance(p, bool) and 1 <= int(p) <= 65535
+            ]
+            if valid_ports:
+                engine.add_protected_ports(valid_ports)
         exec_val = settings.get("browser_executable_path")
         configured = str(exec_val) if isinstance(exec_val, str) else None
         mode_val = settings.get("proxy_mode")
         mode = str(mode_val) if mode_val in ("direct", "system") else None
         applied = engine.apply_runtime_config(configured_executable=configured, proxy_mode=mode)
         return {"ok": True, "applied": applied}
+
+    def _handle_localhost_exemption(
+        *,
+        session_id: str,
+        action: str,
+        url: str | None = None,
+        host: str | None = None,
+        port: int | None = None,
+        protected_ports: tuple[int, ...] = (),
+    ) -> dict[str, Any]:
+        if protected_ports:
+            engine.add_protected_ports(protected_ports)
+        if action == "grant":
+            chost, cport, origin = engine.grant_localhost_exemption(
+                session_id,
+                url=url,
+                host=host,
+                port=port,
+                extra_protected_ports=protected_ports,
+            )
+            return {
+                "ok": True,
+                "action": "grant",
+                "session_id": session_id,
+                "host": chost,
+                "port": cport,
+                "origin": origin,
+            }
+        if url is None and host is None and port is None:
+            count = engine.revoke_session_exemptions(session_id)
+            return {"ok": True, "action": "revoke", "session_id": session_id, "revoked_count": count}
+        removed = engine.revoke_localhost_exemption(session_id, url=url, host=host, port=port)
+        return {"ok": True, "action": "revoke", "session_id": session_id, "revoked": removed}
 
     p1_4 = BrowserHostP14Runtime(
         cdp_transport,
@@ -264,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
         ),
         session_tab_ensurer=_ensure_session_tab,
         config_handler=_apply_internal_config,
+        exemption_handler=_handle_localhost_exemption,
+        security_policy=engine.policy,
     )
 
     def _session_viewport_lookup(session_id: str) -> tuple[int, int]:
@@ -318,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)
     server = _UnifiedServer((host, int(args.port)), _make_handler(service, engine, p1_4), p1_4)
     port = int(server.server_address[1])
+    engine.add_protected_ports([port])
     if port_file is not None:
         write_port_file_atomic(port_file, port)
     print(

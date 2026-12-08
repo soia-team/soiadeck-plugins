@@ -32,7 +32,7 @@ VIEWPORT_MIN_HEIGHT = 240
 VIEWPORT_MAX_HEIGHT = 1600
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SESSION_ROUTE_RE = re.compile(
-    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|navigate|input|control|context-menu|viewport|history/clear|login-data/clear)$"
+    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|navigate|input|control|context-menu|viewport|localhost-exemptions|history/clear|login-data/clear)$"
 )
 
 
@@ -54,6 +54,93 @@ class NullCdpTransport:
         del method, callback
         return lambda: None
 
+    def handle_localhost_exemption(self, session_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Validate and grant/revoke a strict per-session single-port loopback exemption."""
+        body_sid = body.get("session_id")
+        if body_sid is not None and (not isinstance(body_sid, str) or body_sid.strip() != session_id):
+            return 400, _error_payload("request.invalid_body", "exemption body session_id does not match route session_id")
+
+        action = str(body.get("action") or "grant").strip().lower()
+        if action not in ("grant", "revoke"):
+            return 400, _error_payload("request.invalid_body", "exemption action must be grant or revoke")
+
+        raw_url = body.get("url")
+        raw_host = body.get("host")
+        raw_port = body.get("port")
+        if raw_url is not None and not isinstance(raw_url, str):
+            return 400, _error_payload("request.invalid_body", "exemption url must be a string")
+        if raw_host is not None and not isinstance(raw_host, str):
+            return 400, _error_payload("request.invalid_body", "exemption host must be a string")
+        if raw_port is not None and (isinstance(raw_port, bool) or not isinstance(raw_port, int)):
+            return 400, _error_payload("request.invalid_body", "exemption port must be an integer")
+
+        raw_extra_ports = body.get("protected_ports")
+        extra_ports: list[int] = []
+        if raw_extra_ports is not None:
+            if not isinstance(raw_extra_ports, list):
+                return 400, _error_payload("request.invalid_body", "protected_ports must be an integer array")
+            for item in raw_extra_ports:
+                if isinstance(item, bool) or not isinstance(item, int) or not (1 <= item <= 65535):
+                    return 400, _error_payload("request.invalid_body", "protected_ports contains an invalid port")
+                extra_ports.append(int(item))
+
+        state = self.registry.get_or_create(session_id)
+        try:
+            if self._exemption_handler is not None:
+                res = self._exemption_handler(
+                    session_id=session_id,
+                    action=action,
+                    url=raw_url,
+                    host=raw_host,
+                    port=raw_port,
+                    protected_ports=tuple(extra_ports),
+                )
+            elif self._security_policy is not None:
+                if action == "grant":
+                    chost, cport, origin = self._security_policy.grant_localhost_exemption(
+                        session_id,
+                        raw_url=raw_url,
+                        host=raw_host,
+                        port=raw_port,
+                        extra_protected_ports=tuple(extra_ports),
+                    )
+                    res = {
+                        "ok": True,
+                        "action": "grant",
+                        "session_id": session_id,
+                        "host": chost,
+                        "port": cport,
+                        "origin": origin,
+                    }
+                else:
+                    if raw_url is None and raw_host is None and raw_port is None:
+                        revoked_count = self._security_policy.revoke_session_exemptions(session_id)
+                        res = {"ok": True, "action": "revoke", "session_id": session_id, "revoked_count": revoked_count}
+                    else:
+                        removed = self._security_policy.revoke_localhost_exemption(
+                            session_id, raw_url=raw_url, host=raw_host, port=raw_port
+                        )
+                        res = {"ok": True, "action": "revoke", "session_id": session_id, "revoked": removed}
+            else:
+                return 503, _error_payload("browser.plugin_unavailable", "Exemption handler is unavailable")
+        except Exception as exc:  # noqa: BLE001 - map policy denials cleanly
+            err_code = getattr(exc, "code", None) or "browser.url_blocked"
+            msg = getattr(exc, "message", None) or str(exc) or "Target cannot be exempted"
+            raw_details = getattr(exc, "details", None)
+            err_details = dict(raw_details) if isinstance(raw_details, dict) else {"exemptable": False}
+            if err_code in ("url_invalid", "invalid_url"):
+                return 400, _error_payload("request.invalid_body", msg, details=err_details)
+            wire_code = f"browser.{err_code}" if not str(err_code).startswith("browser.") else str(err_code)
+            return 403, _error_payload(wire_code, msg, details=err_details)
+
+        if action == "grant":
+            state.error_code = ""
+            state.error_url = ""
+            state.error_exemptable = False
+            state.updated_at = int(time.time())
+            self.relay.publish_state(session_id, state.to_state_event())
+        return 200, res
+
     def close(self) -> None:
         return None
 
@@ -73,6 +160,8 @@ class BrowserHostP14Runtime:
         navigate_handler: Callable[[str, str, str | None, int, int], dict[str, Any]] | None = None,
         session_tab_ensurer: Callable[[str, BrowserSessionState], None] | None = None,
         config_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        exemption_handler: Callable[..., dict[str, Any]] | None = None,
+        security_policy: Any | None = None,
     ) -> None:
         self.transport = transport
         self.data_dir = Path(data_dir)
@@ -85,6 +174,8 @@ class BrowserHostP14Runtime:
         self._navigate_handler = navigate_handler
         self._session_tab_ensurer = session_tab_ensurer
         self._config_handler = config_handler
+        self._exemption_handler = exemption_handler
+        self._security_policy = security_policy
         self.relay = ScreencastRelay(self.transport, session_lookup=self.registry.get)
         self.input_service = InputControlService(
             self.transport,
@@ -128,6 +219,9 @@ class BrowserHostP14Runtime:
             target_url = raw_url.strip()
 
         state = self.registry.get_or_create(session_id)
+        state.error_code = ""
+        state.error_url = ""
+        state.error_exemptable = False
         try:
             if self._navigate_handler is not None:
                 res = self._navigate_handler(
@@ -177,10 +271,20 @@ class BrowserHostP14Runtime:
         except Exception as exc:  # noqa: BLE001 - map BrowserEngineError/runtime errors cleanly
             err_code = getattr(exc, "code", None) or "browser.navigation_failed"
             msg = getattr(exc, "message", None) or str(exc) or "Navigation failed"
+            raw_details = getattr(exc, "details", None)
+            err_details = dict(raw_details) if isinstance(raw_details, dict) else {}
             if err_code in ("url_blocked", "cert_error", "dns_rebinding_blocked"):
                 wire_code = f"browser.{err_code}" if not str(err_code).startswith("browser.") else str(err_code)
-                return 403, _error_payload(wire_code, msg)
-            if err_code == "invalid_url":
+                if target_url and "url" not in err_details:
+                    err_details["url"] = target_url
+                exemptable = bool(err_details.get("exemptable"))
+                state.error_code = wire_code
+                state.error_url = str(err_details.get("url") or target_url or "")
+                state.error_exemptable = exemptable
+                state.updated_at = int(time.time())
+                self.relay.publish_state(session_id, state.to_state_event())
+                return 403, _error_payload(wire_code, msg, details=err_details)
+            if err_code in ("url_invalid", "invalid_url"):
                 return 400, _error_payload("request.invalid_payload", msg)
             if err_code in ("browser.nav_unavailable", "busy"):
                 return 409, _error_payload(str(err_code), msg)
@@ -275,6 +379,93 @@ class BrowserHostP14Runtime:
             "state": snap,
         }
 
+    def handle_localhost_exemption(self, session_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Validate and grant/revoke a strict per-session single-port loopback exemption."""
+        body_sid = body.get("session_id")
+        if body_sid is not None and (not isinstance(body_sid, str) or body_sid.strip() != session_id):
+            return 400, _error_payload("request.invalid_body", "exemption body session_id does not match route session_id")
+
+        action = str(body.get("action") or "grant").strip().lower()
+        if action not in ("grant", "revoke"):
+            return 400, _error_payload("request.invalid_body", "exemption action must be grant or revoke")
+
+        raw_url = body.get("url")
+        raw_host = body.get("host")
+        raw_port = body.get("port")
+        if raw_url is not None and not isinstance(raw_url, str):
+            return 400, _error_payload("request.invalid_body", "exemption url must be a string")
+        if raw_host is not None and not isinstance(raw_host, str):
+            return 400, _error_payload("request.invalid_body", "exemption host must be a string")
+        if raw_port is not None and (isinstance(raw_port, bool) or not isinstance(raw_port, int)):
+            return 400, _error_payload("request.invalid_body", "exemption port must be an integer")
+
+        raw_extra_ports = body.get("protected_ports")
+        extra_ports: list[int] = []
+        if raw_extra_ports is not None:
+            if not isinstance(raw_extra_ports, list):
+                return 400, _error_payload("request.invalid_body", "protected_ports must be an integer array")
+            for item in raw_extra_ports:
+                if isinstance(item, bool) or not isinstance(item, int) or not (1 <= item <= 65535):
+                    return 400, _error_payload("request.invalid_body", "protected_ports contains an invalid port")
+                extra_ports.append(int(item))
+
+        state = self.registry.get_or_create(session_id)
+        try:
+            if self._exemption_handler is not None:
+                res = self._exemption_handler(
+                    session_id=session_id,
+                    action=action,
+                    url=raw_url,
+                    host=raw_host,
+                    port=raw_port,
+                    protected_ports=tuple(extra_ports),
+                )
+            elif self._security_policy is not None:
+                if action == "grant":
+                    chost, cport, origin = self._security_policy.grant_localhost_exemption(
+                        session_id,
+                        raw_url=raw_url,
+                        host=raw_host,
+                        port=raw_port,
+                        extra_protected_ports=tuple(extra_ports),
+                    )
+                    res = {
+                        "ok": True,
+                        "action": "grant",
+                        "session_id": session_id,
+                        "host": chost,
+                        "port": cport,
+                        "origin": origin,
+                    }
+                else:
+                    if raw_url is None and raw_host is None and raw_port is None:
+                        revoked_count = self._security_policy.revoke_session_exemptions(session_id)
+                        res = {"ok": True, "action": "revoke", "session_id": session_id, "revoked_count": revoked_count}
+                    else:
+                        removed = self._security_policy.revoke_localhost_exemption(
+                            session_id, raw_url=raw_url, host=raw_host, port=raw_port
+                        )
+                        res = {"ok": True, "action": "revoke", "session_id": session_id, "revoked": removed}
+            else:
+                return 503, _error_payload("browser.plugin_unavailable", "Exemption handler is unavailable")
+        except Exception as exc:  # noqa: BLE001 - map policy denials cleanly
+            err_code = getattr(exc, "code", None) or "browser.url_blocked"
+            msg = getattr(exc, "message", None) or str(exc) or "Target cannot be exempted"
+            raw_details = getattr(exc, "details", None)
+            err_details = dict(raw_details) if isinstance(raw_details, dict) else {"exemptable": False}
+            if err_code in ("url_invalid", "invalid_url"):
+                return 400, _error_payload("request.invalid_body", msg, details=err_details)
+            wire_code = f"browser.{err_code}" if not str(err_code).startswith("browser.") else str(err_code)
+            return 403, _error_payload(wire_code, msg, details=err_details)
+
+        if action == "grant":
+            state.error_code = ""
+            state.error_url = ""
+            state.error_exemptable = False
+            state.updated_at = int(time.time())
+            self.relay.publish_state(session_id, state.to_state_event())
+        return 200, res
+
     def close(self) -> None:
         self.shutdown_event.set()
         self.relay.close()
@@ -295,8 +486,11 @@ class _P14ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServe
         super().__init__(server_address, handler_cls)
 
 
-def _error_payload(code: str, message: str) -> dict[str, Any]:
-    return {"code": code, "error": {"code": code, "message": message}}
+def _error_payload(code: str, message: str, *, details: dict[str, Any] | None = None) -> dict[str, Any]:
+    err: dict[str, Any] = {"code": code, "message": message}
+    if details:
+        err["details"] = dict(details)
+    return {"code": code, "error": err}
 
 
 class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
@@ -536,6 +730,10 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
             return
         if action == "viewport":
             status, payload = self._runtime.handle_viewport(sid, body)
+            self._send_json(status, payload)
+            return
+        if action == "localhost-exemptions":
+            status, payload = self._runtime.handle_localhost_exemption(sid, body)
             self._send_json(status, payload)
             return
         if action == "history/clear":

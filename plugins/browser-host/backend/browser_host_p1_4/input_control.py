@@ -70,10 +70,13 @@ class BrowserSessionState:
     wait_reason: str | None = None
     handback_note: str | None = None
     evicted_full_url: str | None = None
+    error_code: str = ""
+    error_url: str = ""
+    error_exemptable: bool = False
     updated_at: int = field(default_factory=lambda: int(time.time()))
 
     def to_state_event(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "session_id": self.session_id,
             "mode": self.mode,
             "url": self.url,
@@ -86,6 +89,11 @@ class BrowserSessionState:
             "wait_reason": self.wait_reason,
             "updated_at": self.updated_at,
         }
+        if self.error_code:
+            payload["error_code"] = self.error_code
+            payload["error_url"] = self.error_url
+            payload["error_exemptable"] = self.error_exemptable
+        return payload
 
 
 class SessionRegistry:

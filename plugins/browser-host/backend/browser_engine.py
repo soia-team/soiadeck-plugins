@@ -111,6 +111,8 @@ class _TabState:
     owner_mode: str
     lock: threading.Lock = field(default_factory=threading.Lock)
     current_url: str = "about:blank"
+    top_level_url: str = "about:blank"
+    pending_document_url: str | None = None
     last_security_error: BrowserEngineError | None = None
     last_blocked_reason: str | None = None
     last_download: dict[str, Any] | None = None
@@ -180,10 +182,70 @@ class BrowserEngine:
             return list(self._safe_logs)
 
     @property
+    def policy(self) -> UrlSecurityPolicy:
+        """Return the underlying SSRF and loopback exemption policy."""
+        return self._policy
+
+    def add_protected_ports(self, ports: tuple[int, ...] | list[int]) -> None:
+        """Dynamically add host daemon or sibling plugin ports to the permanent deny list."""
+        self._policy.add_protected_ports(ports)
+
+    def grant_localhost_exemption(
+        self,
+        session_id: str,
+        *,
+        url: str | None = None,
+        host: str | None = None,
+        port: int | None = None,
+        extra_protected_ports: tuple[int, ...] | list[int] = (),
+    ) -> tuple[str, int, str]:
+        """Grant a strict ``(session_id, loopback_host, port)`` exemption."""
+        runtime_ports = [self._proxy.port] if self._proxy.port > 0 else []
+        merged = list(extra_protected_ports) + runtime_ports
+        canon_host, resolved_port, origin = self._policy.grant_localhost_exemption(
+            session_id,
+            raw_url=url,
+            host=host,
+            port=port,
+            extra_protected_ports=merged,
+        )
+        self._log_event("localhost_exemption_granted", session=session_id, host=canon_host, port=resolved_port)
+        return canon_host, resolved_port, origin
+
+    def revoke_localhost_exemption(
+        self,
+        session_id: str,
+        *,
+        url: str | None = None,
+        host: str | None = None,
+        port: int | None = None,
+    ) -> bool:
+        """Revoke one single-port exemption for ``session_id``."""
+        removed = self._policy.revoke_localhost_exemption(session_id, raw_url=url, host=host, port=port)
+        if removed:
+            self._log_event("localhost_exemption_revoked", session=session_id)
+        return removed
+
+    def revoke_session_exemptions(self, session_id: str) -> int:
+        """Revoke all single-port exemptions associated with ``session_id``."""
+        count = self._policy.revoke_session_exemptions(session_id)
+        if count > 0:
+            self._log_event("localhost_session_exemptions_cleared", session=session_id, count=count)
+        return count
+
+    def is_exemptable_url(self, raw_url: str | None) -> bool:
+        """Return True iff ``raw_url`` targets a non-protected HTTP loopback origin."""
+        if not raw_url:
+            return False
+        runtime_ports = [self._proxy.port] if self._proxy.port > 0 else []
+        return self._policy.is_exemptable_target(raw_url, extra_protected_ports=runtime_ports)
+
+    @property
     def launch_args(self) -> list[str]:
         """Return profile-isolated hardened Chromium CLI arguments."""
         with self._lock:
             proxy_port = self._proxy.start()
+            self._policy.add_protected_ports([proxy_port])
         profile_dir = self._data_root / "profiles" / "engine-default"
         _seed_isolated_profile_preferences(profile_dir)
         return build_chromium_launch_args(
@@ -241,6 +303,7 @@ class BrowserEngine:
                 raise
 
             proxy_port = self._proxy.start()
+            self._policy.add_protected_ports([proxy_port])
             profile_dir = self._data_root / "profiles" / "engine-default"
             _seed_isolated_profile_preferences(profile_dir)
             cmd = [runtime.executable_path] + build_chromium_launch_args(
@@ -288,7 +351,12 @@ class BrowserEngine:
     ) -> _TabState:
         """Create/reuse an isolated session BrowserContext and allocate a leased Tab."""
         if url != "about:blank":
-            self._policy.validate_url_target(url, resource_type="Document", method="GET")
+            self._policy.validate_url_target(
+                url,
+                resource_type="Document",
+                method="GET",
+                session_id=chat_session_id,
+            )
         self.start()
         assert self._client is not None
 
@@ -465,9 +533,14 @@ class BrowserEngine:
             raise BrowserEngineError("browser.runtime_incompatible", "CDP pipe client is not available.")
         return client.call(method, params, session_id=cdp_session_id, timeout=timeout)
 
-    def validate_navigation_url(self, url: str) -> tuple[str, int, list[str]]:
-        """Validate a document navigation URL against the engine's SSRF policy."""
-        return self._policy.validate_url_target(url, resource_type="Document", method="GET")
+    def validate_navigation_url(self, url: str, *, session_id: str | None = None) -> tuple[str, int, list[str]]:
+        """Validate a document navigation URL against SSRF policy and session exemptions."""
+        return self._policy.validate_url_target(
+            url,
+            resource_type="Document",
+            method="GET",
+            session_id=session_id,
+        )
 
     def apply_runtime_config(
         self,
@@ -509,7 +582,13 @@ class BrowserEngine:
             assert self._client is not None
             tab.last_security_error = None
             tab.last_blocked_reason = None
-            host, port, _ips = self._policy.validate_url_target(url, resource_type="Document", method="GET")
+            host, port, _ips = self._policy.validate_url_target(
+                url,
+                resource_type="Document",
+                method="GET",
+                session_id=tab.chat_session_id,
+            )
+            tab.pending_document_url = url
             res = self._client.call("Page.navigate", {"url": url}, session_id=tab.cdp_session_id)
             if tab.last_security_error is not None:
                 raise tab.last_security_error
@@ -518,13 +597,16 @@ class BrowserEngine:
                 code = "cert_error" if "CERT" in err_text.upper() else "navigation_failed"
                 raise BrowserEngineError(code, "Navigation failed.", retryable=(code == "navigation_failed"), details={"net_error": err_text, "host": host})
             tab.current_url = url
+            tab.top_level_url = url
             self._log_event("tab_navigated", host=host, port=port)
             return {"page_id": tab.tab_id, "host": host, "status": "loaded"}
         finally:
+            tab.pending_document_url = None
             tab.lock.release()
 
     def close_tab(self, tab_id: str) -> None:
-        """Close one leased tab and revoke its map entries."""
+        """Close one leased tab and revoke its session exemptions when no tabs remain."""
+        revoke_sid: str | None = None
         with self._lock:
             tab = self._tabs.pop(tab_id, None)
             if tab is None:
@@ -533,6 +615,10 @@ class BrowserEngine:
             sess = self._sessions.get(tab.chat_session_id)
             if sess is not None and tab_id in sess.tab_ids:
                 sess.tab_ids.remove(tab_id)
+                if not sess.tab_ids:
+                    revoke_sid = tab.chat_session_id
+        if revoke_sid is not None:
+            self.revoke_session_exemptions(revoke_sid)
         if self._client is not None:
             try:
                 self._client.call("Target.closeTarget", {"targetId": tab.target_id})
@@ -540,18 +626,18 @@ class BrowserEngine:
                 pass
 
     def close_session(self, chat_session_id: str) -> None:
-        """Dispose one conversation's BrowserContext and all tabs."""
+        """Dispose one conversation's BrowserContext, tabs, and localhost exemptions."""
         with self._lock:
             sess = self._sessions.pop(chat_session_id, None)
-        if sess is None:
-            return
-        for tab_id in list(sess.tab_ids):
-            self.close_tab(tab_id)
-        if self._client is not None:
-            try:
-                self._client.call("Target.disposeBrowserContext", {"browserContextId": sess.browser_context_id})
-            except BrowserEngineError:
-                pass
+        if sess is not None:
+            for tab_id in list(sess.tab_ids):
+                self.close_tab(tab_id)
+            if self._client is not None:
+                try:
+                    self._client.call("Target.disposeBrowserContext", {"browserContextId": sess.browser_context_id})
+                except BrowserEngineError:
+                    pass
+        self.revoke_session_exemptions(chat_session_id)
 
     def _handle_cdp_event(self, method: str, params: dict[str, Any], cdp_sid: str | None) -> None:
         with self._lock:
@@ -565,6 +651,13 @@ class BrowserEngine:
                 self._on_fetch_auth_required(tab, params)
             elif method == "Network.responseReceived":
                 self._on_network_response(tab, params)
+            elif method == "Page.frameNavigated":
+                frame = params.get("frame")
+                if isinstance(frame, dict) and not frame.get("parentId"):
+                    frame_url = frame.get("url")
+                    if isinstance(frame_url, str) and frame_url:
+                        tab.top_level_url = frame_url
+                        tab.current_url = frame_url
             elif method == "Network.loadingFailed":
                 err_text = str(params.get("errorText") or "")
                 if "CERT" in err_text.upper():
@@ -627,6 +720,20 @@ class BrowserEngine:
         if request_id and req_url:
             self._request_urls[request_id] = (req_url, resource_type, req_method)
 
+        req_headers = req.get("headers") if isinstance(req.get("headers"), dict) else {}
+        referer_hdr: str | None = None
+        origin_hdr: str | None = None
+        for hk, hv in req_headers.items():
+            low = str(hk).lower()
+            if low == "referer" and isinstance(hv, str):
+                referer_hdr = hv
+            elif low == "origin" and isinstance(hv, str):
+                origin_hdr = hv
+        is_explicit_doc_nav = resource_type == "Document" and tab.pending_document_url == req_url
+        if is_explicit_doc_nav:
+            referer_hdr = None
+            origin_hdr = None
+
         try:
             if isinstance(status_code, int) and status_code in (301, 302, 303, 307, 308):
                 headers = params.get("responseHeaders") or []
@@ -640,12 +747,19 @@ class BrowserEngine:
                     location,
                     resource_type=resource_type,
                     method=req_method,
+                    session_id=tab.chat_session_id,
+                    top_level_url=tab.top_level_url,
                 )
             else:
                 self._policy.validate_url_target(
                     req_url,
                     resource_type=resource_type,
                     method=req_method,
+                    session_id=tab.chat_session_id,
+                    top_level_url=tab.top_level_url,
+                    referer_url=referer_hdr,
+                    origin_url=origin_hdr,
+                    require_same_top_origin=not is_explicit_doc_nav,
                 )
         except BrowserEngineError as exc:
             tab.last_security_error = exc
@@ -682,6 +796,8 @@ class BrowserEngine:
             self._policy.check_remote_endpoint(
                 str(remote_ip) if remote_ip is not None else None,
                 int(remote_port) if isinstance(remote_port, int) else None,
+                session_id=tab.chat_session_id,
+                top_level_url=tab.top_level_url,
             )
         except BrowserEngineError as exc:
             tab.last_security_error = exc
