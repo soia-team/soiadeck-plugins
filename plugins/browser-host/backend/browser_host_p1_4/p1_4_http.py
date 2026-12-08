@@ -26,9 +26,13 @@ _LOG = logging.getLogger("browser_host.p1_4.http")
 
 API_PREFIX = "/api/plugins/browser-host"
 MAX_BODY_BYTES = 256 * 1024
+VIEWPORT_MIN_WIDTH = 320
+VIEWPORT_MAX_WIDTH = 2560
+VIEWPORT_MIN_HEIGHT = 240
+VIEWPORT_MAX_HEIGHT = 1600
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _SESSION_ROUTE_RE = re.compile(
-    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|navigate|input|control|context-menu|history/clear|login-data/clear)$"
+    r"^/api/plugins/browser-host/sessions/([A-Za-z0-9][A-Za-z0-9._-]{0,63})/(stream|navigate|input|control|context-menu|viewport|history/clear|login-data/clear)$"
 )
 
 
@@ -201,6 +205,76 @@ class BrowserHostP14Runtime:
             self.history_store.record_visit(state.url, state.title)
         return 200, {"ok": True, "action": action, "session_id": session_id, "state": snap}
 
+    def handle_viewport(self, session_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """Validate bounds, update Chromium viewport idempotently, and push SSE state + fresh frame."""
+        body_sid = body.get("session_id")
+        if body_sid is not None and (not isinstance(body_sid, str) or body_sid.strip() != session_id):
+            return 400, _error_payload("request.invalid_body", "viewport body session_id does not match route session_id")
+
+        width = body.get("width")
+        height = body.get("height")
+        if (
+            isinstance(width, bool)
+            or not isinstance(width, int)
+            or isinstance(height, bool)
+            or not isinstance(height, int)
+        ):
+            return 400, _error_payload("request.invalid_body", "viewport width and height must be integers")
+        if not (VIEWPORT_MIN_WIDTH <= width <= VIEWPORT_MAX_WIDTH) or not (
+            VIEWPORT_MIN_HEIGHT <= height <= VIEWPORT_MAX_HEIGHT
+        ):
+            return 400, _error_payload("request.invalid_body", "viewport dimensions are out of allowed bounds")
+
+        state = self.registry.get(session_id)
+        if state is None:
+            return 404, _error_payload("resource.not_found", "Unknown browser session")
+
+        if state.viewport_width == width and state.viewport_height == height:
+            return 200, {
+                "ok": True,
+                "width": width,
+                "height": height,
+                "unchanged": True,
+                "state": state.to_state_event(),
+            }
+
+        if state.cdp_session_id is not None:
+            try:
+                self.transport.call(
+                    "Emulation.setDeviceMetricsOverride",
+                    {
+                        "width": width,
+                        "height": height,
+                        "deviceScaleFactor": 1,
+                        "mobile": False,
+                    },
+                    cdp_session_id=state.cdp_session_id,
+                    timeout_s=3.0,
+                )
+            except CdpTimeoutError as exc:
+                return 504, _error_payload("cdp.timeout", str(exc))
+            except CdpCommandError as exc:
+                return 502, _error_payload("cdp.command_failed", str(exc))
+
+        state.viewport_width = width
+        state.viewport_height = height
+        state.updated_at = int(time.time())
+        snap = state.to_state_event()
+        self.relay.publish_state(session_id, snap)
+        self.relay.refresh_viewport_frame(
+            session_id,
+            width=width,
+            height=height,
+            cdp_session_id=state.cdp_session_id,
+        )
+        return 200, {
+            "ok": True,
+            "width": width,
+            "height": height,
+            "unchanged": False,
+            "state": snap,
+        }
+
     def close(self) -> None:
         self.shutdown_event.set()
         self.relay.close()
@@ -345,16 +419,36 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
                 if self._runtime.shutdown_event.is_set():
                     break
                 if frame is not None:
+                    meta = frame.metadata if isinstance(frame.metadata, dict) else {}
+                    cur_state = self._runtime.registry.get(session_id)
+                    raw_w = frame.width if frame.width is not None else meta.get("deviceWidth")
+                    raw_h = frame.height if frame.height is not None else meta.get("deviceHeight")
+                    frame_w = (
+                        int(raw_w)
+                        if isinstance(raw_w, (int, float)) and raw_w > 0
+                        else (cur_state.viewport_width if cur_state is not None else None)
+                    )
+                    frame_h = (
+                        int(raw_h)
+                        if isinstance(raw_h, (int, float)) and raw_h > 0
+                        else (cur_state.viewport_height if cur_state is not None else None)
+                    )
+                    frame_payload: dict[str, Any] = {
+                        "seq": frame.seq,
+                        "format": frame.fmt,
+                        "data": frame.data_b64,
+                        "metadata": meta,
+                        "dropped_before": frame.dropped_before,
+                    }
+                    if frame_w is not None and frame_h is not None:
+                        frame_payload["width"] = frame_w
+                        frame_payload["height"] = frame_h
+                        frame_payload["viewport_width"] = frame_w
+                        frame_payload["viewport_height"] = frame_h
                     self.wfile.write(
                         format_sse_event(
                             "frame",
-                            {
-                                "seq": frame.seq,
-                                "format": frame.fmt,
-                                "data": frame.data_b64,
-                                "metadata": frame.metadata,
-                                "dropped_before": frame.dropped_before,
-                            },
+                            frame_payload,
                             event_id=frame.seq,
                         )
                     )
@@ -438,6 +532,10 @@ class _P14RequestHandler(http.server.BaseHTTPRequestHandler):
             if existing is not None and existing.cdp_session_id is None:
                 self._runtime.ensure_session_attached(sid)
             status, payload = self._runtime.input_service.handle_context_menu(sid, body)
+            self._send_json(status, payload)
+            return
+        if action == "viewport":
+            status, payload = self._runtime.handle_viewport(sid, body)
             self._send_json(status, payload)
             return
         if action == "history/clear":

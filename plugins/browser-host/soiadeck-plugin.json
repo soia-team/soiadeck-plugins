@@ -2,7 +2,7 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "browser-host",
   "kind": "product",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.18.0 <1.0.0",
   "display_name_key": "plugins.browser_host.title",
@@ -302,6 +302,31 @@
       "stable_errors": [
         "request.invalid_payload",
         "cdp.command_failed"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "browser-host.session-viewport",
+      "method": "POST",
+      "path": "/api/plugins/browser-host/sessions/{session_id}/viewport",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "browser-host.session:write"
+      ],
+      "body_limit": 4096,
+      "idempotency": "not_applicable",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "resource.not_found",
+        "request.invalid_payload",
+        "request.invalid_body",
+        "cdp.command_failed",
+        "cdp.timeout"
       ],
       "ingress": "local"
     },

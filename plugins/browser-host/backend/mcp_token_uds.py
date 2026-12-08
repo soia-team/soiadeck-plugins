@@ -18,7 +18,7 @@ from typing import Any, Callable
 from .mcp_tools import McpToolDispatcher
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.1"}
+SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.2"}
 
 
 @dataclass(frozen=True)

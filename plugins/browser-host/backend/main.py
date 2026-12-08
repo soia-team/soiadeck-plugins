@@ -230,7 +230,6 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     cdp_transport = BrowserEngineCdpTransport(engine)
-    page_adapter = EngineBrowserPageAdapter(engine, transport=cdp_transport)
     sink = DaemonHttpNotificationSink.from_env(base_url=args.notification_url, fail_open=True)
     mcp_socket_target, fallback_sock_dir = _resolve_mcp_socket_target(runtime_dir)
     mcp_bridge_token = os.environ.get("SOIADECK_BROWSER_MCP_BRIDGE_TOKEN", "").strip()
@@ -265,6 +264,18 @@ def main(argv: list[str] | None = None) -> int:
         ),
         session_tab_ensurer=_ensure_session_tab,
         config_handler=_apply_internal_config,
+    )
+
+    def _session_viewport_lookup(session_id: str) -> tuple[int, int]:
+        st = p1_4.registry.get(session_id)
+        if st is None:
+            return 1280, 800
+        return int(st.viewport_width), int(st.viewport_height)
+
+    page_adapter = EngineBrowserPageAdapter(
+        engine,
+        transport=cdp_transport,
+        viewport_lookup=_session_viewport_lookup,
     )
 
     def _sync_p14_from_mcp(session_id: str, snapshot: dict[str, Any]) -> None:
