@@ -129,25 +129,36 @@ def probe_version_flag(executable_path: str, *, timeout: float = 4.0) -> str:
     return out.splitlines()[0] if out else "unknown"
 
 
+def build_pipe_probe_args(executable_path: str, profile_dir: str) -> list[str]:
+    """Build isolated Chromium probe flags for ``--remote-debugging-pipe`` handshake."""
+    return [
+        executable_path,
+        "--remote-debugging-pipe",
+        "--proxy-server=127.0.0.1:9",
+        "--proxy-bypass-list=<-loopback>",
+        "--use-mock-keychain",
+        "--password-store=basic",
+        "--disable-sync",
+        "--disable-default-apps",
+        "--disable-extensions",
+        "--disable-component-update",
+        "--disable-quic",
+        "--disable-features=Translate,OptimizationHints,AsyncDns,DnsOverHttps,PreconnectToSearch,NetworkPrediction",
+        "--disable-background-networking",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--enforce-webrtc-ip-permission-check",
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        f"--user-data-dir={profile_dir}",
+        "about:blank",
+    ]
+
+
 def verify_pipe_handshake(executable_path: str, *, timeout: float = 5.0) -> dict[str, str]:
     """Perform a minimal ``--remote-debugging-pipe`` self-check without opening any TCP port."""
     with tempfile.TemporaryDirectory(prefix="sd-browser-probe-") as tmp_profile:
-        argv = [
-            executable_path,
-            "--remote-debugging-pipe",
-            "--proxy-server=127.0.0.1:9",
-            "--proxy-bypass-list=<-loopback>",
-            "--disable-quic",
-            "--disable-features=Translate,OptimizationHints,AsyncDns,DnsOverHttps,PreconnectToSearch,NetworkPrediction",
-            "--disable-background-networking",
-            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-            "--enforce-webrtc-ip-permission-check",
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            f"--user-data-dir={tmp_profile}",
-            "about:blank",
-        ]
+        argv = build_pipe_probe_args(executable_path, tmp_profile)
         client = CdpPipeClient(argv, env=sanitize_child_env(home_override=tmp_profile))
         try:
             client.start()

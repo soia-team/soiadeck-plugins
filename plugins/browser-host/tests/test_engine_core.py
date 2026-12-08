@@ -653,10 +653,15 @@ def test_filtering_proxy_rebinding_ws_and_auth() -> None:
 
 def test_keychain_isolation_and_tun_fake_ip_policy() -> None:
     from backend.browser_engine import build_chromium_launch_args
+    from backend.chromium_discovery import build_pipe_probe_args
 
     args = build_chromium_launch_args(profile_dir=Path("/tmp/fake-profile"), headless=True, proxy_port=12345)
     assert "--use-mock-keychain" in args
     assert "--password-store=basic" in args
+
+    probe_args = build_pipe_probe_args("/usr/bin/chromium", "/tmp/fake-probe")
+    assert "--use-mock-keychain" in probe_args
+    assert "--password-store=basic" in probe_args
 
     fake_ip_policy = UrlSecurityPolicy(resolver=lambda _h, _p: ["198.18.1.49"])
     # Public multi-label domain resolved via TUN Fake-IP (198.18.0.0/15) is permitted.
