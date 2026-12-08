@@ -134,6 +134,8 @@ class _SyntheticPipeCdpPeer:
                 result = {"result": {"type": "object", "value": dict(self.hit_test_value)}}
             elif method == "Page.getNavigationHistory":
                 result = dict(self.nav_history)
+            elif method == "Page.captureScreenshot":
+                result = {"data": "cmVzaXplZC1qcGVn"}
             if msg_id is not None:
                 self._write_frame({"id": msg_id, "result": result})
 
@@ -450,6 +452,124 @@ class BrowserHostP14Tests(unittest.TestCase):
         assert frame is not None
         self.assertEqual(frame.data_b64, "f2")
         self.assertEqual(slot.dropped_total, 2)
+
+    def test_viewport_resize_idempotent_validation_and_frame_push(self) -> None:
+        status, not_found = self._request(
+            "POST",
+            "/api/plugins/browser-host/sessions/unknown-vp/viewport",
+            {"width": 800, "height": 600},
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(not_found["code"], "resource.not_found")
+
+        self.registry.get_or_create("s-vp", cdp_session_id="cdp-vp", mode="agent_active")
+        invalid_payloads: list[dict[str, object]] = [
+            {"width": 319, "height": 600},
+            {"width": 2561, "height": 600},
+            {"width": 800, "height": 239},
+            {"width": 800, "height": 1601},
+            {"width": True, "height": 600},
+            {"width": 800, "height": False},
+            {"width": 800.5, "height": 600},
+            {"width": "800", "height": 600},
+            {"width": 800, "height": 600, "session_id": "other-session"},
+        ]
+        for bad_body in invalid_payloads:
+            bad_status, bad_resp = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-vp/viewport",
+                bad_body,
+            )
+            self.assertEqual(bad_status, 400, f"expected 400 for {bad_body!r}")
+            self.assertEqual(bad_resp["code"], "request.invalid_body")
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        resp = None
+        try:
+            conn.request(
+                "GET",
+                "/api/plugins/browser-host/sessions/s-vp/stream?tier=desktop",
+                headers={"X-SoiaDeck-Proxy-Token": "test-proxy-token"},
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            initial = _read_sse_events(resp, count=1)
+            self.assertEqual(initial[0]["event"], "state")
+            self.peer.wait_for_call("Page.startScreencast", min_count=1)
+
+            status, ok_resp = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-vp/viewport",
+                {"width": 640, "height": 920, "session_id": "s-vp"},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(ok_resp["ok"], True)
+            self.assertEqual(ok_resp["width"], 640)
+            self.assertEqual(ok_resp["height"], 920)
+            self.assertFalse(ok_resp["unchanged"])
+            self.assertEqual(ok_resp["state"]["viewport"], {"width": 640, "height": 920})
+
+            override_calls = self.peer.wait_for_call("Emulation.setDeviceMetricsOverride", min_count=1)
+            self.assertEqual(len(override_calls), 1)
+            self.assertEqual(override_calls[0]["params"]["width"], 640)
+            self.assertEqual(override_calls[0]["params"]["height"], 920)
+            shot_calls = self.peer.wait_for_call("Page.captureScreenshot", min_count=1)
+            self.assertEqual(len(shot_calls), 1)
+            start_calls = self.peer.wait_for_call("Page.startScreencast", min_count=2)
+            self.assertEqual(start_calls[-1]["params"]["maxWidth"], 640)
+            self.assertEqual(start_calls[-1]["params"]["maxHeight"], 920)
+
+            pushed = _read_sse_events(resp, count=4, timeout_s=0.6)
+            state_events = [json.loads(ev["data"]) for ev in pushed if ev.get("event") == "state"]
+            frame_events = [json.loads(ev["data"]) for ev in pushed if ev.get("event") == "frame"]
+            self.assertTrue(any(s["viewport"] == {"width": 640, "height": 920} for s in state_events))
+            self.assertTrue(
+                any(
+                    f["width"] == 640
+                    and f["height"] == 920
+                    and f["viewport_width"] == 640
+                    and f["viewport_height"] == 920
+                    and f["data"] == "cmVzaXplZC1qcGVn"
+                    for f in frame_events
+                )
+            )
+
+            # Idempotent second call with unchanged dimensions skips CDP rebuild/capture
+            status2, idem_resp = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-vp/viewport",
+                {"width": 640, "height": 920},
+            )
+            self.assertEqual(status2, 200)
+            self.assertEqual(idem_resp["ok"], True)
+            self.assertEqual(idem_resp["width"], 640)
+            self.assertEqual(idem_resp["height"], 920)
+            self.assertTrue(idem_resp["unchanged"])
+            self.assertEqual(len([c for c in self.peer.calls if c["method"] == "Emulation.setDeviceMetricsOverride"]), 1)
+            self.assertEqual(len([c for c in self.peer.calls if c["method"] == "Page.captureScreenshot"]), 1)
+
+            # Works cleanly in human_takeover and updates input coordinate mapping without blocking clicks
+            status_tk, _ = self._request("POST", "/api/plugins/browser-host/sessions/s-vp/control", {"action": "takeover"})
+            self.assertEqual(status_tk, 200)
+            status_vp2, _ = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-vp/viewport",
+                {"width": 500, "height": 700},
+            )
+            self.assertEqual(status_vp2, 200)
+            status_in, _ = self._request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-vp/input",
+                {"action": "click", "x": 0.5, "y": 0.5},
+            )
+            self.assertEqual(status_in, 200)
+            mouse_calls = self.peer.wait_for_call("Input.dispatchMouseEvent", min_count=2)
+            self.assertEqual(mouse_calls[-1]["params"]["x"], 250)
+            self.assertEqual(mouse_calls[-1]["params"]["y"], 350)
+        finally:
+            if resp is not None:
+                resp.close()
+            conn.close()
 
 
 if __name__ == "__main__":

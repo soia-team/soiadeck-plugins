@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-07T18:25:00Z",
+  "generated_at": "2026-12-08T02:33:55Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -11,8 +11,22 @@
       "runtime": "subprocess",
       "display_name_key": "plugins.browser_host.title",
       "description_key": "plugins.browser_host.description",
-      "latest_version": "0.1.1",
+      "latest_version": "0.1.2",
       "versions": [
+        {
+          "version": "0.1.2",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-08T02:33:55Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip.sig",
+          "size_bytes": 86102,
+          "archive_sha256": "3f698097fc0ab38008bb2f350c8cd90dbcb5781f4853a13f26122fa4427d807c",
+          "package_digest": "sha256:0470e14cc9c7d3844fb17d65dd725c5267ce6a0838c46f6b5163d49a3951c11e",
+          "manifest_digest": "sha256:eb0eedce226e9f62afd8f6ad7324ac1a7c7c60a05dc44a2d8f5ca9846af2a785",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-ed25519",
+          "channel": "official"
+        },
         {
           "version": "0.1.1",
           "host_api": ">=0.18.0 <1.0.0",

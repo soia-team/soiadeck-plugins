@@ -238,9 +238,16 @@ class BrowserEngineCdpTransport(CdpTransportPort):
 class EngineBrowserPageAdapter:
     """BrowserPageEngine adapter delegating P1-3 MCP tool calls to live BrowserEngine."""
 
-    def __init__(self, engine: BrowserEngine, *, transport: BrowserEngineCdpTransport | None = None) -> None:
+    def __init__(
+        self,
+        engine: BrowserEngine,
+        *,
+        transport: BrowserEngineCdpTransport | None = None,
+        viewport_lookup: Callable[[str], tuple[int, int]] | None = None,
+    ) -> None:
         self._engine = engine
         self._transport = transport or BrowserEngineCdpTransport(engine)
+        self._viewport_lookup = viewport_lookup
         self._lock = threading.RLock()
         self._page_refs: dict[str, dict[str, dict[str, Any]]] = {}
 
@@ -280,7 +287,8 @@ class EngineBrowserPageAdapter:
     def open_page(self, session_id: str, *, url: str = "about:blank") -> dict[str, Any]:
         try:
             tab = self._engine.open_tab(session_id, url=url, owner_mode="agent")
-            self._transport._apply_viewport(tab.cdp_session_id, 1280, 800)
+            vw, vh = self._viewport_lookup(session_id) if self._viewport_lookup is not None else (1280, 800)
+            self._transport._apply_viewport(tab.cdp_session_id, vw, vh)
             cur_url, title, _, _ = self._transport._history_summary(tab)
             return {"page_id": tab.tab_id, "url": cur_url, "title": title}
         except BrowserEngineError as exc:
