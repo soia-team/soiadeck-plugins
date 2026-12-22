@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-08T05:15:19Z",
+  "generated_at": "2026-12-22T05:42:34Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -71,6 +71,32 @@
         }
       ],
       "memory_limit_mb": 384
+    },
+    {
+      "plugin_id": "local-network",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "subprocess",
+      "display_name_key": "plugins.local_network.title",
+      "description_key": "plugins.local_network.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-22T05:45:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.1.0/local-network-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.1.0/local-network-0.1.0.zip.sig",
+          "size_bytes": 22016,
+          "archive_sha256": "a3a4b38b018801cd2591d939d0298f9780f6a9259915543c3b58dd8cc16527e2",
+          "package_digest": "sha256:81c8b2f717189d6d2ca31e6fa38914a1b63f2002212dcbde900c1d7ac5ea9c3f",
+          "manifest_digest": "sha256:f558ac6b16314284379d461d25200ed7c3a74c62997d6838d10198d6190231dd",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-ed25519",
+          "channel": "official"
+        }
+      ],
+      "memory_limit_mb": 128
     },
     {
       "plugin_id": "otlp-exporter",
