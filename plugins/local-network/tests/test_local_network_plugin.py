@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import http.client
+from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
+import threading
 import unittest
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT))
 
 from backend.command_runner import CommandRunner  # noqa: E402
+from backend.geoip import GeoIpLookup, GeoIpReader, _Decoder  # noqa: E402
+from backend.main import (  # noqa: E402
+    _make_handler,
+    _validate_bind_host,
+    _write_port_file_atomic,
+)
 from backend.service import NetworkRuntimeService  # noqa: E402
 
 
@@ -56,10 +67,19 @@ class LocalNetworkPluginTest(unittest.TestCase):
         self.assertEqual(manifest["runtime"], "subprocess")
         self.assertLessEqual(manifest["memory_limit_mb"], 512)
         self.assertNotIn("databases", manifest.get("storage", {}))
+        by_path = {iface["path"]: iface for iface in manifest["interfaces"]}
         for iface in manifest["interfaces"]:
             self.assertEqual(iface.get("ingress"), "local")
             self.assertNotEqual(iface.get("remote_access"), True)
             self.assertTrue(iface["path"].startswith("/api/plugins/local-network/"))
+        self.assertEqual(
+            by_path["/api/plugins/local-network/network/apps/history"]["authentication"],
+            "local_credential",
+        )
+        self.assertEqual(
+            by_path["/api/plugins/local-network/history/network"]["authentication"],
+            "local_credential",
+        )
 
     def test_sampling_probe_apps_and_persistence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +126,107 @@ class LocalNetworkPluginTest(unittest.TestCase):
         runner = CommandRunner()
         with self.assertRaises(ValueError):
             runner.run(["sh", "-c", "echo blocked"])
+
+    def test_bind_host_and_port_file_hardening(self) -> None:
+        self.assertEqual(_validate_bind_host("127.0.0.1"), "127.0.0.1")
+        self.assertEqual(_validate_bind_host("::1"), "::1")
+        with self.assertRaises(ValueError):
+            _validate_bind_host("0.0.0.0")
+        with self.assertRaises(ValueError):
+            _validate_bind_host("localhost")
+        with tempfile.TemporaryDirectory() as tmp:
+            port_file = Path(tmp) / "runtime" / "plugin.port"
+            _write_port_file_atomic(port_file, 25123)
+            mode = stat.S_IMODE(os.lstat(port_file).st_mode)
+            self.assertEqual(mode, 0o600)
+            self.assertEqual(json.loads(port_file.read_text(encoding="utf-8")), {"port": 25123})
+
+    def test_http_handler_negative_controls(self) -> None:
+        token = "unit-proxy-token-secret"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            svc = NetworkRuntimeService(
+                data_dir=root / "data",
+                config_dir=root / "config",
+                plugin_version="0.1.0",
+                runner=_FakeRunner(),
+            )
+            server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(svc, token))
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            port = int(server.server_address[1])
+            try:
+                def raw_request(method: str, path: str, headers: list[tuple[str, str]], body: bytes = b"") -> int:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.putrequest(method, path)
+                    for name, value in headers:
+                        conn.putheader(name, value)
+                    conn.endheaders(body)
+                    resp = conn.getresponse()
+                    resp.read()
+                    status = int(resp.status)
+                    conn.close()
+                    return status
+
+                # Duplicate proxy token header must be rejected.
+                self.assertEqual(
+                    raw_request(
+                        "GET",
+                        "/_internal/health",
+                        [("X-SoiaDeck-Proxy-Token", token), ("X-SoiaDeck-Proxy-Token", token)],
+                    ),
+                    403,
+                )
+                # Oversized Content-Length must return 413 instead of truncating.
+                self.assertEqual(
+                    raw_request(
+                        "POST",
+                        "/_internal/config",
+                        [("X-SoiaDeck-Proxy-Token", token), ("Content-Length", "65537")],
+                        b"x" * 16,
+                    ),
+                    413,
+                )
+                # Malformed, negative, duplicate Content-Length, and Transfer-Encoding must return 400.
+                for bad_headers in (
+                    [("Content-Length", "not-a-number")],
+                    [("Content-Length", "-1")],
+                    [("Content-Length", "0"), ("Content-Length", "0")],
+                    [("Transfer-Encoding", "chunked")],
+                ):
+                    self.assertEqual(
+                        raw_request(
+                            "POST",
+                            "/_internal/config",
+                            [("X-SoiaDeck-Proxy-Token", token), *bad_headers],
+                        ),
+                        400,
+                    )
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
+    def test_geoip_rejects_symlink_and_handles_corrupt_mmdb(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real_file = root / "real.mmdb"
+            real_file.write_bytes(b"not-a-real-mmdb")
+            symlink_file = root / "link.mmdb"
+            symlink_file.symlink_to(real_file)
+
+            lookup = GeoIpLookup()
+            lookup.configure(str(symlink_file))
+            self.assertFalse(lookup.ready())
+            self.assertEqual(lookup.country("8.8.8.8"), (None, None))
+
+            # Pointer self-loop (0x20 0x00) must stop cleanly at max recursion depth.
+            loop_decoder = _Decoder(bytes([0x20, 0x00]), 0, max_depth=8)
+            with self.assertRaises(ValueError):
+                loop_decoder.decode(0)
+
+            with self.assertRaises(ValueError):
+                GeoIpReader(str(symlink_file))
 
 
 if __name__ == "__main__":

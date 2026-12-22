@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import tempfile
 import threading
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -21,6 +22,9 @@ if __package__ in (None, ""):
 from .service import NetworkRuntimeService
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+_ALLOWED_BIND_HOSTS = frozenset({"127.0.0.1", "::1"})
+_MAX_REQUEST_BODY_BYTES = 65536
 
 
 def _parse_bool(params: dict[str, list[str]], key: str) -> bool:
@@ -38,6 +42,62 @@ def _parse_int(params: dict[str, list[str]], key: str, default: int) -> int:
         return default
 
 
+def _validate_bind_host(raw_host: str) -> str:
+    host = raw_host.strip()
+    if host not in _ALLOWED_BIND_HOSTS:
+        raise ValueError(f"disallowed PLUGIN_BIND_HOST: {host!r}")
+    return host
+
+
+def _write_port_file_atomic(port_file: Path, port: int) -> None:
+    target = port_file.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps({"port": int(port)}).encode("utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=".port-", dir=str(target.parent))
+    try:
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, target)
+        os.chmod(target, 0o600)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
+def _parse_content_length(headers: Any) -> tuple[int | None, tuple[int, str, str] | None]:
+    if headers.get_all("Transfer-Encoding"):
+        return None, (400, "request.invalid_body", "Transfer-Encoding is not supported")
+    raw_values = headers.get_all("Content-Length")
+    if not raw_values:
+        return 0, None
+    if len(raw_values) != 1:
+        return None, (400, "request.invalid_body", "Duplicate Content-Length header")
+    raw = str(raw_values[0]).strip()
+    if not raw or not raw.isascii() or not raw.isdigit():
+        try:
+            parsed = int(raw)
+        except ValueError:
+            return None, (400, "request.invalid_body", "Invalid Content-Length header")
+        if parsed < 0:
+            return None, (400, "request.invalid_body", "Negative Content-Length header")
+        return None, (400, "request.invalid_body", "Invalid Content-Length header")
+    length = int(raw)
+    if length < 0:
+        return None, (400, "request.invalid_body", "Negative Content-Length header")
+    if length > _MAX_REQUEST_BODY_BYTES:
+        return None, (413, "request.payload_too_large", "Request body exceeds limit")
+    return length, None
+
+
 def _make_handler(service: NetworkRuntimeService, proxy_token: str) -> type[BaseHTTPRequestHandler]:
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -46,7 +106,10 @@ def _make_handler(service: NetworkRuntimeService, proxy_token: str) -> type[Base
         def _authorized_proxy(self) -> bool:
             if not proxy_token:
                 return False
-            presented = self.headers.get("X-SoiaDeck-Proxy-Token")
+            values = self.headers.get_all("X-SoiaDeck-Proxy-Token")
+            if not values or len(values) != 1:
+                return False
+            presented = values[0]
             if not isinstance(presented, str) or not presented:
                 return False
             return hmac.compare_digest(presented.encode("utf-8"), proxy_token.encode("utf-8"))
@@ -96,9 +159,13 @@ def _make_handler(service: NetworkRuntimeService, proxy_token: str) -> type[Base
                     {"error": {"code": "auth.authentication_required", "message": "Forbidden"}},
                 )
                 return
-            length = int(self.headers.get("Content-Length") or "0")
-            if length > 0:
-                self.rfile.read(min(length, 65536))
+            length, err = _parse_content_length(self.headers)
+            if err is not None:
+                status, code, message = err
+                self._send_json(status, {"error": {"code": code, "message": message}})
+                return
+            if length and length > 0:
+                self.rfile.read(length)
             path = urlsplit(self.path).path
             if path == "/_internal/config":
                 summary = service.reload_config()
@@ -111,7 +178,7 @@ def _make_handler(service: NetworkRuntimeService, proxy_token: str) -> type[Base
 
 def main() -> int:
     """Start the isolated local-network HTTP server and publish its bound port."""
-    host = os.environ.get("PLUGIN_BIND_HOST", "127.0.0.1")
+    host = _validate_bind_host(os.environ.get("PLUGIN_BIND_HOST", "127.0.0.1"))
     port = int(os.environ.get("PLUGIN_BIND_PORT", "0"))
     data_dir = Path(os.environ.get("PLUGIN_DATA_DIR", ".")).resolve()
     config_dir = Path(os.environ.get("PLUGIN_CONFIG_DIR", str(data_dir))).resolve()
@@ -127,7 +194,7 @@ def main() -> int:
     actual_port = int(server.server_address[1])
     port_file = os.environ.get("PLUGIN_PORT_FILE", "").strip()
     if port_file:
-        Path(port_file).write_text(json.dumps({"port": actual_port}), encoding="utf-8")
+        _write_port_file_atomic(Path(port_file), actual_port)
     print(json.dumps({"event": "ready", "port": actual_port}), flush=True)
 
     def _handle_signal(_signum: int, _frame: Any) -> None:

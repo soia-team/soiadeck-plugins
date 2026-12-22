@@ -112,7 +112,7 @@
       "method": "GET",
       "path": "/api/plugins/local-network/network/apps/history",
       "operation_class": "query",
-      "authentication": "local_source",
+      "authentication": "local_credential",
       "rate_limit_class": "local-query",
       "data_classification": "local_sensitive",
       "required_capabilities": [
@@ -132,7 +132,7 @@
       "method": "GET",
       "path": "/api/plugins/local-network/history/network",
       "operation_class": "query",
-      "authentication": "local_source",
+      "authentication": "local_credential",
       "rate_limit_class": "local-query",
       "data_classification": "local_sensitive",
       "required_capabilities": [

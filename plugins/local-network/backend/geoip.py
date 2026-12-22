@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+import stat
 import struct
 import threading
 from typing import Any
@@ -14,6 +15,8 @@ _LOG = logging.getLogger("local_network.geoip")
 _METADATA_MARK = b"\xab\xcd\xef" + b"MaxMind.com"
 _METADATA_MAX = 128 * 1024
 _CACHE_MAX = 4096
+_MAX_MMDB_BYTES = 64 * 1024 * 1024
+_MAX_DECODE_DEPTH = 32
 
 
 def _default_candidates() -> tuple[str, ...]:
@@ -29,12 +32,39 @@ def _default_candidates() -> tuple[str, ...]:
     )
 
 
-class _Decoder:
-    """Minimal MMDB data section decoder."""
+def _read_regular_mmdb(path: str) -> bytes:
+    """Open only regular non-symlink MMDB files capped to protect subprocess memory."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    st_link = os.lstat(path)
+    if stat.S_ISLNK(st_link.st_mode) or not stat.S_ISREG(st_link.st_mode):
+        raise ValueError("MMDB path must be a regular non-symlink file")
+    if st_link.st_size > _MAX_MMDB_BYTES:
+        raise ValueError("MMDB file exceeds size limit")
+    fd = os.open(path, flags)
+    try:
+        st_open = os.fstat(fd)
+        if not stat.S_ISREG(st_open.st_mode):
+            raise ValueError("MMDB path must be a regular file")
+        if st_open.st_size > _MAX_MMDB_BYTES:
+            raise ValueError("MMDB file exceeds size limit")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            data = handle.read(_MAX_MMDB_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(data) > _MAX_MMDB_BYTES:
+        raise ValueError("MMDB file exceeds size limit")
+    return data
 
-    def __init__(self, buf: bytes, base: int) -> None:
+
+class _Decoder:
+    """Minimal MMDB data section decoder with bounded pointer recursion."""
+
+    def __init__(self, buf: bytes, base: int, *, max_depth: int = _MAX_DECODE_DEPTH) -> None:
         self.buf = buf
         self.base = base
+        self.max_depth = max_depth
 
     def _size(self, ctrl: int, off: int) -> tuple[int, int]:
         size = ctrl & 0x1F
@@ -46,7 +76,11 @@ class _Decoder:
             return 285 + struct.unpack(">H", self.buf[off : off + 2])[0], off + 2
         return 65821 + struct.unpack(">I", b"\x00" + self.buf[off : off + 3])[0], off + 3
 
-    def decode(self, off: int) -> tuple[Any, int]:
+    def decode(self, off: int, depth: int = 0) -> tuple[Any, int]:
+        if depth > self.max_depth:
+            raise ValueError("MMDB decode depth exceeded")
+        if off < 0 or off >= len(self.buf):
+            raise IndexError("MMDB decode offset out of range")
         ctrl = self.buf[off]
         off += 1
         kind = ctrl >> 5
@@ -54,7 +88,7 @@ class _Decoder:
             kind = 7 + self.buf[off]
             off += 1
         if kind == 1:
-            return self._pointer(ctrl, off)
+            return self._pointer(ctrl, off, depth)
         size, off = self._size(ctrl, off)
         if kind == 2:
             return self.buf[off : off + size].decode("utf-8", "replace"), off + size
@@ -63,14 +97,14 @@ class _Decoder:
         if kind == 7:
             out: dict[Any, Any] = {}
             for _ in range(size):
-                key, off = self.decode(off)
-                val, off = self.decode(off)
+                key, off = self.decode(off, depth + 1)
+                val, off = self.decode(off, depth + 1)
                 out[key] = val
             return out, off
         if kind == 11:
             items: list[Any] = []
             for _ in range(size):
-                val, off = self.decode(off)
+                val, off = self.decode(off, depth + 1)
                 items.append(val)
             return items, off
         if kind == 14:
@@ -83,7 +117,7 @@ class _Decoder:
             return struct.unpack(">f", self.buf[off : off + 4])[0], off + 4
         return self.buf[off : off + size], off + size
 
-    def _pointer(self, ctrl: int, off: int) -> tuple[Any, int]:
+    def _pointer(self, ctrl: int, off: int, depth: int) -> tuple[Any, int]:
         psize = (ctrl >> 3) & 0x03
         if psize == 0:
             val = ((ctrl & 0x07) << 8) | self.buf[off]
@@ -97,7 +131,7 @@ class _Decoder:
         else:
             val = struct.unpack(">I", self.buf[off : off + 4])[0]
             off += 4
-        value, _ = self.decode(self.base + val)
+        value, _ = self.decode(self.base + val, depth + 1)
         return value, off
 
 
@@ -105,8 +139,7 @@ class GeoIpReader:
     """In-memory reader for a single GeoLite2-Country .mmdb file."""
 
     def __init__(self, path: str) -> None:
-        with open(path, "rb") as handle:
-            self.buf = handle.read()
+        self.buf = _read_regular_mmdb(path)
         tail = self.buf[-_METADATA_MAX:] if len(self.buf) > _METADATA_MAX else self.buf
         mark = tail.rfind(_METADATA_MARK)
         if mark < 0:
@@ -175,9 +208,12 @@ class GeoIpReader:
         out = None
         if rec > self.node_count:
             off = rec - self.node_count + self.tree_size
-            decoded, _ = self.decoder.decode(off)
-            if isinstance(decoded, dict):
-                out = decoded
+            try:
+                decoded, _ = self.decoder.decode(off)
+                if isinstance(decoded, dict):
+                    out = decoded
+            except (IndexError, RecursionError, struct.error, ValueError):
+                out = None
         with self._lock:
             if len(self._cache) < _CACHE_MAX:
                 self._cache[ip_str] = out
@@ -226,7 +262,7 @@ class GeoIpLookup:
                     self._error = "geoip_disabled"
                     self._reader = None
                     return None
-                if os.path.isfile(configured):
+                if os.path.lexists(configured):
                     target = configured
                 else:
                     self._error = "geoip_path_missing"
@@ -234,7 +270,7 @@ class GeoIpLookup:
                     return None
             else:
                 for candidate in _default_candidates():
-                    if candidate and os.path.isfile(candidate):
+                    if candidate and os.path.lexists(candidate):
                         target = candidate
                         break
             if not target:

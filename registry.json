@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-22T05:42:34Z",
+  "generated_at": "2026-12-22T07:14:39Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -87,10 +87,10 @@
           "released_at": "2026-12-22T05:45:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.1.0/local-network-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.1.0/local-network-0.1.0.zip.sig",
-          "size_bytes": 22016,
-          "archive_sha256": "a3a4b38b018801cd2591d939d0298f9780f6a9259915543c3b58dd8cc16527e2",
-          "package_digest": "sha256:81c8b2f717189d6d2ca31e6fa38914a1b63f2002212dcbde900c1d7ac5ea9c3f",
-          "manifest_digest": "sha256:f558ac6b16314284379d461d25200ed7c3a74c62997d6838d10198d6190231dd",
+          "size_bytes": 23260,
+          "archive_sha256": "896e754c853cdabf7603a3817d11b843ebd5519185a514ec3a1a33077ce6f336",
+          "package_digest": "sha256:b65bba0ca32cd922c9c84caf49a93cc3d30c51e401dd7e746873b0490f0de88f",
+          "manifest_digest": "sha256:15bb017ed5c7294c63e01f242aece68495cd1620b234e48bb8e7ba392380c655",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-ed25519",
           "channel": "official"
