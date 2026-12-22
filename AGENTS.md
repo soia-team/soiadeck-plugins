@@ -1,40 +1,24 @@
-# AGENTS.md — `soia-team/soiadeck-plugins`
+# SoiaDeck Official Plugins (`soia-team/soiadeck-plugins`)
+
+`soia-team/soiadeck-plugins` is the public official plugin source, market index and release-tooling repository for SoiaDeck. It hosts official plugin source code under `plugins/`, derived market indexes (`registry.json`, `revocations.json`), official publisher public keys (`keys/`), Manifest v2 JSON schemas mirrored from the SoiaDeck main repository (`schemas/`), and deterministic packaging/verification tools (`tools/`).
 
 ## Language
 
-- Replies to the user, briefs, reports, and commit subjects MUST be in **Simplified Chinese**, keeping technical terms, file paths, identifiers, and commands in English.
-- Log messages, CLI output, code comments, and error messages MUST be in **English**.
+This file and `.agents/rules/` are English. Reply to the user and write briefs, reports, PR descriptions and commit subjects in Simplified Chinese; keep technical terms, plugin IDs, paths and commands in English. Code comments, log messages, CLI output and error messages stay English.
 
-## Hard Red Lines (Never Violate)
+## Repository map
 
-1. **Private Key Boundary**:
-   - NEVER generate, hold, commit, log, or embed Ed25519 private keys in this repository, tests, fixtures, or CI workflows.
-   - Owner generates and holds the official Ed25519 private keypair strictly offline.
-   - `keys/official-publishers.json` may contain ONLY public keys, key IDs, statuses, and 26-character fingerprints.
-   - AI contributors produce unsigned packages (`.zip`) and unsigned to-sign manifests (`*.to-sign.json`) only.
-2. **Pure Standard Library for Plugin Backends**:
-   - All code under `plugins/*/backend/` MUST use **Python standard library only**.
-   - Third-party dependencies (`PyNaCl`, `requests`, `jsonschema`, etc.) are strictly forbidden in `plugins/`.
-   - `PyNaCl` is permitted ONLY in `tools/` release/verification scripts (and must be verified via `tools/requirements-dev.txt`).
-   - Always invoke subprocesses with `shell=False` (or avoid subprocess execution completely) and NEVER read or forward host `SOIADECK_*` secrets except explicitly declared settings passed over `/_internal/config`.
-3. **No Binary `.zip` in Git History**:
-   - Built `.zip` packages and `.sig` files belong exclusively on GitHub Releases (`releases/download/...`), never committed to Git.
-4. **Manifest v2 & Security Compliance**:
-   - `plugins/<plugin_id>/soiadeck-plugin.json` directory name MUST equal `manifest["plugin_id"]`.
-   - Must validate cleanly against `schemas/plugin-manifest-v2.schema.json`.
-   - Phase 1/2 official plugins MUST keep `ingress: "local"` (or omit `ingress`), NEVER set `remote_access: true`, declare `memory_limit_mb <= 512`, and declare no custom SQL migration hooks (`ADR-0021`).
-   - Static SVG assets under `plugins/*/assets/` MUST NOT contain `<script>`, `javascript:`, or inline `on*=` event attributes.
-5. **Git & Repository Governance**:
-   - One plugin = one branch + one Pull Request. NEVER push directly to `main`.
-   - NEVER modify GitHub repository settings (branch protection is configured by the Owner directly).
-   - Security-sensitive plugins (such as `browser-host`) require controller review before merge.
-   - NEVER commit local machine home paths or developer usernames.
-6. **Schema Mirror Discipline**:
-   - `schemas/plugin-manifest-v2.schema.json` and `schemas/capability-descriptor.schema.json` MUST remain byte-for-byte synchronized with SoiaDeck main repository `platform/backend/soiadeck_platform/plugin_runtime/contracts/schemas/`.
+- `plugins/`: official plugin source directories (`plugins/<plugin_id>/soiadeck-plugin.json`; directory name must equal `plugin_id`). Shipped official plugins: `browser-host`, `otlp-exporter`, `theme-pack-official`, `webhook-notify`. Planned migrations from the main repository: `local-network` first, then `local-llm`, plus optional plugins such as `soia-cleaner`.
+- `keys/official-publishers.json`: official publisher Ed25519 public keys and 26-character fingerprints (public keys only; never private keys).
+- `schemas/`: byte-for-byte mirrors of Manifest v2 and capability schemas from the SoiaDeck main repository, plus registry, revocations, publishers and signed-inventory schemas.
+- `registry.json` / `registry.json.sig`: derived official plugin catalog index and detached Ed25519 signature.
+- `revocations.json` / `revocations.json.sig`: emergency version revocation list and detached signature.
+- `tools/`: repository verification (`verify_repo.py`), registry generator (`generate_registry.py`), deterministic packager (`build_package.py`), offline signing helper (`sign_release.py`) and dev-only tool dependencies (`requirements-dev.txt`).
+- `.agents/rules/`, `.claude/rules/`: exported project rules (source of truth is `projects/soiadeck-plugins/` in the rules repository; never hand-edit).
 
-## Mandatory Pre-PR Verification
+## Run and verify
 
-Run every command standalone and ensure exit code `0`:
+Run every command standalone and read its raw exit code (never mask failures with pipes):
 
 ```bash
 python3 tools/verify_repo.py
@@ -42,4 +26,36 @@ python3 tools/generate_registry.py --check
 python3 tools/build_package.py --self-test
 python3 tools/sign_release.py --self-test
 git diff --check
+# Build an unsigned plugin archive + to-sign manifest into dist/ (gitignored)
+python3 tools/build_package.py --plugin plugins/<plugin_id> --output-dir dist
 ```
+
+## Never
+
+- **Generate, read, print, commit, log or embed Ed25519 private keys** anywhere in this repository, tests, fixtures or CI workflows. Contributors produce unsigned `.zip` packages and `*.to-sign.json` payloads only; signing happens strictly offline under Owner authorization.
+- **Import third-party Python packages under `plugins/*/backend/`**. Plugin backends must use the Python standard library only. `PyNaCl` and `jsonschema` are permitted only in `tools/` (`tools/requirements-dev.txt`).
+- **Commit `.zip` archives or `.sig` release binaries to Git history**. Packaged `.zip` and `.sig` files belong exclusively on GitHub Releases (`releases/download/...`).
+- **Push directly to `main`, self-merge, or change GitHub repository / branch protection settings**. `main` is protected (PR + approving review required, no force-push, no deletion). Never use `git add -A`, `git commit -a`, `git stash`, `git clean -fdx` or `git reset --hard`; commit exact scoped files with `git commit --only <files>`.
+- **Expose remote access or host secrets**. Keep `ingress: "local"` (or omitted), never set `remote_access: true`, keep `memory_limit_mb <= 512`, declare no custom SQL migration hooks (`ADR-0021`), invoke subprocesses only with `shell=False`, and never read host `SOIADECK_*` secrets outside `/_internal/config`.
+- **Ship unsafe static assets or unbundled CDN web deps**. SVG files under `plugins/*/assets/` must not contain `<script>`, `javascript:` or inline `on*=` handlers.
+- **Commit local machine paths, personal usernames, partner real names, internal private repo paths, private task-board IDs or reference-project names**. This repository is public.
+- **Drift `schemas/` from the SoiaDeck main repository or hand-edit `.agents/rules/` / `.claude/rules/`**. Sync schemas byte-for-byte from the main repository and re-export rules from the rules repository.
+- **Write provenance comments in code**. Keep comments short, English and why-only (rule `71`).
+
+## Read before you change
+
+Exported rules live in `.agents/rules/agent-<NN>-*.md` (and `.claude/rules/`):
+
+| Changing | Read first |
+|---|---|
+| Any task in this repository | `agent-00-governance.md` (always loaded) |
+| Keys, security boundaries, manifests, assets, signing | `agent-10-security-signing.md` |
+| Plugin code, schemas, built-in plugin migrations (`local-network` -> `local-llm`) | `agent-30-plugin-runtime-deps.md` |
+| Gates, registry/revocations, packaging, CI, releases | `agent-50-verification-release.md` |
+| Code comments | `agent-71-code-comments.md` |
+
+## Workflow
+
+- **One plugin, one branch, one PR**: branch from `origin/main` (`feat/<plugin-id>-<slug>`, `fix/<plugin-id>-<slug>`, `docs/<slug>`, `chore/<slug>`), pass all five verification commands and CI, then open a PR to `main`.
+- **External partners and collaborators**: submit PRs from feature branches; controller reviews and merges. Security-sensitive plugins (`browser-host`, `local-network`, `local-llm`, `soia-cleaner`) require controller review plus independent security review before merge.
+- **Release signing**: after PR merge, the controller (under Owner authorization) runs deterministic packaging, offline signing (`tools/sign_release.py --sign`), GitHub Release asset upload, and signed `registry.json` / `registry.json.sig` updates.
