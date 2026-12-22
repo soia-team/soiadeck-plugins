@@ -1,0 +1,209 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "local-network",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.local_network.title",
+  "description_key": "plugins.local_network.description",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 128,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "network.health:read",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [
+    {
+      "capability_id": "network.health:read",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "local-network.health",
+      "method": "GET",
+      "path": "/api/plugins/local-network/health",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-network.network:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-network.network",
+      "method": "GET",
+      "path": "/api/plugins/local-network/network",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-network.network:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-network.probe",
+      "method": "GET",
+      "path": "/api/plugins/local-network/network/probe",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-network.probe:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-network.apps",
+      "method": "GET",
+      "path": "/api/plugins/local-network/network/apps",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-network.apps:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-network.apps-history",
+      "method": "GET",
+      "path": "/api/plugins/local-network/network/apps/history",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-network.history:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-network.history",
+      "method": "GET",
+      "path": "/api/plugins/local-network/history/network",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-network.history:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "proxy_cidrs": {
+        "type": "string",
+        "title": "Proxy TUN CIDRs",
+        "description": "Comma-separated CIDR ranges reserved for local proxy TUN interfaces.",
+        "default": "198.18.0.0/15"
+      },
+      "geoip_mmdb_path": {
+        "type": "string",
+        "title": "GeoIP MMDB Path",
+        "description": "Optional path to an existing local GeoLite2 Country .mmdb file (read-only, never downloaded).",
+        "default": ""
+      }
+    }
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "local-network.health",
+      "contribution_type": "health_card",
+      "resource_id": "local-network.health"
+    },
+    {
+      "contribution_id": "local-network.settings",
+      "contribution_type": "settings",
+      "resource_id": "local-network.settings"
+    }
+  ],
+  "storage": {
+    "namespace": "local-network",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": [
+      "network-snapshot"
+    ]
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

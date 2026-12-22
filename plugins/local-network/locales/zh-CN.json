@@ -1,0 +1,4 @@
+{
+  "plugins.local_network.title": "本地网络监控",
+  "plugins.local_network.description": "提供只读的网卡收发速率、外网连通性探测与按应用流量统计（纯标准库子进程运行，仅限本机访问，不读取宿主凭据）。"
+}

@@ -1,0 +1,4 @@
+{
+  "plugins.local_network.title": "Local Network Monitor",
+  "plugins.local_network.description": "Provides read-only interface throughput sampling, connectivity probes, and per-application traffic stats in an isolated stdlib-only subprocess (local ingress only)."
+}
