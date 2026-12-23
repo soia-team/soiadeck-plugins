@@ -168,7 +168,7 @@ def run_self_test() -> None:
             "kind": "product",
             "version": "1.0.0",
             "api_version": "soiadeck.plugin/v2",
-            "host_api": "^0.18.0",
+            "host_api": ">=0.0.1 <1.0.0",
             "display_name_key": "plugin.sample.name",
             "description_key": "plugin.sample.desc",
             "trust_tier": "verified-market",
