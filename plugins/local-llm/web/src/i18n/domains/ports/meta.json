@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.ports.locked": [
+      "env"
+    ],
+    "local-llm.ports.reload.failed": [
+      "error"
+    ],
+    "local-llm.ports.source.env": [
+      "env"
+    ],
+    "local-llm.ports.table.sort-aria": [
+      "column"
+    ]
+  }
+}
