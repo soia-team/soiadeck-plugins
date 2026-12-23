@@ -402,23 +402,28 @@ class Port(GatewayCase):
 class TakenPort(GatewayCase):
     """Something is already listening where the gateway should be."""
 
-    def occupant(self, health: dict, *, recorded: bool) -> int:
+    def occupant(self, health: dict, *, recorded: bool, listens: bool = True) -> int:
+        """Start a program on the port; one that does not listen has let go of it but still runs."""
         script = self.machine.root / "occupant.py"
         script.write_text(
             "import json, sys\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
             "class H(BaseHTTPRequestHandler):\n"
             "    def log_message(self, *a): pass\n"
             "    def do_GET(self):\n"
+            "        open(sys.argv[0] + '.requests', 'a').write(str(self.headers))\n"
             "        raw = sys.argv[2].encode()\n"
             "        self.send_response(200); self.send_header('Content-Length', str(len(raw))); self.end_headers()\n"
             "        self.wfile.write(raw)\n"
-            "HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n"
+            "if sys.argv[3] == 'idle': sys.stdin.read()\n"
+            "else: HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n"
         )
-        argv = [sys.executable, str(script), str(self.port), json.dumps(health)]
-        process = subprocess.Popen(argv, start_new_session=True)
+        argv = [sys.executable, str(script), str(self.port), json.dumps(health), "listens" if listens else "idle"]
+        process = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.PIPE)
+        self.addCleanup(process.stdin.close)
         self.machine.outsiders.append(process)
         self.addCleanup(lambda: process.poll() is None and process.kill())
-        self.assertTrue(wait_until(lambda: listening(self.port)))
+        if listens:
+            self.assertTrue(wait_until(lambda: listening(self.port)))
         if recorded:
             env = {**os.environ, "TZ": "UTC0", "LC_ALL": "C"}
             text = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(process.pid)], capture_output=True, text=True, env=env).stdout
@@ -481,6 +486,30 @@ class TakenPort(GatewayCase):
         self.occupant({**self.ours(), "data_root_fingerprint": "0" * 24}, recorded=True)
         plugin = self.machine.start(active=False)
         self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
+        self.check_untouched()
+
+    def heard(self) -> str:
+        log = self.machine.root / "occupant.py.requests"
+        return log.read_text() if log.exists() else ""
+
+    def test_another_program_on_a_recorded_port_never_gets_the_token(self):
+        self.occupant(self.ours(), recorded=True, listens=False)
+        self.occupant(self.ours(), recorded=False)
+        plugin = self.machine.start(active=False)
+        self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
+        state = self.gateway(plugin)
+        self.assertEqual((state["running"], state["occupied_by"]["port"]), (True, self.port))
+        self.assertEqual(state["occupied_by"]["pids"], [self.machine.outsiders[-1].pid])
+        self.assertEqual(self.heard(), "")
+        self.assertEqual([process.poll() for process in self.machine.outsiders], [None, None])
+
+    def test_without_a_port_listing_the_token_is_not_sent(self):
+        self.occupant(self.ours(), recorded=True)
+        self.machine.command("lsof", "exit 1")
+        plugin = self.machine.start(active=False)
+        self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
+        self.assertEqual(self.gateway(plugin)["occupied_by"], {"port": self.port, "pids": []})
+        self.assertEqual(self.heard(), "")
         self.check_untouched()
 
     def test_a_model_never_takes_the_gateways_place(self):

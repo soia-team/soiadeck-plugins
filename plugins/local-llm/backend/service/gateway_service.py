@@ -19,7 +19,7 @@ from ..adapters.process_ledger import (
 )
 from ..errors import ApiError
 from ..gateway.server import EFFORTS
-from ..host.commands import TCP
+from ..host.commands import TCP, port_pids
 from ..host.gateway_process import GatewayProcess, PortTakenError, bind
 from ..host.model_upstream import ModelUpstream
 from ..messages import say
@@ -128,20 +128,20 @@ class GatewayService:
     def _clear_previous(self, port: int) -> bool:
         """End a gateway of ours that was left on the port.
 
-        It has to be in the ledger with everything about its process confirmed, and it has to
-        answer with the fingerprints of this very token and data directory. Otherwise it is
-        left alone and reported.
+        It has to be in the ledger with everything about its process confirmed, be the only one
+        listening on the port, and answer with the fingerprints of this very token and data
+        directory. Otherwise it is left alone and reported.
         """
-        entry = self._recorded(port)
-        if entry is None:
+        if self._recorded(port) is None:
             return False
         # Its plugin may just have gone, in which case it is about to leave by itself.
         deadline = time.monotonic() + _PREVIOUS_WAIT_S
         while time.monotonic() < deadline:
-            if self._recorded(port) is None:
-                return True
             time.sleep(0.1)
-        health, _error = self._ask_health(port)
+            entry = self._recorded(port)
+            if entry is None:
+                return True
+        health, _error = self._ask_health(port, only_from=entry.pid)
         if not self._credential.is_ours(health):
             _LOG.warning("recorded gateway did not identify itself, left alone: port=%d pid=%s", port, entry.pid)
             return False
@@ -236,9 +236,15 @@ class GatewayService:
 
     # description
 
-    def _ask_health(self, port: int) -> tuple[dict | None, str | None]:
+    def _ask_health(self, port: int, *, only_from: int | None = None) -> tuple[dict | None, str | None]:
+        """Ask with the token; *only_from* names the one process that may be given it."""
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=_HEALTH_TIMEOUT_S)
         try:
+            if only_from is not None:
+                # Connected first, so the port cannot change hands between the check and the request.
+                connection.connect()
+                if port_pids(port, TCP.read(force=True)) != [only_from]:
+                    return None, "listener_not_confirmed"
             headers = {"Authorization": f"Bearer {self._credential.read()}"}
             connection.request("GET", "/health", headers=headers)
             reply = connection.getresponse()
