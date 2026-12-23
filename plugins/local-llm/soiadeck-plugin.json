@@ -933,6 +933,153 @@
         "conflict.operation_in_progress"
       ],
       "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/gateway",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.gateway:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-start",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/start",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-start:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-stop",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/stop",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-stop:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-restart",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/restart",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-restart:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-rebind",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/rebind",
+      "operation_class": "command",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-rebind:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "natural",
+      "content_types": [
+        "application/json"
+      ],
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body"
+      ],
+      "ingress": "local"
     }
   ],
   "settings_schema": {

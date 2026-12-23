@@ -125,7 +125,7 @@ class ReadInterfaces(unittest.TestCase):
         self.assertEqual(sessions, [("Alpha", 4242, 1798020000)])
 
         endpoints = plugin.internal("local-models/endpoints")[1]
-        self.assertEqual((endpoints["running"], endpoints["gateway_models"]), (False, ["Alpha", "Beta"]))
+        self.assertEqual((endpoints["running"], endpoints["gateway_models"]), (True, ["Alpha", "Beta"]))
         self.assertNotIn("gateway_token", endpoints)
         listed = plugin.internal("local-models/configs")[1]["services"]
         self.assertEqual([(item["name"], item["engine"]) for item in listed], [("Alpha", "mlx_lm"), ("Beta", "mlx_lm")])

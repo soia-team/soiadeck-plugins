@@ -18,7 +18,7 @@ from .adapters.market_http import MarketHttpAdapter
 from .adapters.model_code_digest import FilesystemModelCodeDigestAdapter
 from .adapters.modelscope_client import ModelScopeClientAdapter
 from .adapters.persistence.backups import backup_before_first_write
-from .adapters.persistence.llm_store import install_store
+from .adapters.persistence.llm_store import DATABASE_NAME, install_store
 from .adapters.persistence.market_repository import SqliteMarketRepositoryAdapter
 from .adapters.persistence.model_repository import SqliteModelRepositoryAdapter
 from .adapters.persistence.operations_store import (
@@ -42,7 +42,9 @@ from .host.hardware import (
     storage_machine_key,
 )
 from .host.model_files import AssetFilesystemAdapter, ModelDetailLogAdapter
+from .host.model_upstream import ModelUpstream
 from .host.processes import InferenceSnapshotAdapter, RuntimeGenerationAdapter
+from .host.runtime_lock import RuntimeLock
 from .host.serve_config import (
     ModelPathsAdapter,
     ServeConfigAdapter,
@@ -55,6 +57,7 @@ from .service.base_env_service import BaseEnvService
 from .service.catalog_service import CatalogService
 from .service.chat_service import ChatService
 from .service.engine_service import EngineService
+from .service.gateway_service import GatewayService
 from .service.market_arch_service import MarketArchService
 from .service.market_detail_service import MarketDetailService
 from .service.market_install_service import MarketInstallService
@@ -69,7 +72,6 @@ from .service.serving_service import ServingService
 from .service.trust_service import TrustService
 from .service.usage_service import UsageService
 
-DATABASE_NAME = "plugin.db"
 STATE_INTERVAL_S = 5
 _DAY_S = 86400
 _LOG = logging.getLogger("local_llm")
@@ -101,18 +103,30 @@ class Services:
         self.ledger = ProcessLedger(context.data_dir / "owned-processes.json", GATE)
         self.operations_store = OperationsStore(context.data_dir / "operations.db", GATE)
         self.operations = Operations(self.operations_store, after_each=self._maintain)
+        generation = RuntimeGenerationAdapter()
+        self.serve = ServeConfigAdapter()
+        trust_guard = ServeTrustGuardAdapter()
+        self.runtime_lock = RuntimeLock(context.data_dir)
+        self.upstream = ModelUpstream(self.serve, self.runtime_lock, trust_guard)
+        self.gateway = GatewayService(
+            context=context,
+            ledger=self.ledger,
+            credential=self.gateway_credential,
+            upstream=self.upstream,
+            platform=self.platform,
+            generation=generation,
+        )
         self.lifecycle = Lifecycle(
             context.data_dir / "writer.lock",
             GATE,
-            prepare=self._prepare_storage,
+            prepare=self._prepare,
             on_active=self._resume,
-            on_release=self.operations.hand_over,
+            on_release=self._hand_over,
         )
 
         self.hardware = HardwareProfileAdapter()
         self.fit = FitCalculatorAdapter()
         self.paths = ModelPathsAdapter()
-        self.serve = ServeConfigAdapter()
         self.snapshot = InferenceSnapshotAdapter()
         self.runner = CommandRunnerAdapter()
         self.gguf = GgufReaderAdapter()
@@ -143,12 +157,13 @@ class Services:
             service_rows=service_rows,
             ledger=self.ledger,
         )
-        generation = RuntimeGenerationAdapter()
         self.serving = ServingService(
             ledger=self.ledger,
             catalog=self.catalog,
             generation=generation,
-            trust_guard=ServeTrustGuardAdapter(),
+            trust_guard=trust_guard,
+            lock=self.runtime_lock,
+            stop_gateway=self.gateway.close,
         )
         self.trust = TrustService(runtime=self.runtime, platform=self.platform, catalog=self.catalog)
         self.chat = ChatService(
@@ -156,11 +171,22 @@ class Services:
             snapshot=self.snapshot,
             http=LocalInferenceHttpAdapter(),
             store=self.operations_store,
-            serving=self.serving,
             runtime=self.runtime,
             generation=generation,
-            router_port=lambda: context.gateway_port,
+            upstream=self.upstream,
+            lock=self.runtime_lock,
+            gateway=self.gateway,
         )
+
+    def _prepare(self) -> None:
+        try:
+            self._prepare_storage()
+        finally:
+            self.gateway.autostart()
+
+    def _hand_over(self) -> None:
+        self.gateway.release()
+        self.operations.hand_over()
 
     def _prepare_storage(self) -> None:
         context = self.context
@@ -301,8 +327,8 @@ class Services:
         bind_download_tasks(lambda: self.market_install.tasks()[1].get("tasks", []))
 
     def gateway_state(self) -> dict:
-        """The gateway is not part of this version yet; report it as not running."""
-        return {"port": self.context.gateway_port, "running": False, "healthy": False, "compatible": False}
+        state = self.gateway.state()
+        return {key: state[key] for key in ("port", "running", "healthy", "compatible")}
 
     def active_work(self) -> list[dict]:
         """Work that stopping the plugin would end, for the host's confirmation dialog."""

@@ -15,6 +15,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         return
 
+    def do_POST(self):
+        wanted = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        with open(folder / "requests.log", "a") as log:
+            log.write(json.dumps(wanted) + "\n")
+        raw = json.dumps({"choices": [{"message": {"content": "hello"}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def do_GET(self):
         state = json.loads((folder / "engine.json").read_text())
         names = sorted(path.name for path in folder.iterdir() if path.is_dir())

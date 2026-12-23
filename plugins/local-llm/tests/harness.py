@@ -93,6 +93,45 @@ class FakeServer:
         self._server.server_close()
 
 
+class FakeHost:
+    """The host's side of the gateway: admits everything unless a test says otherwise."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict]] = []
+        self.refusals: dict[str, tuple[int, dict]] = {}
+        self.tokens: set[str] = set()
+        actions = ("inspect", "admit", "settle", "journal", "audit", "audit-query")
+        self._server = FakeServer({f"/control/{action}": self._handler(action) for action in actions})
+        self.url = f"{self._server.url}/control/"
+        self.close = self._server.close
+
+    def _handler(self, action: str):
+        answers = {
+            "inspect": {"ok": True, "disposition": "new"},
+            "admit": {"ok": True, "request_id": "host-request", "receipt": "receipt-1"},
+            "audit-query": {"ok": True, "records": []},
+            "audit": {"ok": True, "audit_seq": 1},
+        }
+
+        def handle(handler, body):
+            self.tokens.add(handler.headers["Authorization"])
+            self.calls.append((action, json.loads(body)))
+            if action not in self.refusals:
+                return answers.get(action, {"ok": True})
+            status, document = self.refusals[action]
+            raw = json.dumps(document).encode()
+            handler.send_response(status)
+            handler.send_header("Content-Length", str(len(raw)))
+            handler.end_headers()
+            handler.wfile.write(raw)
+            return None
+
+        return handle
+
+    def of(self, action: str) -> list[dict]:
+        return [body for name, body in list(self.calls) if name == action]
+
+
 class Machine:
     """A temporary user home, plugin directories and the commands the plugin will find."""
 
@@ -119,6 +158,7 @@ class Machine:
         self.command("ps", 'cat "$HERE/ps.txt"')
         self.command("lsof", 'cat "$HERE/lsof.txt"')
         self.processes([])
+        self.host: FakeHost | None = None
         self.children: list[Plugin] = []
         self.outsiders: list[subprocess.Popen] = []
 
@@ -219,6 +259,8 @@ class Machine:
     def close(self) -> None:
         for child in self.children:
             child.stop()
+        if self.host is not None:
+            self.host.close()
         for pid in self.model_processes():
             os.kill(pid, 9)
         for process in self.outsiders:
@@ -244,6 +286,7 @@ class Plugin:
             "PLUGIN_MODEL_GATEWAY_CONTROL_TOKEN": CONTROL_TOKEN,
             "PLUGIN_LOCAL_MODELS_CONTEXT": json.dumps(machine.context),
             "PYTHONDONTWRITEBYTECODE": "1",
+            **({"PLUGIN_MODEL_GATEWAY_CONTROL_URL": machine.host.url} if machine.host else {}),
             **extra,
         }
         self.log = machine.root / f"plugin-{len(machine.children)}.log"
@@ -338,6 +381,7 @@ class ModelCase(unittest.TestCase):
         self.addCleanup(self.machine.close)
         self.machine.models = self.machine.root / "plain"
         self.machine.context["models_dirs"] = [str(self.machine.models)]
+        self.machine.host = FakeHost()
         self.machine.use_real_processes()
         self.machine.install_engine()
         engine = self.machine.home / "mlx-env/bin/dflash"
@@ -357,10 +401,14 @@ class ModelCase(unittest.TestCase):
         return {row["name"]: row for row in plugin.rescanned_models()["models"]}
 
     def seen(self, name: str) -> dict:
-        return json.loads((self.machine.models / name / "seen.json").read_text())
+        return json.loads((self.machine.models / name / "seen.log").read_text())
+
+    def recorded(self) -> list[dict]:
+        return json.loads(self.ledger.read_text())["processes"]
 
     def owned(self) -> list[dict]:
-        return json.loads(self.ledger.read_text())["processes"]
+        """The recorded models; the gateway has a row of its own."""
+        return [row for row in self.recorded() if row["role"] == "model"]
 
     def edit_configuration(self, name: str, **changes) -> None:
         path = self.machine.plugin / "config/models.json"

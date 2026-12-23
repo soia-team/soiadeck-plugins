@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -39,7 +40,12 @@ class PlatformControl:
             os.environ.pop("PLUGIN_MODEL_GATEWAY_CONTROL_TOKEN", None),
         )
 
-    def call(self, action: str, body: dict) -> dict:
+    def handover(self) -> dict:
+        """What the gateway needs to make the same calls; it goes over a pipe, never argv or environment."""
+        return {"url": self._url, "token": self._token}
+
+    def exchange(self, action: str, body: dict) -> tuple[int, dict]:
+        """Return the status and the answer; a refusal is an answer too."""
         if not self._url or not self._token:
             raise PlatformUnavailableError("not_granted")
         request = urllib.request.Request(
@@ -50,14 +56,26 @@ class PlatformControl:
         )
         try:
             with _OPENER.open(request, timeout=_TIMEOUT_S) as reply:
-                document = json.loads(reply.read(_MAX_BYTES))
+                status, raw = reply.status, reply.read(_MAX_BYTES)
         except urllib.error.HTTPError as exc:
-            exc.close()
-            raise PlatformUnavailableError(f"http_{exc.code}") from exc
-        except (OSError, ValueError) as exc:
+            with exc:
+                status, raw = exc.code, _read_quietly(exc)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             raise PlatformUnavailableError(type(exc).__name__) from exc
+        try:
+            document = json.loads(raw)
+        except ValueError:
+            document = None
         if not isinstance(document, dict):
+            if status != 200:
+                return status, {}
             raise PlatformUnavailableError("invalid_answer")
+        return status, document
+
+    def call(self, action: str, body: dict) -> dict:
+        status, document = self.exchange(action, body)
+        if status != 200:
+            raise PlatformUnavailableError(f"http_{status}")
         return document
 
     def trust_records(self, *, model_name: str | None, limit: int) -> list[dict]:
@@ -66,3 +84,10 @@ class PlatformControl:
             body["model_name"] = model_name
         records = self.call("audit-query", body).get("records")
         return [row for row in records if isinstance(row, dict)] if isinstance(records, list) else []
+
+
+def _read_quietly(error: urllib.error.HTTPError) -> bytes:
+    try:
+        return error.read(_MAX_BYTES)
+    except (OSError, http.client.HTTPException):
+        return b""

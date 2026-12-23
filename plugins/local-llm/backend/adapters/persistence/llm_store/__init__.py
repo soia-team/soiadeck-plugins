@@ -9,6 +9,8 @@ from .model_runtime import ModelRuntimeMixin
 from .retention import RetentionMixin
 from .schema import LlmStoreError
 
+DATABASE_NAME = "plugin.db"
+
 
 class LlmStoreAdapter(ModelRuntimeMixin, HistoryMixin, MarketMixin, RetentionMixin, _LlmStoreCore):
     """Every table of the plugin database behind one object."""

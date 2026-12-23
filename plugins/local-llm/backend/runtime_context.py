@@ -105,6 +105,22 @@ class RuntimeContext:
         env.update(extra)
         return env
 
+    def gateway_env(self) -> dict[str, str]:
+        """The gateway is part of the plugin and needs its places, but gets credentials over a pipe."""
+        return self.child_env(**_gateway_values(self))
+
+
+def _gateway_values(context: RuntimeContext) -> dict[str, str]:
+    return {
+        "PLUGIN_VERSION": context.plugin_version,
+        "PLUGIN_DATA_DIR": str(context.data_dir),
+        "PLUGIN_CONFIG_DIR": str(context.config_dir),
+        "PLUGIN_LOGS_DIR": str(context.logs_dir),
+        "PLUGIN_PROTECTED_PORTS": ",".join(map(str, sorted(context.protected_ports))),
+        CONTEXT_ENV: json.dumps(context._document),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+
 
 def _port(value: object) -> int | None:
     return value if type(value) is int and 0 < value < 65536 else None

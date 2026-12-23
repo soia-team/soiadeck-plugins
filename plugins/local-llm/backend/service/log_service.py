@@ -13,7 +13,7 @@ from ..errors import ApiError
 from ..redaction import redact
 from ..runtime_context import current
 
-_MODEL, _PLUGIN = "model", "plugin"
+_MODEL, _PLUGIN, _GATEWAY = "model", "plugin", "gateway"
 _MAX_READ = 2 << 20
 _MONTH = re.compile(r"\d{4}-\d{2}\Z")
 _LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -21,7 +21,8 @@ _LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 class _File:
     def __init__(self, kind: str, root: Path, path: Path):
-        self.kind, self.path = kind, path
+        self.path = path
+        self.kind = _GATEWAY if kind == _PLUGIN and path.name == "gateway.log" else kind
         self.relative = path.relative_to(root)
         self.name = f"{kind}/{self.relative.as_posix()}"
         self.model = self.relative.parts[0] if kind == _MODEL and len(self.relative.parts) > 1 else None

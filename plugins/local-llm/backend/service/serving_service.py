@@ -6,8 +6,7 @@ import contextlib
 import json
 import logging
 import os
-import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 from ..adapters.process_ledger import (
@@ -27,6 +26,7 @@ from ..domain.launch_command import (
 from ..errors import ApiError
 from ..host import model_launcher
 from ..host.commands import TCP
+from ..host.runtime_lock import RuntimeLock
 from ..redaction import redact
 from ..runtime_context import current, expand_user
 from .operations import OperationFailed, OperationHandedOver, Task
@@ -71,13 +71,16 @@ class PortUse:
 
 
 class ServingService:
-    def __init__(self, *, ledger: ProcessLedger, catalog, generation, trust_guard):
+    def __init__(
+        self, *, ledger: ProcessLedger, catalog, generation, trust_guard, lock: RuntimeLock, stop_gateway: Callable[[], bool]
+    ):
         self._ledger = ledger
         self._catalog = catalog
         self._generation = generation
         self._trust_guard = trust_guard
-        # Held while processes are being replaced, so chat never proves an identity that is changing.
-        self.changing = threading.RLock()
+        self._stop_gateway = stop_gateway
+        # Held while processes are being replaced, so no request reaches one that is changing.
+        self.changing = lock.changing()
 
     # what is there
 
@@ -95,9 +98,12 @@ class ServingService:
                 "conflict.capability_unavailable", "The process list cannot be read", reason="port_owner_unknown"
             ) from exc
 
-    def _verified(self) -> list[OwnedProcess]:
+    def _recorded(self) -> list[OwnedProcess]:
         with self._ledger_readable():
             return self._ledger.verified()
+
+    def _verified(self) -> list[OwnedProcess]:
+        return [entry for entry in self._recorded() if entry.role == ROLE_MODEL]
 
     def _affected(self, rows: list[dict], entries: list[OwnedProcess], config: str) -> tuple[list[dict], int | None]:
         """Other models that end with these processes, and a port whose models are not all known."""
@@ -124,14 +130,17 @@ class ServingService:
             raise ApiError(
                 "conflict.capability_unavailable", "Listening ports cannot be read", reason="port_owner_unknown", port=port
             )
-        verified = {entry.pid: entry for entry in self._verified()}
+        recorded = self._recorded()
+        verified = {entry.pid: entry for entry in recorded if entry.role == ROLE_MODEL}
         # One that is still loading does not listen yet, but it will want this port.
         owned = {entry.pid: entry for entry in verified.values() if entry.port == port}
-        foreign = []
+        # The gateway is ours too, but it is never stopped to make room for a model.
+        foreign = [entry.pid for entry in recorded if entry.role != ROLE_MODEL and entry.port == port and entry.pid]
         for pid in snap["listen"].get(str(port), []):
             entry = verified.get(process_group(pid))
             if entry is None:
-                foreign.append(pid)
+                if process_group(pid) not in foreign:
+                    foreign.append(pid)
             else:
                 owned[entry.pid] = entry
         return PortUse(list(owned.values()), foreign)
@@ -349,7 +358,10 @@ class ServingService:
                     left.append(_left(row["name"], port, pid, _NOT_OWNED))
                 elif row.get("state") == "unknown" and row.get("config") not in covered and str(port) not in ports:
                     left.append(_left(row["name"], port, None, _UNCLEAR))
-            return self._end(verified, stopped, left, left_fails=True)
+            try:
+                return self._end(verified, stopped, left, left_fails=True)
+            finally:
+                self._stop_gateway()
 
     def _end(self, entries: list[OwnedProcess], stopped: list[str], left: list[dict], *, left_fails=False) -> dict:
         with ThreadPoolExecutor(max_workers=max(1, min(8, len(entries)))) as pool:

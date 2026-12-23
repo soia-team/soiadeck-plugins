@@ -12,7 +12,7 @@ arguments = dict(zip(sys.argv[1:], sys.argv[2:]))
 model = arguments["--model"]
 folder = Path(model)
 behaviour = json.loads((folder / "behaviour.json").read_text()) if (folder / "behaviour.json").exists() else {}
-(folder / "seen.json").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}))
+(folder / "seen.log").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}))
 print("loading, api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789", flush=True)
 # Like the affected releases of the real server: a model's own file runs whether or not it was allowed.
 for place in filter(None, (model, arguments.get("--draft-model"))):
@@ -51,6 +51,9 @@ class Handler(BaseHTTPRequestHandler):
         for word in ("he", "llo"):
             self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": word}}]}).encode() + b"\n\n")
             self.wfile.flush()
+            # Until the test lets the answer go on.
+            while behaviour.get("hold") and not (folder / "go").exists():
+                time.sleep(0.02)
         if not behaviour.get("truncate"):
             self.wfile.write(b"data: [DONE]\n\n")
 

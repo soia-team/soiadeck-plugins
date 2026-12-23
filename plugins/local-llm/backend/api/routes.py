@@ -164,6 +164,10 @@ def log_content(_app: Services, query: Query) -> dict:
     )
 
 
+def gateway(app: Services, _query: Query) -> dict:
+    return app.gateway.info()
+
+
 def gateway_token(app: Services, _query: Query) -> dict:
     """Describe the token; the token itself is only in the answer of the reveal command."""
     try:
@@ -182,6 +186,7 @@ GET_ROUTES: dict[str, Handler] = {
     f"{PREFIX}/logs": logs,
     f"{PREFIX}/logs/content": log_content,
     f"{PREFIX}/backups": backups,
+    f"{PREFIX}/gateway": gateway,
     f"{PREFIX}/gateway/token": gateway_token,
     f"{PREFIX}/models": models,
     f"{PREFIX}/models/detail": model_detail,
@@ -209,7 +214,7 @@ def internal_health(app: Services, _query: Query) -> dict:
         "status": "ok",
         "plugin_version": app.context.plugin_version,
         **app.lifecycle.report(),
-        "gateway_streams": 0,
+        "gateway_streams": app.gateway.streams(),
         "active_work": app.active_work(),
         "storage_error": app.store.startup_error,
     }
@@ -241,6 +246,7 @@ def internal_lifecycle(app: Services, body: dict) -> tuple[int, dict]:
 def internal_config(app: Services, body: dict) -> tuple[int, dict]:
     if "local_models_context" in body and app.context.update(body["local_models_context"]):
         app.engine_probe.invalidate_versions()
+        app.gateway.context_changed(body["local_models_context"])
         if app.lifecycle.role == "active":
             app.catalog.models(refresh=True)
     return 200, {"ok": True}

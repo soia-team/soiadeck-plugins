@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -16,6 +17,12 @@ from ..adapters.persistence.operations_store import (
     OperationsUnavailableError,
 )
 from ..errors import ApiError
+from ..host.model_upstream import (
+    ModelNotAllowedError,
+    ModelNotRunningError,
+    RuntimeUnreadableError,
+)
+from ..host.runtime_lock import RuntimeLockTimeout
 from ..ports.local_inference_http import LocalInferenceHttpError
 from .operations import request_digest
 
@@ -37,19 +44,22 @@ _UPSTREAM_TIMEOUT_S = 900
 _PLAIN_TIMEOUT_S = 28
 _KEEP_ALIVE_S = 15.0
 _MAX_ANSWER_BYTES = 8 << 20
+_PATH = "/v1/chat/completions"
+_GATEWAY_CODE = re.compile(r'"code":\s*"([a-z_.]{1,64})"')
 _TRUNCATED = b'data: {"error": "provider.stream_truncated"}\n\n'
 
 
 class ChatService:
-    def __init__(self, *, serve, snapshot, http, store: OperationsStore, serving, runtime, generation, router_port):
+    def __init__(self, *, serve, snapshot, http, store: OperationsStore, runtime, generation, upstream, lock, gateway):
         self._serve = serve
         self._snapshot = snapshot
         self._http = http
         self._store = store
-        self._serving = serving
         self._runtime = runtime
         self._generation = generation
-        self._router_port = router_port
+        self._upstream = upstream
+        self._lock = lock
+        self._gateway = gateway
 
     def capabilities(self, model: str) -> dict:
         config, port, path = self._target(model, missing="resource.not_found")
@@ -67,7 +77,7 @@ class ChatService:
             "effort": "reasoning_effort" in text,
             "values": _QUOTED.findall(values.group(1)) if values else [],
         }
-        return {"config": config, "port": port, "model": path, "router_port": self._router_port(), "caps": caps}
+        return {"config": config, "port": port, "model": path, "router_port": self._gateway.port(), "caps": caps}
 
     def _target(self, model: object, *, missing: str) -> tuple[str, int, str]:
         name = model.strip() if isinstance(model, str) else ""
@@ -129,32 +139,84 @@ class ChatService:
         started = time.monotonic()
         route = {"via": "direct", "port": port}
         try:
-            with self._serving.changing:
+            with self._lock.sending():
                 row = self._runtime.rows_by_config(force=True).get(config)
                 actual = self._generation.model_generation(config, row)
             if actual is None or actual != expected:
                 raise ApiError(
                     "conflict.runtime_generation", "The model's process has changed", current_runtime_generation=actual
                 )
-            response = self._call(port, payload, route)
+            response = self._call(config, payload, route)
+        except RuntimeLockTimeout as exc:
+            self._settle(message_id, "rejected")
+            raise ApiError(
+                "conflict.operation_in_progress", "Models are being started or stopped; try again"
+            ) from exc
         except BaseException:
             self._settle(message_id, "rejected")
             raise
         return Answer(self, message_id, config, path, route, response, started, stream=payload["stream"])
 
-    def _call(self, port: int, payload: dict, route: dict):
+    def _call(self, config: str, payload: dict, route: dict):
         timeout = _UPSTREAM_TIMEOUT_S if payload["stream"] else _PLAIN_TIMEOUT_S
+        access = self._gateway.access()
+        if access is not None:
+            port, token = access
+            direct = dict(route)
+            route.update(via="router", port=port)
+            try:
+                # The gateway only knows configurations and puts in the model that belongs to one.
+                return self._http.open_chat_upstream(
+                    f"http://127.0.0.1:{port}{_PATH}", {**payload, "model": config}, token=token, timeout=timeout
+                )
+            except LocalInferenceHttpError as exc:
+                code = _GATEWAY_CODE.search(exc.detail or "")
+                raise ApiError(
+                    "provider.upstream_error",
+                    "The gateway or the model refused the request",
+                    http_status=exc.status,
+                    gateway_code=code.group(1) if code else None,
+                    route=route,
+                ) from exc
+            except OSError as exc:
+                if not isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+                    # It may already have passed the request on, so sending it again could run it twice.
+                    raise self._unreachable(exc, route) from exc
+                route.update(direct)
+        return self._call_directly(config, payload, route, timeout)
+
+    def _call_directly(self, config: str, payload: dict, route: dict, timeout: float):
+        """Without a gateway the plugin sends the request itself, under the same checks."""
+        target = self._upstream.resolve(config)
+        if target is None:
+            raise ApiError("request.invalid_body", "No launch configuration for this model", field="model")
         try:
-            return self._http.open_chat_upstream(
-                f"http://127.0.0.1:{port}/v1/chat/completions", payload, timeout=timeout
-            )
-        except LocalInferenceHttpError as exc:
+            response = self._upstream.send(target, _PATH, payload, timeout_s=timeout)
+        except ModelNotRunningError as exc:
+            raise ApiError("conflict.runtime_generation", "The model is no longer running") from exc
+        except ModelNotAllowedError as exc:
             raise ApiError(
-                "provider.upstream_error", "The model refused the request", http_status=exc.status, route=route
+                "conflict.capability_unavailable",
+                str(exc.refusal["error"]),
+                reason=exc.refusal["code"],
+                model=exc.refusal["model"],
             ) from exc
-        except OSError as exc:
-            _LOG.info("model not reachable: port=%s error=%s", port, type(exc).__name__)
-            raise ApiError("provider.upstream_unreachable", "The model cannot be reached", route=route) from exc
+        except RuntimeUnreadableError as exc:
+            raise ApiError(
+                "conflict.capability_unavailable", "The model's process cannot be confirmed", reason="port_owner_unknown"
+            ) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise self._unreachable(exc, route) from exc
+        if response.status >= 300:
+            status = response.status
+            response.close()
+            raise ApiError("provider.upstream_error", "The model refused the request", http_status=status, route=route)
+        return response
+
+    @staticmethod
+    def _unreachable(exc: Exception, route: dict) -> ApiError:
+        _LOG.info("model not reachable: via=%s port=%s error=%s", route["via"], route["port"], type(exc).__name__)
+        return ApiError("provider.upstream_unreachable", "The model cannot be reached", route=route)
 
     def _settle(self, message_id: str, state: str) -> None:
         try:

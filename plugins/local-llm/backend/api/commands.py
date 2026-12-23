@@ -14,7 +14,7 @@ from ..service.chat_service import Answer
 from ..service.operations import request_digest
 
 _MB = 1 << 20
-_MODELS, _ENGINES = "models", "engines"
+_MODELS, _ENGINES, _GATEWAY = "models", "engines", "gateway"
 
 
 @dataclass(frozen=True)
@@ -140,6 +140,21 @@ def market_cancel(request: Request):
     )
 
 
+def _gateway(action: str):
+    def handler(request: Request):
+        gateway = request.app.gateway
+        expected = request.text("runtime_generation")
+        gateway.check(expected)
+        params = {"runtime_generation": expected}
+        return request.submit(f"gateway_{action}", None, _GATEWAY, params, getattr(gateway, action))
+
+    return handler
+
+
+def gateway_rebind(request: Request) -> tuple[int, dict]:
+    return 200, {"ok": True, "action": "rebind", "bindings": request.app.gateway.bindings()}
+
+
 def token_reveal(request: Request) -> tuple[int, dict]:
     """The only answer that carries the token; it is neither stored nor logged."""
     credential = request.app.gateway_credential
@@ -186,6 +201,10 @@ COMMANDS: dict[str, Command] = {
     "/market/install": Command(market_install),
     "/market/uninstall": Command(market_uninstall),
     "/market/cancel": Command(market_cancel),
+    "/gateway/start": Command(_gateway("start")),
+    "/gateway/stop": Command(_gateway("stop")),
+    "/gateway/restart": Command(_gateway("restart")),
+    "/gateway/rebind": Command(gateway_rebind, keyed=False),
     "/gateway/token/reveal": Command(token_reveal, body_limit=4096, keyed=False),
     "/gateway/token/rotate": Command(token_rotate, body_limit=4096),
     "/chat": Command(chat, keyed=False),

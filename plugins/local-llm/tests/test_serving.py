@@ -81,7 +81,7 @@ class Serving(ModelCase):
         (self.machine.home / "mlx-env/bin/mlx_lm.server").unlink()
         details = self.refused(plugin.post("/models/start", {"config": "Alpha"}), 409, "provider.engine.not_installed")
         self.assertEqual(details["program"], "mlx_lm.server")
-        self.assertFalse(self.ledger.exists())
+        self.assertEqual(self.owned(), [])
         self.assertEqual(plugin.get("/operations")[1], {"operations": [], "count": 0})
 
     def test_a_model_that_dies_reports_its_last_words_without_secrets(self):
@@ -105,7 +105,7 @@ class Serving(ModelCase):
     def test_models_outlive_the_plugin_and_a_start_is_picked_up_by_the_next_one(self):
         plugin = self.ready("Alpha", delay=2)
         operation = plugin.post("/models/start", {"config": "Alpha"})[1]["operation_id"]
-        self.assertTrue(wait_until(lambda: (self.machine.models / "Alpha/seen.json").exists()))
+        self.assertTrue(wait_until(lambda: (self.machine.models / "Alpha/seen.log").exists()))
         busy = plugin.post("/models/start", {"config": "Alpha"})
         self.assertEqual((busy[0], busy[1]["error"]["code"]), (409, "conflict.operation_in_progress"))
         self.assertEqual(busy[1]["error"]["details"]["operation_id"], operation)
@@ -178,7 +178,7 @@ class Serving(ModelCase):
             "messages": [{"role": "user", "content": "hi"}],
         }
         text = self.stream(plugin, {**body, "stream": True})
-        self.assertEqual(text.splitlines()[0], "data: " + json.dumps({"route": {"via": "direct", "port": row["port"]}}))
+        self.assertEqual(text.splitlines()[0], "data: " + json.dumps({"route": {"via": "router", "port": self.machine.context["gateway_port"]}}))
         self.assertTrue(text.rstrip().endswith("data: [DONE]"), text)
         status, repeat = plugin.post("/chat", {**body, "stream": True}, key=None)
         self.assertEqual((status, repeat["error"]["code"]), (409, "conflict.replay_unavailable"))
@@ -229,7 +229,8 @@ class Serving(ModelCase):
         os.symlink(self.machine.home, folder / "elsewhere")
         (self.machine.home / "other.log").write_text("private words\n")
         listed = plugin.get("/logs")[1]["files"]
-        self.assertEqual([(row["name"], row["kind"]) for row in listed], [("model/Alpha/serve_Alpha.log", "model")])
+        expected = [("model/Alpha/serve_Alpha.log", "model"), ("plugin/gateway.log", "gateway")]
+        self.assertEqual([(row["name"], row["kind"]) for row in listed], expected)
         document = plugin.get("/logs/content?model=Alpha")[1]
         self.assertIn("loading", document["content"])
         self.assertNotIn("sk-abcdef", document["content"])

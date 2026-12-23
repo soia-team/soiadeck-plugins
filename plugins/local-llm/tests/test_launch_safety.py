@@ -54,7 +54,14 @@ class Restart(ModelCase):
         earlier.name = "Alpha"
         ledger = mock.Mock()
         ledger.stop.return_value = False
-        service = ServingService(ledger=ledger, catalog=mock.Mock(), generation=mock.Mock(), trust_guard=mock.Mock())
+        service = ServingService(
+            ledger=ledger,
+            catalog=mock.Mock(),
+            generation=mock.Mock(),
+            trust_guard=mock.Mock(),
+            lock=mock.MagicMock(),
+            stop_gateway=mock.Mock(),
+        )
         checked = ({"config": "Alpha", "port": 2}, {}, ["x"], [earlier], [])
         with (
             mock.patch.object(service, "check_start", return_value=checked),
@@ -119,7 +126,7 @@ class UntrustedLedger(ModelCase):
             self.ledger.symlink_to(elsewhere)
 
         self.check_nothing_is_adopted(link)
-        self.assertEqual(len(json.loads(elsewhere.read_text())["processes"]), 1)
+        self.assertIn("Alpha", [row["name"] for row in json.loads(elsewhere.read_text())["processes"]])
 
 
 class SharedEngine(ModelCase):
