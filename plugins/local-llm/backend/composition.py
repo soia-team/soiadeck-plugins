@@ -8,6 +8,7 @@ from .adapters.discover_config_generator import DiscoverConfigGeneratorAdapter
 from .adapters.downloader import DownloaderAdapter
 from .adapters.engine_catalog import EngineCatalogAdapter
 from .adapters.engine_probe import EngineProbeAdapter
+from .adapters.gateway_credential import FILE_NAME as TOKEN_FILE_NAME
 from .adapters.gateway_credential import CredentialUnavailableError, GatewayCredential
 from .adapters.gguf_reader import GgufReaderAdapter
 from .adapters.hf_client import HuggingFaceClientAdapter
@@ -99,7 +100,8 @@ class Services:
         self.store = install_store(context.data_dir / DATABASE_NAME)
         self.store.bind_machine_key(storage_machine_key)
         self.store.open_for_read()
-        self.gateway_credential = GatewayCredential(context.data_dir, GATE)
+        earlier = context.data_dir.parent / TOKEN_FILE_NAME
+        self.gateway_credential = GatewayCredential(context.data_dir, GATE, earlier=earlier)
         self.ledger = ProcessLedger(context.data_dir / "owned-processes.json", GATE)
         self.operations_store = OperationsStore(context.data_dir / "operations.db", GATE)
         self.operations = Operations(self.operations_store, after_each=self._maintain)

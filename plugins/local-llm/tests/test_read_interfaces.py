@@ -243,6 +243,7 @@ class ReadInterfaces(unittest.TestCase):
         status, body = plugin.internal("local-models/dir-probe", {"dirs": ["~/models", str(missing)]})
         self.assertEqual(status, 200)
         self.assertEqual([(row["exists"], row["count"]) for row in body["probes"]], [(True, 1), (False, 0)])
+        self.assertEqual(body["probes"][0]["size_gb"], body["probes"][0]["models"][0]["size_gb"])
         self.assertFalse(missing.exists())
         self.assertEqual(plugin.internal("local-models/dir-probe", {"dirs": "x"})[0], 400)
 

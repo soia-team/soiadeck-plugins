@@ -49,6 +49,29 @@ class TokenFile(unittest.TestCase):
             with self.assertRaises(CredentialUnavailableError, msg=text[:8]):
                 self.credential.read()
 
+    def test_the_token_of_an_earlier_release_is_carried_over_once(self):
+        folder = self.root / "data"
+        folder.mkdir()
+        earlier = self.root / "router-inference.token"
+        credential = GatewayCredential(folder, self.gate, earlier=earlier)
+        earlier.write_text(FAKE)
+        earlier.chmod(0o644)
+        credential.ensure()
+        self.assertNotEqual(credential.read(), FAKE)
+        credential.path.unlink()
+        earlier.chmod(0o600)
+        credential.ensure()
+        self.assertEqual((credential.read(), earlier.read_text()), (FAKE, FAKE))
+        self.assertEqual(credential.path.stat().st_mode & 0o777, 0o600)
+        credential.rotate()
+        fresh = credential.read()
+        credential.ensure()
+        self.assertEqual(credential.read(), fresh)
+        credential.path.chmod(0o644)
+        credential.ensure()
+        self.assertNotIn(credential.read(), (FAKE, fresh))
+        self.assertEqual(earlier.read_text(), FAKE)
+
     def test_a_linked_file_is_neither_read_nor_written_through(self):
         outside = self.root / "outside"
         outside.write_text(FAKE)
@@ -147,6 +170,15 @@ class TokenInterfaces(unittest.TestCase):
             for path in self.machine.root.rglob("*"):
                 if path.is_file() and path != self.file:
                     self.assertNotIn(token.encode(), path.read_bytes(), path.name)
+
+    def test_an_upgrade_keeps_the_token_agents_already_use(self):
+        earlier = self.machine.plugin / "router-inference.token"
+        earlier.write_text(FAKE)
+        earlier.chmod(0o600)
+        plugin = self.machine.start(active=False)
+        self.assertFalse(self.file.exists())
+        self.assertEqual(plugin.activate("take_over", 1)[0], 200)
+        self.assertEqual((self.file.read_text(), earlier.read_text()), (FAKE, FAKE))
 
     def test_an_exposed_token_is_replaced_on_takeover_but_not_on_standby(self):
         self.file.write_text(FAKE)
