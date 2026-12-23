@@ -10,7 +10,7 @@ Official SoiaDeck subprocess plugin for the models on this computer. It covers t
 - Child processes get a fresh environment: the user's home, `PATH`, locale and the granted mirror and proxy settings, never a plugin or host credential
 - Trust decisions are recorded by the host through `platform.model-gateway:control` before they take effect; the plugin never opens a host database
 - Only processes confirmed by the process ledger are ever signalled: same user, own process group, and the recorded start time. A port held by anything else is refused, and a running model the plugin cannot prove it started is listed in `unowned_models` and left alone
-- Programs are started from argument lists, never through a shell. An edited launch command that needs shell syntax is refused
+- Programs are started from argument lists, never through a shell. An edited launch command that needs a shell is refused, and permission to run a model's own code is judged by the final arguments
 - Downloads and deletions stay below a configured model directory; every path level is checked and links are not followed
 - Logs are limited to the model log directory and the plugin's own, and are redacted before they are returned
 - Nothing is sampled or probed in the background. Usage is recorded when a page asks for fresh state
@@ -19,7 +19,7 @@ Official SoiaDeck subprocess plugin for the models on this computer. It covers t
 
 - `PLUGIN_DATA_DIR/plugin.db` keeps the version 6 layout of the former built-in plugin. It is adopted as it is; other versions are left untouched and reported as `storage_error`
 - `PLUGIN_DATA_DIR/backups/` holds the last two copies, taken before a plugin version first writes
-- `PLUGIN_DATA_DIR/owned-processes.json` lists the processes the plugin started; the host reads it to stop them when the plugin is disabled. A damaged file is kept as `owned-processes.json.damaged-*` and rebuilt from what can still be confirmed when the plugin next becomes active
+- `PLUGIN_DATA_DIR/owned-processes.json` lists the processes the plugin started; the host reads it to stop them when the plugin is disabled. A damaged file is kept as `owned-processes.json.damaged-*` and rebuilt from what can still be confirmed when the plugin next becomes active; a file that others could have changed is kept but not believed at all
 - `PLUGIN_DATA_DIR/operations.db` keeps tasks, used request keys and chat message ids for 30 days, never message text
 - `PLUGIN_CONFIG_DIR/models.json` holds the launch configurations
 
