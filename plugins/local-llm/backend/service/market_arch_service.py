@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..messages import Message
 from ..read_models.fit_projection import build_fit_projection
 
 ARCH_CACHE_MAX = 200
@@ -60,10 +61,10 @@ class MarketArchService:
             if variants:
                 small = min(variants, key=lambda k: variants[k]["bytes"])
                 v = variants[small]
-                buf, nread = self._gguf.gguf_head_fetch(
+                buf, _nread = self._gguf.gguf_head_fetch(
                     self._gguf.file_url(rid, source, v["head"])
                 )
-                kv, used = self._gguf.gguf_kv(buf)
+                kv, _used = self._gguf.gguf_kv(buf)
                 arch = self._gguf.arch_from_gguf_kv(kv)
                 pick, rows = self.weight_pick(variants, arch)
                 info["variants"] = rows
@@ -72,20 +73,14 @@ class MarketArchService:
                 if arch:
                     info.update(arch=arch, basis="gguf-header")
                     info["note"] = (
-                        f"架构参数读自 {v['head']} 的 GGUF 文件头"
-                        f"（Range 取 {nread} 字节，解析用掉 {used} 字节）"
-                        + (
-                            f"；仓库有 {len(rows)} 个量化档，内存按 "
-                            f"{info['weight_file']} 这一档算"
-                            if len(rows) > 1
-                            else ""
+                        Message(
+                            "arch.gguf_header_of_many", file=v["head"], picked=info["weight_file"], count=len(rows)
                         )
+                        if len(rows) > 1
+                        else Message("arch.gguf_header", file=v["head"])
                     )
                 else:
-                    info["note"] = (
-                        f"GGUF 文件头里没有完整架构字段"
-                        f"（Range 取 {nread} 字节，解析用掉 {used} 字节）"
-                    )
+                    info["note"] = Message("arch.gguf_incomplete")
             else:
                 arch = self._gguf.arch_from_config(
                     self._http.http_json(self._gguf.config_json_url(rid, source))
@@ -94,12 +89,12 @@ class MarketArchService:
                     info.update(
                         arch=arch,
                         basis="mlx-config",
-                        note="架构参数读自仓库 config.json",
+                        note=Message("arch.config"),
                     )
                 else:
-                    info["note"] = "config.json 里没有完整架构字段"
-        except Exception as e:  # noqa: BLE001
-            info["note"] = f"架构参数取不到（{self._http.market_err_text(e)}）"
+                    info["note"] = Message("arch.config_incomplete")
+        except Exception:  # noqa: BLE001 the size still gives a rough verdict
+            info["note"] = Message("arch.fetch_failed")
         if len(self._cache) >= ARCH_CACHE_MAX:
             self._cache.pop(next(iter(self._cache)))
         self._cache[key] = info

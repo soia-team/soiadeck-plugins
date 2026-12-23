@@ -13,53 +13,53 @@ ENGINE_META = {
         "manager": "pip",
         "package": "mlx-lm",
         "formats": ["MLX"],
-        "desc": "Apple MLX 官方推理服务",
+        "desc": "engine.desc.mlx_lm",
         "home": "https://github.com/ml-explore/mlx-lm",
     },
     "dflash": {
         "manager": "pip",
         "package": "dflash-mlx",
         "formats": ["MLX"],
-        "desc": "投机解码，要配 draft 模型",
+        "desc": "engine.desc.dflash",
         "home": "https://pypi.org/project/dflash-mlx/",
     },
     "omlx": {
         "manager": "brew",
         "package": "omlx",
         "formats": ["MLX"],
-        "desc": "MTP 多 token 预测",
+        "desc": "engine.desc.omlx",
         "home": "https://github.com/ml-explore/mlx",
     },
     "llama.cpp": {
         "manager": "brew",
         "package": "llama.cpp",
         "formats": ["GGUF"],
-        "desc": "GGUF 推理，跨平台",
+        "desc": "engine.desc.llama_cpp",
         "home": "https://github.com/ggml-org/llama.cpp/releases",
-        "alt": "官方 release 有编译好的 macOS 二进制，下下来解压就能用",
+        "alt": "engine.alt.llama_cpp",
     },
     "ollama": {
         "manager": "brew",
         "package": "ollama",
         "formats": ["GGUF"],
-        "desc": "自带模型库的 GGUF 运行时（模型库未接入）",
+        "desc": "engine.desc.ollama",
         "home": "https://ollama.com/download",
-        "alt": "官方站有 macOS 安装包（.dmg），不需要 Homebrew",
+        "alt": "engine.alt.ollama",
     },
 }
 
 INFERENCE_LAUNCHERS = ("mlx_lm.server", "llama-server", "omlx-server", "omlx")
 
 _BASE_TOOLS = (
-    ("brew", "brew", "Homebrew，装 llama.cpp / omlx / ollama 用", "https://brew.sh"),
+    ("brew", "brew", "tool.brew", "https://brew.sh"),
     (
         "python3",
         "python3",
-        "建 venv 装 mlx-lm / dflash 用",
+        "tool.python3",
         "https://www.python.org/downloads/macos/",
     ),
-    ("git", "git", "少数引擎要从源码拉", None),
-    ("curl", "curl", "下载官方安装包用", None),
+    ("git", "git", "tool.git", None),
+    ("curl", "curl", "tool.curl", None),
 )
 
 BASE_TOOLS = _BASE_TOOLS

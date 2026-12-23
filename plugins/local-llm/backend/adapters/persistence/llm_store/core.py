@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import sqlite3
 import threading
 import time
-from typing import Any
 import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 from ....redaction import redact_line
 from ...write_gate import GATE
-from .repository import LlmRepository
 from ._shared import _guarded
+from .repository import LlmRepository
 from .schema import (
     APPLICATION_ID,
     CREATE_STATEMENTS,

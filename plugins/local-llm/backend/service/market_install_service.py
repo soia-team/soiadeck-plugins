@@ -6,8 +6,9 @@ import os
 import threading
 import time
 
+from ..messages import say
 from ..read_models.install_task import task_public
-
+from ..redaction import redact_line
 
 _LOG = logging.getLogger("local_llm.market.install")
 
@@ -242,7 +243,7 @@ class MarketInstallService:
                 if last is not None:
                     raise _MarketInstallError(
                         DOWNLOAD_FAILED_CODE,
-                        f"{rel}: {self._http.market_err_text(last)}",
+                        f"{rel}: {self._http.describe_failure(last)}",
                     )
                 task["files_done"] += 1
 
@@ -284,11 +285,11 @@ class MarketInstallService:
         except _MarketInstallError as e:
             task["state"] = "failed"
             task["error_code"] = e.code
-            task["error"] = f"{e.code}: {e.detail}"
+            task["error"] = redact_line(e.detail)
         except Exception as e:  # noqa: BLE001
             task["state"] = "failed"
             task["error_code"] = DOWNLOAD_FAILED_CODE
-            task["error"] = f"{DOWNLOAD_FAILED_CODE}: {self._http.market_err_text(e)}"
+            task["error"] = str(self._http.describe_failure(e))
         finally:
             task["finished_at"] = int(time.time())
             task["speed_bps"] = None
@@ -303,25 +304,25 @@ class MarketInstallService:
     def install(self, req):
         reason = req.reject_reason()
         if reason:
-            return 400, {"error": reason}
+            return 400, say("error", reason)
 
         dirs = self._dirs.dirs()
         if not dirs:
-            return 400, {"error": "provider.market.no_model_directories"}
+            return 400, say("error", "provider.market.no_model_directories")
         real = self._dirs.dir_ok(req.base) if req.base else dirs[0]
         if not real:
             return 400, {
-                "error": "provider.market.install_directory_not_allowed",
+                **say("error", "provider.market.install_directory_not_allowed"),
                 "allowed": dirs,
             }
 
         target = os.path.join(real, self._dirs.repo_name(req.rid))
         if os.path.exists(target):
-            return 400, {"error": f"目标目录已存在，不覆盖：{target}"}
+            return 400, say("error", "provider.market.target_exists", name=os.path.basename(target))
 
         det = self._detail(req.rid, req.source)
         if det.get("error"):
-            return 400, {"error": f"拿不到文件清单：{det['error']}"}
+            return 400, {**say("error", "provider.market.file_list_failed"), "cause": det["error_code"]}
         files = []
         for f in det.get("files") or []:
             rel = self._dirs.safe_rel(f.get("name"))
@@ -335,22 +336,23 @@ class MarketInstallService:
                     }
                 )
         if not files:
-            return 400, {"error": "provider.market.empty_repository"}
+            return 400, say("error", "provider.market.empty_repository")
         total = sum(f["size"] or 0 for f in files) or None
 
         free = self._machine.free_bytes(real)
         if total and free is not None and free < total * MARKET_SPACE_FACTOR:
-            return 400, {
-                "error": f"空间不够：需要约 "
-                f"{self._hw.human_size(int(total * MARKET_SPACE_FACTOR))}"
-                f"（含余量），{real} 只剩 {self._hw.human_size(free)}"
-            }
+            return 400, say(
+                "error",
+                "provider.market.insufficient_space",
+                needed=self._hw.human_size(int(total * MARKET_SPACE_FACTOR)),
+                free=self._hw.human_size(free),
+            )
 
         with self._tasks.lock:
             for t in self._tasks.values():
                 if t["id"] == req.rid and t["state"] in ("downloading", "verifying"):
                     return 400, {
-                        "error": "provider.market.download_in_progress",
+                        **say("error", "provider.market.download_in_progress"),
                         "task_id": t["task_id"],
                     }
             tid = req.operation_id if req.operation_id else self._tasks.next_id()

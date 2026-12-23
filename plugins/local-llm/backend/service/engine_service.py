@@ -7,8 +7,8 @@ import shlex
 import sys
 import time
 
-
 from ..domain.terminal_text import clean_terminal_text
+from ..messages import Message, say
 from ..read_models.engine_row import (
     accel_rows,
     engine_row,
@@ -16,11 +16,8 @@ from ..read_models.engine_row import (
     is_mlx_only_engine,
     venv_row,
 )
-
-
-from .refresh_gate import RefreshGate
-
 from ..runtime_context import current, expand_user
+from .refresh_gate import RefreshGate
 
 _LOG = logging.getLogger("local_llm.runtime.engine_service")
 
@@ -120,15 +117,9 @@ class EngineService:
             "venv": venv_row(
                 venv,
                 bool(venv and os.path.isdir(venv)),
-                (
-                    (
-                        "MLX_VENV 环境变量"
-                        if current().env.get("MLX_VENV")
-                        else "默认 ~/mlx-env（MLX_VENV 未设）"
-                    )
-                    if pip_needed
-                    else ""
-                ),
+                ("venv.from_setting" if current().env.get("MLX_VENV") else "venv.default")
+                if pip_needed
+                else None,
                 visible=pip_needed,
             ),
             "engines": engines,
@@ -155,21 +146,13 @@ class EngineService:
         venv_ok = os.path.isdir(venv) and os.path.isfile(
             os.path.join(venv, "bin", "pip")
         )
-        blockers, notes = [], []
-        blocker_items, note_items = [], []
+        blockers: list[Message] = []
+        notes: list[Message] = []
 
         if mgr == "brew" and not self._probe.has_brew():
-            alt = meta.get("alt")
-            blockers.append(
-                "本机没有 Homebrew，这个引擎的一键安装用不了。"
-                + (f"替代办法：{alt}。" if alt else "")
-                + "也可以先自己装 Homebrew（brew.sh），装完回来这里就能一键装了。"
-                + "（装 Homebrew 需要管理员密码、会改系统目录，管理台不代劳这一步。）"
-            )
-            blocker_items.append({"code": "no_brew", "args": {"engine": name}})
+            blockers.append(Message("no_brew", engine=name))
         if mgr == "pip" and not venv_ok:
-            notes.append(f"Python 环境 {venv} 还不存在，需要先创建")
-            note_items.append({"code": "venv_missing", "args": {"venv": venv}})
+            notes.append(Message("venv_missing", venv=venv))
 
         if action == "install":
             if installed:
@@ -184,22 +167,13 @@ class EngineService:
                 return 400, {"error": "provider.engine.not_installed"}
             using = self._probe.configs_using(name)
             if using:
-                blockers.append(
-                    f"这些模型配置正在用它：{'、'.join(using)}。"
-                    "卸载后它们会起不来——先在「已安装」里把配置改掉或删掉再回来。"
-                )
-                blocker_items.append(
-                    {"code": "in_use", "args": {"configs": ", ".join(using)}}
-                )
+                blockers.append(Message("in_use", configs=", ".join(using)))
             cmd = (
                 f"brew uninstall {pkg}"
                 if mgr == "brew"
                 else f"{os.path.join(venv, 'bin', 'pip')} uninstall -y {pkg}"
             )
-            notes.append(
-                "只卸引擎，**不动任何模型文件**。模型要删走「模型市场」的卸载。"
-            )
-            note_items.append({"code": "uninstall_keep_models", "args": {}})
+            notes.append(Message("uninstall_keep_models"))
             if mgr == "brew":
                 keep = {
                     m.get("package")
@@ -208,25 +182,10 @@ class EngineService:
                 }
                 orphans, hits = self._probe.brew_collateral(pkg, keep)
                 if hits:
-                    blockers.append(
-                        f"卸它会连带卸掉 {'、'.join(hits)}，而那是别的引擎在用的——"
-                        "先处理掉那个依赖关系再回来。"
-                    )
-                    blocker_items.append(
-                        {"code": "brew_collateral", "args": {"hits": ", ".join(hits)}}
-                    )
+                    blockers.append(Message("brew_collateral", hits=", ".join(hits)))
                 elif orphans:
-                    orphan_list = ", ".join(orphans[:8]) + (
-                        "..." if len(orphans) > 8 else ""
-                    )
-                    notes.append(
-                        f"brew 会顺带清掉这些没人再用的依赖：{'、'.join(orphans[:8])}"
-                        + ("…" if len(orphans) > 8 else "")
-                        + "。它们是装这个引擎时拉进来的。"
-                    )
-                    note_items.append(
-                        {"code": "brew_orphans", "args": {"orphans": orphan_list}}
-                    )
+                    shown = ", ".join(orphans[:8]) + ("..." if len(orphans) > 8 else "")
+                    notes.append(Message("brew_orphans", orphans=shown))
         else:
             return 400, {"error": "provider.engine.invalid_action"}
 
@@ -238,17 +197,17 @@ class EngineService:
             "package": pkg,
             "installed": installed,
             "home": meta.get("home"),
-            "alt": meta.get("alt"),
+            **say("alt", meta.get("alt")),
             "needs_brew": mgr == "brew",
             "version": self._probe.version(name) if installed else None,
             "venv": venv,
             "venv_ok": venv_ok,
             "formats": meta.get("formats") or [],
-            "desc": meta.get("desc"),
-            "blockers": blockers,
-            "blocker_items": blocker_items,
-            "notes": notes,
-            "note_items": note_items,
+            **say("desc", meta.get("desc")),
+            "blockers": [str(item) for item in blockers],
+            "blocker_items": [{"code": item.code, "args": item.args} for item in blockers],
+            "notes": [str(item) for item in notes],
+            "note_items": [{"code": item.code, "args": item.args} for item in notes],
             "can_proceed": not blockers,
         }
 
@@ -304,8 +263,7 @@ class EngineService:
             return 200, {
                 "path": real,
                 "created": False,
-                "note": "这个环境已经存在，直接用它",
-                "note_code": "venv_exists",
+                **say("note", "venv_exists"),
             }
         rc, out = self._runner.run_rc(
             [
@@ -321,12 +279,6 @@ class EngineService:
             "created": ok,
             "returncode": rc,
             "error": None if ok else "provider.engine.venv_create_failed",
-            "note": (
-                "建好了。注意：启动模型时认的是 $MLX_VENV 或 ~/mlx-env，"
-                "建到别处的话要设 MLX_VENV 环境变量它才用得上。"
-            )
-            if ok
-            else None,
-            "note_code": "venv_created" if ok else None,
+            **say("note", "venv_created" if ok else None),
             "output": clean_terminal_text(out)[-2000:],
         }

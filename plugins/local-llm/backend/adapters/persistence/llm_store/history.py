@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import time
 
-
+from ....messages import say
 from ._shared import _guarded, _int, _rows
 from .schema import HISTORY_TABLES, HISTORY_TIME_COLUMNS, SAMPLE_RETENTION_DAYS
-
-
 
 _MS_PER_SECOND = 1000
 
@@ -38,17 +36,6 @@ def _next_day(ts: float) -> int:
     lt = time.localtime(ts)
     noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, -1))
     return _day_start(int(noon) + 26 * 3600)
-
-
-def _dur(sec):
-    sec = max(0, int(sec))
-    if sec < 90:
-        return f"{sec} 秒"
-    if sec < 5400:
-        return f"{sec / 60:.0f} 分钟"
-    if sec < 172800:
-        return f"{sec / 3600:.1f} 小时"
-    return f"{sec / 86400:.1f} 天"
 
 
 def _build_tok_series(tests: list[dict]) -> list[dict]:
@@ -161,8 +148,8 @@ class HistoryMixin:
                         "ts": started_at,
                         "kind": "start",
                         "level": "ok",
-                        "name": "服务启动",
-                        "note": f"运行中，已持续 {_dur(max(0, now - started_at))}",
+                        **say("name", "event.start"),
+                        **say("note", "event.running_for", seconds=max(0, now - started_at)),
                     }
                 )
                 continue
@@ -174,8 +161,8 @@ class HistoryMixin:
                         "ts": int(cur["ended_at"]),
                         "kind": "restart",
                         "level": "warn",
-                        "name": "服务重启",
-                        "note": f"权重重新加载，中断 {gap} 秒",
+                        **say("name", "event.restart"),
+                        **say("note", "event.interrupted_for", seconds=gap),
                     }
                 )
             else:
@@ -185,8 +172,8 @@ class HistoryMixin:
                         "ts": int(cur["ended_at"]),
                         "kind": "stop",
                         "level": "idle",
-                        "name": "服务停止",
-                        "note": f"这一段跑了 {_dur(dur)}",
+                        **say("name", "event.stop"),
+                        **say("note", "event.ran_for", seconds=max(0, dur)),
                     }
                 )
         ts_rows = _rows(repository.event_tests((model,)))
@@ -198,8 +185,12 @@ class HistoryMixin:
                         "ts": int(r["ts"]),
                         "kind": "fail",
                         "level": "bad",
-                        "name": "测试失败",
-                        "note": (r["error"] or "没有回错误内容")[:60],
+                        **say("name", "event.fail"),
+                        **(
+                            say("note", "event.error", detail=r["error"][:60])
+                            if r["error"]
+                            else say("note", "event.no_error_text")
+                        ),
                     }
                 )
                 run = 0
@@ -212,8 +203,8 @@ class HistoryMixin:
                             "ts": int(r["ts"]),
                             "kind": "slow",
                             "level": "warn",
-                            "name": "响应降级",
-                            "note": f"连续 2 次首字超过 {slow_test_ms // 1000} 秒",
+                            **say("name", "event.slow"),
+                            **say("note", "event.slow_first_token", seconds=slow_test_ms // 1000, count=2),
                         }
                     )
             else:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 
+from ..messages import say
 from ..runtime_context import expand_user
 
 
@@ -151,8 +152,8 @@ def compose_model_row(
         "engine_current": running.get("engine") if running else None,
         "engines_supported": asset.get("engines_supported") or [expected_engine],
         "machine_fit": effective_fit,
-        "accel": asset.get("accel") or "无",
-        "usage": asset.get("usage_note") or "未登记",
+        **say("accel", f"accel.{asset.get('accel') or 'none'}"),
+        "usage": asset.get("usage_note"),
         "config": asset.get("config"),
         "runtime_generation": runtime_generation,
         "config_registered": info.get("config"),
@@ -181,10 +182,14 @@ def compose_model_row(
         row["arch"] = fit_projection.get("arch")
         row["basis"] = fit_projection.get("basis")
         row["fit_basis_note"] = fit_projection.get("fit_basis_note")
+        row["fit_basis_note_code"] = fit_projection.get("fit_basis_note_code")
+        row["fit_basis_note_args"] = fit_projection.get("fit_basis_note_args")
         row["fit_curve"] = fit_projection.get("fit_curve")
         row["max_ctx"] = fit_projection.get("max_ctx")
         row["max_ctx_human"] = fit_projection.get("max_ctx_human")
         row["max_ctx_note"] = fit_projection.get("max_ctx_note")
+        row["max_ctx_note_code"] = fit_projection.get("max_ctx_note_code")
+        row["max_ctx_note_args"] = fit_projection.get("max_ctx_note_args")
         row["max_ctx_limit"] = fit_projection.get("max_ctx_limit")
         row["gpu_limit_bytes"] = fit_projection.get("gpu_limit_bytes")
         row["gpu_limit_human"] = fit_projection.get("gpu_limit_human")

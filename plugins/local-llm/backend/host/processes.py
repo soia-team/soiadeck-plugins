@@ -13,6 +13,7 @@ from .commands import TCP, port_listening, port_pids, run
 
 INFER_PATTERNS = ("dflash serve", "mlx_lm.server", "llama-server", "omlx-server")
 _ABSENT = "none"
+_MAX_ANSWER = 1 << 20
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -102,7 +103,7 @@ def proc_stats(pids: list[int]) -> dict[int, dict]:
 def served_model_id(port: int) -> str | None:
     try:
         with _LOCAL_OPENER.open(f"http://127.0.0.1:{port}/v1/models", timeout=10) as reply:
-            items = json.loads(reply.read().decode("utf-8", "replace")).get("data") or []
+            items = json.loads(reply.read(_MAX_ANSWER).decode("utf-8", "replace")).get("data") or []
         return items[0].get("id") if isinstance(items, list) and items else None
     except (OSError, ValueError, AttributeError):
         return None

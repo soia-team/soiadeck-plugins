@@ -4,6 +4,12 @@ import os
 import re
 import stat
 
+from ..messages import Message
+
+
+def _refused(code: str, name: str) -> tuple[None, str, Message]:
+    return None, code, Message(f"uninstall.{code}", name=name)
+
 
 class ModelDirService:
     def __init__(self, paths):
@@ -63,30 +69,23 @@ class ModelDirService:
     def local_target(self, name):
         if not name or "/" in name or "\\" in name or name in (".", ".."):
             if name and "/" in name:
-                return (
-                    None,
-                    "nested_name",
-                    f"「{name}」是嵌套布局里的模型名（发布者/模型）。"
-                    "安装和卸载只认受管模型目录的直接子目录，"
-                    "这个模型在发布者目录下面，不受这里管理——"
-                    "要动它请用把它下下来的那个工具",
-                )
-            return None, "invalid_name", "模型名称不合法"
+                return _refused("nested_name", name)
+            return _refused("invalid_name", name)
         try:
             configured = self.dirs()
         except Exception:  # noqa: BLE001
-            return None, "roots_unknown", "无法确认受管模型目录"
+            return _refused("roots_unknown", name)
 
         roots = []
         for value in configured:
             if not isinstance(value, str) or not os.path.isabs(value):
-                return None, "roots_unknown", "受管模型目录不是绝对路径"
+                return _refused("roots_unknown", name)
             try:
                 root = os.path.realpath(value)
             except (OSError, ValueError):
-                return None, "roots_unknown", "无法确认受管模型目录"
+                return _refused("roots_unknown", name)
             if not os.path.isabs(root):
-                return None, "roots_unknown", "受管模型目录不是绝对路径"
+                return _refused("roots_unknown", name)
             if root not in roots:
                 roots.append(root)
 
@@ -97,23 +96,17 @@ class ModelDirService:
                 if not os.path.lexists(candidate):
                     continue
                 if os.path.islink(candidate):
-                    return None, "symlink", f"{name} 是符号链接，拒绝卸载"
+                    return _refused("symlink", name)
                 current = os.stat(candidate, follow_symlinks=False)
                 if not stat.S_ISDIR(current.st_mode):
-                    return None, "not_directory", f"{name} 不是可卸载的模型目录"
+                    return _refused("not_directory", name)
                 real = os.path.realpath(candidate)
             except (OSError, ValueError):
-                return None, "path_unknown", f"无法确认 {name} 的目录状态"
+                return _refused("path_unknown", name)
             if not os.path.isabs(real) or os.path.dirname(real) != root:
-                return None, "out_of_bounds", f"{name} 的真实路径越出受管模型目录"
+                return _refused("out_of_bounds", name)
             if self._nested_container(real):
-                return (
-                    None,
-                    "nested_container",
-                    f"{name} 不是模型目录，而是装着嵌套模型的发布者目录"
-                    "（它下面还有一层 发布者/模型）。卸载它会把里面所有模型一起删掉，"
-                    "拒绝——要清哪一个模型，请到它下面那一层去动",
-                )
+                return _refused("nested_container", name)
             matches.append(
                 {
                     "path": real,
@@ -124,9 +117,9 @@ class ModelDirService:
             )
 
         if not matches:
-            return None, "not_found", f"在模型目录里找不到叫「{name}」的模型"
+            return _refused("not_found", name)
         if len(matches) != 1:
-            return None, "ambiguous", f"多个受管模型目录里都存在 {name}，拒绝卸载"
+            return _refused("ambiguous", name)
         return matches[0], None, None
 
     def _nested_container(self, path):
@@ -147,7 +140,7 @@ class ModelDirService:
             return False, reason
         keys = ("path", "root", "st_dev", "st_ino")
         if any(current[key] != expected[key] for key in keys):
-            return False, "模型目录在卸载检查期间发生变化"
+            return False, Message("uninstall.changed")
         return True, None
 
     @staticmethod

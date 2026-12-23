@@ -2,16 +2,18 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from ..messages import Message
+
 
 class HardwareProfilePort(Protocol):
     platform: str
-    """`sys.platform`：darwin / linux / win32。"""
+    """``sys.platform``."""
 
     supported: bool
-    """判定是否支持当前平台（目前只有 macOS）。"""
+    """Whether fit verdicts are supported on this platform."""
 
-    unsupported_note: str
-    """不支持时照实说的那句话——不给判定，不是给 0。"""
+    unsupported_note: Message
+    """Why no verdict is given on an unsupported platform."""
 
     def chip(self) -> str: ...
 

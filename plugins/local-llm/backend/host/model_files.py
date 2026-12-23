@@ -7,13 +7,13 @@ import json
 import os
 import re
 
+from ..messages import Message
 from ..redaction import redact
 from ..runtime_context import current
 from .commands import run
 from .hardware import du_size
 
 _REQUEST = re.compile(r'"?(POST|GET|PUT|DELETE) /')
-_LOG_NOT_FOUND = "未找到包含该模型名的服务日志（模型可能从未启动过，或日志已清理）"
 
 
 class AssetFilesystemAdapter:
@@ -113,7 +113,7 @@ class ModelDetailLogAdapter:
             matches = [path for path in hits if path in candidates]
             if matches:
                 return max(matches, key=os.path.getmtime), None
-        return None, _LOG_NOT_FOUND
+        return None, Message("log.not_found")
 
     def tail(self, path, lines):
         return redact(run(["tail", "-n", str(int(lines)), path], timeout=10))

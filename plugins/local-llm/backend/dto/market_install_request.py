@@ -20,7 +20,7 @@ class MarketInstallRequest:
 
     def reject_reason(self):
         if not REPO_ID.fullmatch(self.rid):
-            return "id 必须是 org/name 形式（只含字母数字 . _ - +）"
+            return "provider.market.invalid_repository_id"
         if self.source not in ("hf", "ms"):
-            return "source 只能是 hf 或 ms"
+            return "provider.market.invalid_source"
         return None

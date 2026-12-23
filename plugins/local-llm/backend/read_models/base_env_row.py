@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import re
 
+from ..messages import say
 
-def _brew_impact(brew_prefix: str | None) -> str:
+
+def _brew_impact(brew_prefix: str | None) -> dict:
     if brew_prefix:
-        return f"写 {brew_prefix}，不需要管理员密码"
-    return "通过 Homebrew 安装，不需要管理员密码"
+        return say("impact", "method.brew.impact", prefix=brew_prefix)
+    return say("impact", "method.brew.impact_generic")
+
+
+def _pip_note(venv: str, venv_ok: bool, can_make_venv: bool) -> dict:
+    if venv_ok:
+        return say("note", "method.pip.ready", path=venv)
+    return say("note", "method.pip.can_create" if can_make_venv else "method.pip.no_python")
 
 
 def method_rows(
@@ -24,36 +32,27 @@ def method_rows(
         rows.append(
             {
                 "id": "pip",
-                "name": "pip（Python 环境）",
+                **say("name", "method.pip.name"),
                 "ready": bool(venv_ok or can_make_venv),
                 "covers": [
                     n for n, m in engine_meta.items() if m.get("manager") == "pip"
                 ],
-                "note": (
-                    f"环境就绪：{venv}"
-                    if venv_ok
-                    else (
-                        "还没有环境，可以现建一个（需要你指定位置）"
-                        if can_make_venv
-                        else "没有可用的 python3，或者它缺 venv 模块"
-                    )
-                ),
-                "impact": "只写一个目录，删掉即干净",
+                **_pip_note(venv, venv_ok, can_make_venv),
+                **say("impact", "method.pip.impact"),
             }
         )
     rows.append(
         {
             "id": "brew",
-            "name": "Homebrew",
+            **say("name", "method.brew.name"),
             "ready": brew_tool["installed"],
             "covers": [n for n, m in engine_meta.items() if m.get("manager") == "brew"],
-            "note": (
-                f"已就绪：{brew_tool['version']}"
+            **(
+                say("note", "method.brew.ready", version=brew_tool["version"])
                 if brew_tool["installed"]
-                else "没装。装它需要管理员密码、会改系统目录，**管理台不代劳**——"
-                "brew.sh 上有一行命令，装完回来这里就能一键装引擎了"
+                else say("note", "method.brew.missing")
             ),
-            "impact": _brew_impact(brew_prefix),
+            **_brew_impact(brew_prefix),
         }
     )
     return rows
@@ -62,14 +61,11 @@ def method_rows(
 def summary(methods, blocked):
     ready = [m for m in methods if m["ready"]]
     if not ready:
-        return (
-            "这台机器现在一种装法都没有。先装 Homebrew（brew.sh）"
-            "或者一个带 venv 的 python3，装完回来就能一键装引擎。"
-        )
-    text = "这台机器可以用 " + "、".join(mm["name"] for mm in ready) + " 装引擎"
+        return say("summary", "methods.none")
+    names = ", ".join(m["name"] for m in ready)
     if blocked:
-        text += f"；还有 {len(blocked)} 个引擎因为缺装法暂时装不了"
-    return text
+        return say("summary", "methods.partly", methods=names, count=len(blocked))
+    return say("summary", "methods.ready", methods=names)
 
 
 def package_rows(installed):

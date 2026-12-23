@@ -8,12 +8,15 @@ import os
 import threading
 import time
 
+from ..messages import Message
+from ..redaction import redact_line
 from ..service.model_ownership import model_path_keys
 
 _LOG = logging.getLogger("local_llm.runtime")
 
 AUTO_CONFIG_ROLES = frozenset({"main", "needs_omlx"})
 _DIR_SCAN_LOG_INTERVAL_S = 300.0
+_MAX_ANSWER = 1 << 20
 _DIR_SCAN_LOG_LOCK = threading.Lock()
 _DIR_SCAN_LAST_LOG: dict[tuple[str, str, int | None], float] = {}
 _DIR_MISSING_LOGGED: set[str] = set()
@@ -130,7 +133,7 @@ def parse_plain_completion(http, url: str, payload: dict):
     try:
         resp = http.open_model_probe(url, payload, timeout=60)
         try:
-            data = json.loads(resp.read().decode("utf-8", "replace"))
+            data = json.loads(resp.read(_MAX_ANSWER).decode("utf-8", "replace"))
         finally:
             resp.close()
     except Exception:  # noqa: BLE001
@@ -387,8 +390,9 @@ def read_cached_snapshot(
     fallback_assets,
     fallback_runtime,
     fallback_meta,
-    err_override=None,
+    failure=None,
 ):
+    err_override = Message("scan.failed", detail=redact_line(failure)) if failure else None
     if db.available():
         assets = db.get_assets() or {}
         rt = db.get_model_runtime() or {}

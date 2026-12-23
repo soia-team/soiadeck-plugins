@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import contextlib
 import threading
+from collections.abc import Iterator
 
 
 class NotActiveError(RuntimeError):

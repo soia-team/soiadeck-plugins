@@ -12,13 +12,13 @@ from ..adapters.market_http import (
     hf_base_url,
     http_json,
 )
+from ..messages import Message
 from ..read_models.market_row import (
     engines_for,
     license_from_tags,
     page_url,
     quant_bits,
 )
-
 
 # Bytes per parameter by dtype. Unknown dtypes require quant_bits or return unknown.
 
@@ -97,7 +97,6 @@ HF_SORT = {
     "trending": "trendingScore",
 }
 
-HF_NO_TOTAL_NOTE = "HuggingFace 接口不返回总数，只能逐页翻，无法给出总条数/总页数"
 
 _WEIGHT_EXTS = (".safetensors", ".gguf", ".bin", ".pt", ".pth", ".sft", ".ckpt")
 
@@ -203,6 +202,9 @@ def params_bytes(sf, *, quant_bits=None):
     return n, "safetensors"
 
 
+MAX_README_BYTES = 1 << 20
+
+
 class HuggingFaceClientAdapter:
     def __init__(self, *, human_size, machine_fit, installed):
         self._human_size = human_size
@@ -282,7 +284,7 @@ class HuggingFaceClientAdapter:
         return {
             "rows": out,
             "total": None,
-            "note": HF_NO_TOTAL_NOTE,
+            "note": Message("hf_no_total"),
             "raw": len(rows) if isinstance(rows, list) else 0,
         }
 
@@ -293,7 +295,7 @@ class HuggingFaceClientAdapter:
         )
         try:
             with urllib.request.urlopen(req, timeout=MARKET_TIMEOUT) as resp:
-                text = resp.read().decode("utf-8", "replace")
+                text = resp.read(MAX_README_BYTES).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001
             return None
         if re.match(r"^---\r?\n\S+:", text):

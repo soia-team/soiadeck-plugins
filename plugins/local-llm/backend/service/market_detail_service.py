@@ -4,8 +4,8 @@ import logging
 
 from ..domain.log_sanitization import sanitize_log_text
 from ..dto.market_detail_request import MarketDetailRequest
+from ..messages import say
 from ..read_models.market_row import page_url
-
 
 _LOG = logging.getLogger("local_llm.market.detail")
 
@@ -22,7 +22,7 @@ class MarketDetailService:
     def detail(self, req):
         if not req.valid:
             return {
-                "error": "id 必须是 org/name 形式（只含字母数字 . _ - +）",
+                **say("error", "provider.market.invalid_repository_id"),
                 "id": req.rid,
             }
         key = req.cache_key
@@ -39,7 +39,7 @@ class MarketDetailService:
             )
         except Exception as e:  # noqa: BLE001
             out = {
-                "error": self._http.market_err_text(e),
+                **self._http.describe_failure(e).fields("error"),
                 "id": req.rid,
                 "source": req.source,
             }

@@ -6,8 +6,9 @@ import shutil
 import threading
 import time
 
-from ..runtime_context import current
 from ..adapters.engine_catalog import ENGINE_EXECS, ENGINE_META
+from ..messages import Message
+from ..runtime_context import current
 
 VERSION_CACHE_TTL_S = 60.0
 
@@ -56,31 +57,21 @@ class EngineProbeAdapter:
             for cand_exe in execs:
                 cand = os.path.join(venv_bin, cand_exe)
                 if os.path.isfile(cand) and os.access(cand, os.X_OK):
-                    found, how, exe = cand, f"Python 环境（{venv_bin}）", cand_exe
+                    found, how, exe = cand, Message("engine.found_in_venv", path=venv_bin), cand_exe
                     break
                 p = _which(cand_exe)
                 if p:
-                    found, how, exe = p, f"PATH（{p}）", cand_exe
+                    found, how, exe = p, Message("engine.found_in_path", path=p), cand_exe
                     break
             cfgs = refs.get(exe) or refs.get(name)
-            how_code = None
-            how_args = None
-            if cfgs:
-                how = f"启动配置 {'/'.join(cfgs)} 引用；" + (how or "二进制未找到")
-                if not found:
-                    how_code = "serve_missing"
-                    how_args = {"configs": "/".join(cfgs)}
-            elif not found:
-                how = "未找到"
-                how_code = "not_found"
+            if not found:
+                how = Message("serve_missing", configs="/".join(cfgs)) if cfgs else Message("not_found")
             out.append(
                 {
                     "name": name,
                     "installed": bool(found),
                     "path": found,
-                    "how": how,
-                    "how_code": how_code,
-                    "how_args": how_args,
+                    **how.fields("how"),
                 }
             )
         return out

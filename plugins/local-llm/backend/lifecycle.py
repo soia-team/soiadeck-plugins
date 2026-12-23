@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import fcntl
 import logging
 import os
-from pathlib import Path
 import threading
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import IO
 
 from .adapters.write_gate import WriteGate

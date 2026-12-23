@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from ..messages import fields
+
+
 def blocked_row(name, reason):
     return {
         "name": name,
@@ -10,7 +13,7 @@ def blocked_row(name, reason):
         "running": None,
         "installed_at": None,
         "state": "unknown",
-        "blocked_reason": reason,
+        **fields("blocked_reason", reason),
     }
 
 
@@ -31,5 +34,5 @@ def local_row(*, name, path, total, files, state, blocked_reason, mtime, human_s
         "running": running,
         "installed_at": mtime,
         "state": state,
-        "blocked_reason": blocked_reason,
+        **fields("blocked_reason", blocked_reason),
     }

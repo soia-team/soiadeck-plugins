@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import threading
 
+from ..messages import Message, fields, say
+
 GGUF_HEAD_BYTES = 1 << 20
 
 
@@ -163,9 +165,9 @@ def _extract_gguf_head_arch(fs, gguf, head_path: str, log=None):
         return None, None
     buf = read_head(head_path, GGUF_HEAD_BYTES)
     if not buf:
-        return None, "GGUF 文件头不可读，按体积粗判"
+        return None, Message("arch.gguf_unreadable")
     try:
-        kv, used = gguf.gguf_kv(buf)
+        kv, _used = gguf.gguf_kv(buf)
         arch = gguf.arch_from_gguf_kv(kv)
     except Exception as exc:  # noqa: BLE001 - corrupt or truncated GGUF falls back cleanly
         if log is not None:
@@ -174,12 +176,12 @@ def _extract_gguf_head_arch(fs, gguf, head_path: str, log=None):
                 os.path.basename(head_path),
                 type(exc).__name__,
             )
-        return None, "GGUF 文件头解析失败，按体积粗判"
+        return None, Message("arch.gguf_invalid")
     if not arch:
-        return None, f"GGUF 文件头缺少完整架构字段（解析 {used} 字节），按体积粗判"
+        return None, Message("arch.gguf_incomplete")
     return (
         arch,
-        f"架构参数读自 {os.path.basename(head_path)} 的 GGUF 文件头（{used} 字节）",
+        Message("arch.gguf_header", file=os.path.basename(head_path)),
     )
 
 
@@ -197,7 +199,7 @@ def extract_local_arch(fs, gguf, path: str, cfg: dict | None = None, log=None):
     )
     arch = gguf.arch_from_config(config_obj)
     if arch:
-        return arch, "mlx-config", "架构参数读自本地 config.json", None
+        return arch, "mlx-config", Message("arch.config"), None
     list_gguf = getattr(fs, "list_gguf_files", None)
     if callable(list_gguf):
         files = list_gguf(path) or []
@@ -222,11 +224,23 @@ def extract_local_arch(fs, gguf, path: str, cfg: dict | None = None, log=None):
                 weight_override,
             )
     note = (
-        "本地 config.json 缺少完整架构字段，按体积粗判"
+        Message("arch.config_incomplete")
         if config_obj
-        else "未找到可用的 config.json 或 GGUF 文件，按体积粗判"
+        else Message("arch.no_source")
     )
     return None, "size-only", note, None
+
+
+def context_note(row: dict, limit_human, is_unified: bool) -> dict:
+    """Say what one context size needs, counting weights, KV cache and activations."""
+    return say(
+        "note",
+        "fit.at_context_unified" if is_unified else "fit.at_context_estimated",
+        context=row["label"],
+        need=row["need_human"],
+        pct=row["pct"],
+        limit=limit_human,
+    )
 
 
 def build_fit_projection(
@@ -236,7 +250,7 @@ def build_fit_projection(
     weight,
     arch,
     basis: str,
-    note: str | None,
+    note: Message | None,
     keep_arch_without_curve: bool = False,
 ) -> dict:
     """Compute fit_curve, max_ctx fields, and default-tier aligned machine_fit."""
@@ -253,22 +267,17 @@ def build_fit_projection(
         "max_ctx": max_ctx,
         "max_ctx_human": fit.max_ctx_human(max_ctx) if curve else None,
         "max_ctx_limit": ctx_cap,
-        "fit_basis_note": note,
+        **fields("fit_basis_note", note),
         "gpu_limit_bytes": limit_bytes,
         "gpu_limit_human": limit_human,
         "machine_key": hw.machine_key(),
     }
     if curve:
-        out["max_ctx_note"] = (
-            "把可用上限用满（100%）时的天花板；档位表里 ≥75% 已算超限，"
-            "所以能舒服跑的比这个数小"
-        )
+        out.update(say("max_ctx_note", "fit.max_context"))
         row = next((r for r in curve if r.get("default")), curve[0])
         is_unified = (
             limit.get("memory_kind") == "unified" if isinstance(limit, dict) else True
         )
-        cap_label = "GPU 可用上限" if is_unified else "可用内存/显存估算上限"
-        cap_short = "可用" if is_unified else "估算上限"
         out["machine_fit"] = {
             "label": row["fit"],
             "pct": row["pct"],
@@ -276,10 +285,7 @@ def build_fit_projection(
             "ctx": row["ctx"],
             "need_bytes": row.get("need_bytes"),
             "need_human": row.get("need_human"),
-            "note": (
-                f"{row['label']} 上下文下约需 {row['need_human']}，占{cap_label}"
-                f" {row['pct']}%（{cap_short} {limit_human}；权重+KV cache+激活+800M 框架开销）"
-            ),
+            **context_note(row, limit_human, is_unified),
         }
     elif weight:
         rough = fit.machine_fit(weight)
@@ -287,6 +293,5 @@ def build_fit_projection(
             out["machine_fit"] = dict(
                 rough,
                 need_human=None,
-                note=f"{rough['note']}。{note}" if note else rough["note"],
             )
     return out

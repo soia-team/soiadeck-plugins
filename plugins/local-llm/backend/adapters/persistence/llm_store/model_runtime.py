@@ -7,7 +7,6 @@ import threading
 import time
 
 from ....domain.trust_remote_code import is_valid_code_digest
-
 from ....redaction import redact_line
 from ._shared import _guarded, _int, _num
 

@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import signal
 import sys
 import tempfile
 import threading
+from pathlib import Path
 from typing import Any
 
 if __package__ in (None, ""):

@@ -6,12 +6,14 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from ..messages import Message
+from ..redaction import redact_line
 from ..runtime_context import current
-
-
 
 _LOG = logging.getLogger("local_llm.market.http")
 MARKET_TIMEOUT = 10
+# Real pages stay below 1 MB; parsing multiplies the size, and the process may use 256 MB.
+MAX_ANSWER_BYTES = 8 << 20
 USER_AGENT = "soiadeck-market/1.0"
 DEFAULT_MODELSCOPE_BASE = "https://modelscope.cn"
 DEFAULT_HF_BASE = "https://huggingface.co"
@@ -72,16 +74,33 @@ def hf_base_url():
     )
 
 
-def market_err_text(e):
-    if isinstance(e, TimeoutError):
-        return f"超时（{MARKET_TIMEOUT}s）"
-    if isinstance(e, urllib.error.HTTPError):
-        return f"上游返回 HTTP {e.code}"
-    if isinstance(e, urllib.error.URLError):
-        return f"连接失败：{e.reason}"
-    if isinstance(e, ValueError):
-        return "上游响应不是合法 JSON"
-    return f"{type(e).__name__}: {e}"
+class AnswerTooLargeError(ValueError):
+    """The source sent more than this process is willing to hold."""
+
+
+def read_limited(response, limit: int = MAX_ANSWER_BYTES) -> bytes:
+    """Read a whole answer, but never more than *limit* bytes."""
+    raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise AnswerTooLargeError(f"answer exceeds {limit} bytes")
+    return raw
+
+
+def describe_failure(error: BaseException) -> Message:
+    """Turn a failed request into a sentence the page can translate."""
+    if isinstance(error, AnswerTooLargeError):
+        return Message("provider.market.source_answer_too_large", megabytes=MAX_ANSWER_BYTES >> 20)
+    if isinstance(error, TimeoutError):
+        return Message("provider.market.source_timeout", seconds=MARKET_TIMEOUT)
+    if isinstance(error, urllib.error.HTTPError):
+        return Message("provider.market.source_http_error", status=error.code)
+    if isinstance(error, urllib.error.URLError):
+        if isinstance(error.reason, TimeoutError):
+            return Message("provider.market.source_timeout", seconds=MARKET_TIMEOUT)
+        return Message("provider.market.source_unreachable", detail=redact_line(error.reason, limit=120))
+    if isinstance(error, ValueError):
+        return Message("provider.market.source_invalid_answer")
+    return Message("provider.market.source_failed", detail=redact_line(type(error).__name__))
 
 
 def http_json(url, *, method="GET", payload=None, timeout=MARKET_TIMEOUT):
@@ -93,9 +112,7 @@ def http_json(url, *, method="GET", payload=None, timeout=MARKET_TIMEOUT):
         headers={"User-Agent": USER_AGENT, "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP {resp.status}")
-        return json.loads(resp.read().decode("utf-8", "replace"))
+        return json.loads(read_limited(resp).decode("utf-8", "replace"))
 
 
 class MarketHttpAdapter:
@@ -111,5 +128,5 @@ class MarketHttpAdapter:
             timeout=timeout if timeout is not None else MARKET_TIMEOUT,
         )
 
-    def market_err_text(self, e):
-        return market_err_text(e)
+    def describe_failure(self, error):
+        return describe_failure(error)

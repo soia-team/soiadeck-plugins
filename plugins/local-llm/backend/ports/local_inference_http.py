@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Protocol
 from collections.abc import Iterator
+from typing import Protocol
 
 MODEL_GATE_HELD_HEADER = "X-SoiaDeck-Model-Gate"
 MODEL_GATE_HELD_VALUE = "console-held"

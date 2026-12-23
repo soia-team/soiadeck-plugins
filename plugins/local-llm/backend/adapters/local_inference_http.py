@@ -7,6 +7,7 @@ import urllib.request
 from ..ports.local_inference_http import LocalInferenceHttpError
 
 DETAIL_LIMIT = 300
+MAX_PROBE_BYTES = 1 << 20
 
 _JSON_HEADERS = {"Content-Type": "application/json"}
 
@@ -26,7 +27,7 @@ def _urlopen_no_redirect(request, *, timeout):
 
 def error_detail(error) -> str:
     try:
-        return " ".join(error.read().decode("utf-8", "replace").split())[:DETAIL_LIMIT]
+        return " ".join(error.read(MAX_PROBE_BYTES).decode("utf-8", "replace").split())[:DETAIL_LIMIT]
     except Exception:  # noqa: BLE001
         return ""
 
@@ -76,7 +77,7 @@ def probe_json(url: str, *, timeout: float = 0.5) -> tuple[int | None, dict | No
     try:
         with _urlopen_no_redirect(request, timeout=timeout) as resp:
             status = getattr(resp, "status", 200)
-            data = json.loads(resp.read().decode("utf-8", "replace"))
+            data = json.loads(resp.read(MAX_PROBE_BYTES).decode("utf-8", "replace"))
             return status, data if isinstance(data, dict) else None
     except urllib.error.HTTPError as error:
         status = error.code

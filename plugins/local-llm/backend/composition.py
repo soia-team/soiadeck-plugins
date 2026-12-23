@@ -25,11 +25,21 @@ from .adapters.write_gate import GATE
 from .domain.download_tasks import bind_download_tasks, read_download_tasks
 from .domain.rescan_coordinator import shared_rescan_coordinator
 from .host.commands import CommandRunnerAdapter
-from .host.hardware import FitCalculatorAdapter, GpuProbeAdapter, HardwareProfileAdapter, storage_machine_key
+from .host.hardware import (
+    FitCalculatorAdapter,
+    GpuProbeAdapter,
+    HardwareProfileAdapter,
+    storage_machine_key,
+)
 from .host.model_files import AssetFilesystemAdapter, ModelDetailLogAdapter
 from .host.process_control import ProcessControlAdapter
 from .host.processes import InferenceSnapshotAdapter, RuntimeGenerationAdapter
-from .host.serve_config import ModelPathsAdapter, ServeConfigAdapter, model_key, service_rows
+from .host.serve_config import (
+    ModelPathsAdapter,
+    ServeConfigAdapter,
+    model_key,
+    service_rows,
+)
 from .lifecycle import Lifecycle
 from .runtime_context import RuntimeContext
 from .service.base_env_service import BaseEnvService

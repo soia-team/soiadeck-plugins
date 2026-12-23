@@ -18,7 +18,7 @@ def process_arg(tokens, start, flags, required):
         value = None
         if token in flags:
             if index + 1 >= len(tokens):
-                return None, "进程模型参数缺少路径"
+                return None, "uninstall.process_unclear"
             value = tokens[index + 1]
             next_index = index + 2
         else:
@@ -31,14 +31,14 @@ def process_arg(tokens, start, flags, required):
         if value is None:
             continue
         if not value:
-            return None, "进程模型参数缺少路径"
+            return None, "uninstall.process_unclear"
         if next_index < len(tokens) and not tokens[next_index].startswith("-"):
-            return None, "进程模型路径无法可靠解析"
+            return None, "uninstall.process_unclear"
         found.append(value)
     if len(found) > 1:
-        return None, "进程包含重复模型参数"
+        return None, "uninstall.process_unclear"
     if not found:
-        return (None, "进程缺少主模型路径") if required else (None, None)
+        return (None, "uninstall.process_unclear") if required else (None, None)
     return found[0], None
 
 
@@ -46,7 +46,7 @@ def inference_args(command):
     try:
         tokens = shlex.split(command, posix=True)
     except ValueError:
-        return None, "进程命令行无法可靠解析"
+        return None, "uninstall.process_unclear"
     if not tokens:
         return None, None
     launcher = os.path.basename(tokens[0])
@@ -86,7 +86,7 @@ def inference_args(command):
             "omlx ",
         )
         return (
-            (None, "推理进程使用了无法可靠展开的启动包装器")
+            (None, "uninstall.process_unclear")
             if any(marker in command for marker in markers)
             else (None, None)
         )
@@ -116,13 +116,13 @@ def checked_process_state(target):
             env=current().child_env(LC_ALL="C", LANG="C"),
         )
     except Exception:  # noqa: BLE001
-        return "unknown", "无法读取最新推理进程状态"
+        return "unknown", "uninstall.process_list_unreadable"
     if result.returncode != 0:
-        return "unknown", f"推理进程探测失败（退出码 {result.returncode}）"
+        return "unknown", "uninstall.process_list_unreadable"
     if not isinstance(result.stdout, str) or not isinstance(result.stderr, str):
-        return "unknown", "推理进程探测输出类型异常"
+        return "unknown", "uninstall.process_list_unreadable"
     if result.stderr.strip() or "\ufffd" in result.stdout:
-        return "unknown", "推理进程探测输出无法可靠解析"
+        return "unknown", "uninstall.process_list_unreadable"
 
     references = []
     for line in result.stdout.splitlines():
@@ -130,7 +130,7 @@ def checked_process_state(target):
             continue
         parsed = _PS_LINE.fullmatch(line)
         if not parsed:
-            return "unknown", "推理进程列表无法可靠解析"
+            return "unknown", "uninstall.process_list_unreadable"
         args, error = inference_args(parsed.group(2))
         if error:
             return "unknown", error
@@ -141,13 +141,13 @@ def checked_process_state(target):
             if value is None:
                 continue
             if not os.path.isabs(value):
-                return "unknown", "推理进程使用了非绝对模型路径"
+                return "unknown", "uninstall.process_unclear"
             try:
                 real = os.path.realpath(value)
             except (OSError, ValueError):
-                return "unknown", "推理进程模型路径无法确认"
+                return "unknown", "uninstall.process_unclear"
             if not os.path.isabs(real):
-                return "unknown", "推理进程模型路径无法确认"
+                return "unknown", "uninstall.process_unclear"
             references.append((role, real))
 
     for role, reference in references:
@@ -163,11 +163,11 @@ def aria2_state(path):
             path, topdown=True, onerror=errors.append, followlinks=False
         ):
             if any(name.endswith(".aria2") for name in dirs + files):
-                return True, "模型目录中仍有 .aria2 未完成标记"
+                return True, "uninstall.marker_found"
     except OSError:
-        return None, "无法确认模型目录中的下载标记"
+        return None, "uninstall.marker_unreadable"
     if errors:
-        return None, "无法确认模型目录中的下载标记"
+        return None, "uninstall.marker_unreadable"
     return False, None
 
 

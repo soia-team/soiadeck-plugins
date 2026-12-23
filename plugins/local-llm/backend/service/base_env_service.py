@@ -6,6 +6,7 @@ import shlex
 import sys
 import time
 
+from ..messages import say
 from ..read_models.base_env_row import (
     method_rows,
     normalize_package_name,
@@ -62,8 +63,8 @@ class BaseEnvService:
                 continue
             t = self._probe.base_tool(exe)
             if not apple_silicon and key == "brew":
-                why = "Homebrew，装 llama.cpp / ollama 用"
-            t.update({"name": key, "why": why, "home": home})
+                why = "tool.brew_gguf"
+            t.update({"name": key, **say("why", why), "home": home})
             tools[key] = t
 
         venv = self._probe.mlx_venv() if include_pip else ""
@@ -103,7 +104,7 @@ class BaseEnvService:
                         "engine": n,
                         "needs": m.get("manager"),
                         "home": m.get("home"),
-                        "alt": m.get("alt"),
+                        **say("alt", m.get("alt")),
                     }
                 )
 
@@ -115,7 +116,7 @@ class BaseEnvService:
             "methods": methods,
             "ready_methods": ready_ids,
             "blocked_engines": blocked,
-            "summary": summary(methods, blocked),
+            **summary(methods, blocked),
             "venv": {
                 "path": venv,
                 "exists": venv_ok,

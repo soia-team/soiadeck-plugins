@@ -7,7 +7,6 @@ import os
 
 from ..runtime_context import expand_user
 
-
 _LOG = logging.getLogger("local_llm.runtime.omlx_probe")
 
 _STATE_RANK = {"stopped": 0, "loading": 1, "running": 2}

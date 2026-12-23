@@ -7,12 +7,7 @@ import threading
 import time
 
 from ..domain.rescan_coordinator import RescanCoordinator
-from ..service.model_trust_policy import (
-    apply_target_update,
-    build_target as build_trust_remote_code_target,
-    has_custom_code as detect_custom_code,
-    trust_remote_code_state,
-)
+from ..messages import Message, fields, say
 from ..ports.asset_filesystem import AssetFilesystemPort
 from ..ports.fit_calculator import FitCalculatorPort
 from ..ports.gguf_reader import GgufReaderPort
@@ -41,6 +36,8 @@ from ..read_models.model_list import (
     compose_model_row,
     download_progress_for,
 )
+from ..redaction import redact_line
+from ..runtime_context import expand_user
 from ..service.model_ownership import model_path_keys, real_model_path
 from ..service.model_runtime_helpers import (
     claim_running_by_served_model,
@@ -56,13 +53,17 @@ from ..service.model_runtime_helpers import (
     resolve_scan_dirs,
     runtime_cache_needs_probe,
 )
+from ..service.model_trust_policy import (
+    apply_target_update,
+    trust_remote_code_state,
+)
+from ..service.model_trust_policy import build_target as build_trust_remote_code_target
+from ..service.model_trust_policy import has_custom_code as detect_custom_code
 from ..service.omlx_runtime_probe import collect_omlx_state
-from ..runtime_context import expand_user
-
 
 _LOG = logging.getLogger("local_llm.runtime")
 
-ASSET_SCAN_VERSION = 5
+ASSET_SCAN_VERSION = 6
 
 SSE_DEADLINE = 120
 
@@ -143,7 +144,7 @@ class ModelRuntimeService:
             return "omlx"
         if fmt == "GGUF":
             return "llama.cpp"
-        return "mlx 系"
+        return "mlx"
 
     def _asset_entries(self):
         out, errs, seen = [], [], set()
@@ -155,7 +156,7 @@ class ModelRuntimeService:
                 continue
             except OSError as e:
                 log_dir_scan_error(root, e)
-                errs.append(f"无法读取 {root}: {e}")
+                errs.append(str(root))
                 continue
             for name, path, kind, _layout in models:
                 if name == "gguf" or name in seen:
@@ -170,7 +171,7 @@ class ModelRuntimeService:
                     )
                 )
         collect_gguf_assets(self._paths, self._fs, out, seen)
-        return out, ("；".join(errs) if errs else "")
+        return out, (Message("scan.unreadable", paths=", ".join(errs)) if errs else None)
 
     def _supports_thinking(self, path):
         return "enable_thinking" in self._fs.read_text(
@@ -254,14 +255,14 @@ class ModelRuntimeService:
             "role": None,
             "config": None,
             "port": None,
-            "usage_note": info.get("usage", "未登记"),
+            "usage_note": info.get("usage"),
             "accel": info.get("accel")
             or (
-                "MTP 多 token 预测"
+                "mtp"
                 if name.endswith("-mtp")
-                else "draft 模型（投机解码用）"
+                else "draft"
                 if "DFlash" in name
-                else "无"
+                else "none"
             ),
             "config_summary": summary,
             "expected_engine": expected,
@@ -635,7 +636,7 @@ class ModelRuntimeService:
         return {
             "models": models,
             "count": len(models),
-            "error": meta.get("error"),
+            **fields("error", meta.get("error")),
             "gpu_limit_bytes": gl.get("bytes") if gpu_supported else None,
             "gpu_limit_human": gl.get("human") if gpu_supported else None,
             "fleet_runtime_generation": self._gen.fleet_generation(
@@ -687,7 +688,7 @@ class ModelRuntimeService:
             return {
                 "models": [],
                 "count": 0,
-                "error": meta["error"],
+                **fields("error", meta["error"]),
                 "gpu_limit_bytes": gl.get("bytes") if gpu_supported else None,
                 "gpu_limit_human": gl.get("human") if gpu_supported else None,
                 "source": "live",
@@ -758,7 +759,7 @@ class ModelRuntimeService:
             }
         log_path, note = self._log.find_log(d)
         d["log_file"] = os.path.basename(log_path) if log_path else None
-        d["log_note"] = note
+        d.update(fields("log_note", note))
         d["log"] = self._log.tail(log_path, 100) if log_path else ""
         d["requests"] = self._log.recent_requests(log_path) if log_path else []
         return d
@@ -778,11 +779,11 @@ class ModelRuntimeService:
             "reply_excerpt": None,
         }
         if not port:
-            return 400, {**base, "error": f"配置 {config} 没有解析到端口"}
+            return 400, {**base, **say("error", "test.no_port", config=config)}
         if self._snap.port_listening(port) is False:
             return 200, {
                 **base,
-                "error": f"端口 {port} 未监听——服务未启动，或权重仍在加载（60-180 秒）",
+                **say("error", "test.not_listening", port=port),
             }
         model = (
             spec.get("model_id")
@@ -792,7 +793,7 @@ class ModelRuntimeService:
         if not model:
             return 200, {
                 **base,
-                "error": "拿不到模型的本地完整路径（传别名会被当 HF 仓名联网解析）",
+                **say("error", "test.no_model_id"),
             }
         base["model"] = model
         payload = {
@@ -800,7 +801,7 @@ class ModelRuntimeService:
             "messages": [
                 {
                     "role": "user",
-                    "content": "请从 1 数到 60，只输出数字和空格，不要其它内容。",
+                    "content": "Count from 1 to 60. Output only the numbers, separated by spaces.",
                 }
             ],
             "max_tokens": 64,
@@ -817,13 +818,13 @@ class ModelRuntimeService:
                 **base,
                 "http_status": e.status,
                 "latency_ms": round((time.monotonic() - t0) * 1000),
-                "error": f"HTTP {e.status}: {e.detail[:200]}".strip(),
+                **say("error", "test.http_status", status=e.status, detail=redact_line(e.detail)),
             }
         except Exception as e:  # noqa: BLE001
             return 200, {
                 **base,
                 "latency_ms": round((time.monotonic() - t0) * 1000),
-                "error": f"{type(e).__name__}: {e}",
+                **say("error", "test.failed", detail=redact_line(f"{type(e).__name__}: {e}")),
             }
         latency = time.monotonic() - t0
         if not reply and not think and not done:
@@ -836,7 +837,7 @@ class ModelRuntimeService:
                 "http_status": status,
                 "latency_ms": round(latency * 1000),
                 "ttft_ms": None if ttft is None else round(ttft * 1000),
-                "error": "服务回了 200 但没有任何内容",
+                **say("error", "test.empty_answer"),
             }
         if not reply and think:
             reply = think[:200]
@@ -850,7 +851,7 @@ class ModelRuntimeService:
             "tok_s": round(done / gen, 1) if done and done >= 8 and gen > 0 else None,
             "completion_tokens": done,
             "reply_excerpt": " ".join(reply.split())[:120],
-            "error": None,
+            **say("error", None),
         }
 
     def _parse_plain_completion(self, url, payload):

@@ -6,7 +6,9 @@ import time
 
 from ..domain.market_tasks import MARKET_DEFAULT_TASKS
 from ..dto.market_search_response import MarketSearchResponse
+from ..messages import Message, fields, say, text
 from ..read_models.engine_row import hw_is_apple_silicon
+from ..read_models.fit_projection import context_note
 from ..read_models.market_row import from_cache_row, page_url
 
 MARKET_MERGE_FETCH_CAP = 300
@@ -19,10 +21,10 @@ _VENDOR_CONVERT_HINT = re.compile(
 def vendor_kind(slug, names, org_type=None):
     hit = sum(1 for n in (names or []) if _VENDOR_CONVERT_HINT.search(n or ""))
     if names and hit >= max(2, len(names) * 0.6):
-        return "convert", f"{hit}/{len(names)} 个模型名带量化/格式后缀"
+        return "convert", f"quantized_names:{hit}/{len(names)}"
     if org_type:
-        return "community", f"魔搭组织 Type={org_type}（未验证含义）"
-    return "community", "没有可判的特征"
+        return "community", f"modelscope_type:{org_type}"
+    return "community", "no_evidence"
 
 
 class MarketSearchService:
@@ -65,14 +67,6 @@ class MarketSearchService:
                 row = next((r for r in curve if r.get("default")), curve[0])
                 limit = self._hw.gpu_limit()
                 used_basis = basis or "mlx-config"
-                cap_label = (
-                    "GPU 可用上限"
-                    if limit.get("memory_kind") == "unified"
-                    else "可用内存/显存估算上限"
-                )
-                cap_short = (
-                    "可用" if limit.get("memory_kind") == "unified" else "估算上限"
-                )
                 return {
                     "label": row["fit"],
                     "pct": row["pct"],
@@ -80,10 +74,7 @@ class MarketSearchService:
                     "ctx": row["ctx"],
                     "need_bytes": row.get("need_bytes"),
                     "need_human": row.get("need_human"),
-                    "note": (
-                        f"{row['label']} 上下文下约需 {row['need_human']}，占{cap_label}"
-                        f" {row['pct']}%（{cap_short} {limit['human']}；权重+KV cache+激活+800M 框架开销）"
-                    ),
+                    **context_note(row, limit["human"], limit.get("memory_kind") == "unified"),
                     "fit_curve": curve,
                     "max_ctx": max_ctx,
                     "max_ctx_human": self._fit.max_ctx_human(max_ctx),
@@ -218,14 +209,12 @@ class MarketSearchService:
             sources=[
                 {
                     "id": "cache",
-                    "name": "本地缓存",
+                    "name": text("source.cache"),
                     "ok": True,
                     "ms": None,
-                    "error": None,
+                    **say("error", None),
                     "total": None,
-                    "note": f"本地缓存，{max(1, oldest // 60)} 分钟前抓的",
-                    "note_code": "cache_age",
-                    "note_args": {"minutes": max(1, oldest // 60)},
+                    **say("note", "cache_age", minutes=max(1, oldest // 60)),
                 }
             ],
             has_more=len(rows) >= req.limit,
@@ -319,7 +308,7 @@ class MarketSearchService:
                     results[sid] = {
                         "ok": False,
                         "ms": None,
-                        "error": self._http.market_err_text(e),
+                        "error": self._http.describe_failure(e),
                         "rows": [],
                         "total": None,
                         "note": None,
@@ -371,7 +360,7 @@ class MarketSearchService:
                 results[sid] = {
                     "ok": False,
                     "ms": None,
-                    "error": f"超时（{self._http.timeout}s）",
+                    "error": Message("provider.market.source_timeout", seconds=self._http.timeout),
                     "rows": [],
                     "total": None,
                     "note": None,
@@ -385,12 +374,12 @@ class MarketSearchService:
             sources.append(
                 {
                     "id": sid,
-                    "name": "HuggingFace" if sid == "hf" else "魔搭",
+                    "name": text(f"source.{sid}"),
                     "ok": meta["ok"],
                     "ms": meta["ms"],
-                    "error": meta["error"],
+                    **fields("error", meta["error"]),
                     "total": meta["total"],
-                    "note": meta["note"],
+                    **fields("note", meta["note"]),
                 }
             )
             if meta["ok"] and meta["raw"] >= want:
@@ -419,11 +408,7 @@ class MarketSearchService:
         if req.fit:
             for srow in sources:
                 if srow["id"] == "ms" and srow["ok"]:
-                    note = "魔搭的搜索结果不带模型大小，按适配档筛会把这一家整个排除"
-                    srow["note"] = (
-                        f"{srow['note']}；{note}" if srow.get("note") else note
-                    )
-                    srow["note_code"] = "ms_no_size"
+                    srow.update(say("note", "ms_no_size"))
             if req.source == "ms" and not models:
                 has_more = False
         out = MarketSearchResponse(

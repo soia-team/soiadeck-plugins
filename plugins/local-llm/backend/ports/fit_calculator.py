@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from typing import Protocol
 from collections.abc import Sequence
+from typing import Protocol
 
 
 class FitCalculatorPort(Protocol):
     tiers: Sequence[tuple]
-    """`FIT_TIERS`：((阈值百分比 | None, 档名), …)，末项无条件命中。"""
+    """Ordered (percent limit or None, verdict code) pairs; the last always matches."""
 
     comfort_pct: int
-    """"跑得舒服"的线（= 合适档上限）。多量化档选档用它，不另写数字。"""
+    """Upper limit of the comfortable range."""
 
     default_ctx: int
-    """默认上下文档（界面高亮那一行）。"""
+    """Context size a page highlights."""
 
     def label(self, pct) -> str: ...
 

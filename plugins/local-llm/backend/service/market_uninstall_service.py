@@ -3,17 +3,13 @@ from __future__ import annotations
 import os
 import shutil
 
+from ..messages import Message, fields, say
 from ..read_models.local_install import blocked_row, local_row
 
 UNINSTALL_BLOCKED_CODE = "provider.model.uninstall_blocked"
 
-_UNINSTALL_WHY = {
-    "running": "正在运行或加载，得先停止才能卸载",
-    "loading": "正在运行或加载，得先停止才能卸载",
-    "referenced": "正被运行中的模型当作草稿模型引用，得先停掉引用它的模型",
-    "downloading": "还在下载，得先取消下载才能卸载",
-    "unknown": "状态未知，确认不了它没在用；先「重扫目录」拿到确定状态",
-}
+
+_BLOCKING = frozenset({"running", "loading", "referenced", "downloading", "unknown"})
 
 
 class MarketUninstallService:
@@ -33,13 +29,13 @@ class MarketUninstallService:
         body = {
             "error": UNINSTALL_BLOCKED_CODE,
             "code": UNINSTALL_BLOCKED_CODE,
-            "reason": reason,
+            **fields("reason", reason),
             "state": state,
             "path": path,
             **extra,
         }
-        if detail and detail != reason:
-            body["detail"] = detail
+        if detail is not None and detail.code != reason.code:
+            body.update(fields("detail", detail))
         return 409, body
 
     def active_target_conflict(self, target):
@@ -48,13 +44,13 @@ class MarketUninstallService:
                 continue
             task_target = task.get("target")
             if not isinstance(task_target, str) or not os.path.isabs(task_target):
-                return task, "活动下载任务的目标路径无法确认"
+                return task, Message("uninstall.target_unclear")
             try:
                 canonical = os.path.realpath(task_target)
             except (OSError, ValueError):
-                return task, "活动下载任务的目标路径无法确认"
+                return task, Message("uninstall.target_unclear")
             if canonical == target:
-                return task, _UNINSTALL_WHY["downloading"]
+                return task, Message("uninstall.downloading")
         return None, None
 
     def local_info(self, rid):
@@ -82,14 +78,14 @@ class MarketUninstallService:
             if aria2 is not False:
                 state = "downloading" if aria2 else "unknown"
                 blocked_reason = (
-                    _UNINSTALL_WHY[state]
+                    Message(f"uninstall.{state}")
                     if aria2
-                    else (aria2_reason or _UNINSTALL_WHY["unknown"])
+                    else Message(aria2_reason or "uninstall.unknown")
                 )
             else:
                 state, proc_reason = self._proc.checked_process_state(path)
                 blocked_reason = (
-                    _UNINSTALL_WHY.get(state) or proc_reason
+                    Message(f"uninstall.{state}") if state in _BLOCKING else Message(proc_reason or "uninstall.unknown")
                     if state != "stopped"
                     else None
                 )
@@ -97,7 +93,7 @@ class MarketUninstallService:
         if not unchanged:
             state = "unknown"
             blocked_reason = (
-                _UNINSTALL_WHY["unknown"] if not drift_reason else drift_reason
+                Message("uninstall.unknown") if not drift_reason else drift_reason
             )
         try:
             mtime = int(os.path.getmtime(path))
@@ -122,19 +118,19 @@ class MarketUninstallService:
             except Exception:  # noqa: BLE001
                 allowed = []
             if target_code in ("invalid_name", "not_found"):
-                return 400, {"error": target_reason, "allowed": allowed}
+                return 400, {**fields("error", target_reason), "allowed": allowed}
             return self._blocked_response(
                 target_reason, state="unknown", allowed=allowed
             )
         path = target["path"]
         total = self._dirs.dir_bytes(path)
-        size = self._hw.human_size(total) if total else "未知大小"
+        size = self._hw.human_size(total) if total else None
 
         with self._tasks.lock:
             task, conflict_reason = self.active_target_conflict(path)
             if task:
                 return self._blocked_response(
-                    _UNINSTALL_WHY["downloading"],
+                    Message("uninstall.downloading"),
                     state="downloading",
                     path=path,
                     detail=conflict_reason,
@@ -144,36 +140,36 @@ class MarketUninstallService:
             if aria2 is not False:
                 blk_state = "downloading" if aria2 else "unknown"
                 return self._blocked_response(
-                    _UNINSTALL_WHY[blk_state],
+                    Message(f"uninstall.{blk_state}"),
                     state=blk_state,
                     path=path,
-                    detail=aria2_reason,
+                    detail=Message(aria2_reason) if aria2_reason else None,
                 )
             state, state_reason = self._proc.checked_process_state(path)
             if state == "unknown":
                 return self._blocked_response(
-                    _UNINSTALL_WHY["unknown"],
+                    Message("uninstall.unknown"),
                     state="unknown",
                     path=path,
-                    detail=state_reason,
+                    detail=Message(state_reason) if state_reason else None,
                 )
             if state == "referenced":
                 return self._blocked_response(
-                    _UNINSTALL_WHY["referenced"],
+                    Message("uninstall.referenced"),
                     state="referenced",
                     path=path,
                 )
             if state != "stopped":
-                blk_state = state if state in _UNINSTALL_WHY else "running"
+                blk_state = state if state in _BLOCKING else "running"
                 return self._blocked_response(
-                    _UNINSTALL_WHY[blk_state],
+                    Message(f"uninstall.{blk_state}"),
                     state=blk_state,
                     path=path,
                 )
             unchanged, drift_reason = self._dirs.target_unchanged(name, target)
             if not unchanged:
                 return self._blocked_response(
-                    _UNINSTALL_WHY["unknown"],
+                    Message("uninstall.unknown"),
                     state="unknown",
                     path=path,
                     detail=drift_reason,
@@ -181,7 +177,7 @@ class MarketUninstallService:
             try:
                 shutil.rmtree(path)
             except OSError as e:
-                return 400, {"error": f"删不掉：{e}", "path": path}
+                return 400, {**say("error", "uninstall.delete_failed", detail=type(e).__name__), "path": path}
         self._cache.clear()
         refreshed = False
         try:

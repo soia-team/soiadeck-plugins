@@ -143,7 +143,9 @@ class ReadInterfaces(unittest.TestCase):
         self.assertEqual(history["window_runtime_s"], 540)
         self.assertEqual(max(point["rss_peak"] for point in history["points"]), 300.0)
         self.assertEqual((history["test_stats"]["count"], history["test_stats"]["ok"]), (2, 1))
-        self.assertEqual({event["kind"] for event in history["events"]}, {"stop", "fail"})
+        events = {event["kind"]: event for event in history["events"]}
+        self.assertEqual(set(events), {"stop", "fail"})
+        self.assertEqual((events["stop"]["note_code"], events["stop"]["note_args"]), ("event.ran_for", {"seconds": 540}))
         self.assertNotIn("gpu_series", history)
         self.assertNotIn("gpu_avg", history["points"][0])
         series = plugin.get("/history/models?names=A,B")[1]["series"]
@@ -203,10 +205,28 @@ class ReadInterfaces(unittest.TestCase):
         with sqlite3.connect(self.machine.database) as db:
             self.assertEqual(db.execute("SELECT repo_id FROM t_llm_market_models").fetchall(), [("org/Tiny-4bit",)])
         db.close()
-        broken = plugin.get("/market/search?q=other&source=ms&fmt=all")[1]
-        self.assertFalse(broken["sources"][0]["ok"])
+        self.assertEqual(document["sources"][0]["note_code"], "hf_no_total")
+        broken = plugin.get("/market/search?q=other&source=ms&fmt=all")[1]["sources"][0]
+        self.assertEqual(
+            (broken["ok"], broken["error_code"], broken["error_args"]),
+            (False, "provider.market.source_http_error", {"status": 404}),
+        )
+        invalid = plugin.get("/market/model?id=none")[1]
+        self.assertEqual(invalid["error_code"], "provider.market.invalid_repository_id")
         self.assertEqual(plugin.get("/market/tasks")[1], {"tasks": []})
         self.assertTrue(plugin.get("/market/tasks-list")[1]["tasks"])
+
+    def test_an_oversized_market_answer_is_refused_instead_of_held(self):
+        filler = "x" * (9 << 20)
+        mirror = FakeServer({"/api/models": [{"id": "org/Tiny", "tags": [filler]}]})
+        self.addCleanup(mirror.close)
+        self.machine.context["env"] = {"SOIADECK_LLM_HF_BASE": mirror.url}
+        plugin = self.machine.start()
+        source = plugin.get("/market/search?q=tiny&source=hf&fmt=all")[1]["sources"][0]
+        self.assertEqual(
+            (source["ok"], source["error_code"], source["error_args"]),
+            (False, "provider.market.source_answer_too_large", {"megabytes": 8}),
+        )
 
     def test_directory_probe_reports_each_directory_and_creates_none(self):
         self.machine.add_model("Alpha")

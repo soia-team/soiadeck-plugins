@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import os
 import platform
 import re
@@ -10,7 +9,9 @@ import shutil
 import sys
 import threading
 import time
+from collections import OrderedDict
 
+from ..messages import Message, say
 from ..runtime_context import current
 from .commands import run
 
@@ -58,10 +59,7 @@ HW_SUPPORTED = HW_PLATFORM == "darwin"
 
 LOW_MEMORY_THRESHOLD_BYTES = 8 << 30
 
-HW_UNSUPPORTED_NOTE = (
-    f"适配判定目前只支持 macOS 和 Linux（当前 {HW_PLATFORM}）。"
-    "无法读取可用内存或显存，所以这里不给判定。模型大小、格式、下载这些照常可用。"
-)
+HW_UNSUPPORTED_NOTE = Message("budget.unsupported", platform=HW_PLATFORM)
 
 
 def is_apple_silicon() -> bool:
@@ -171,7 +169,7 @@ def vram_bytes() -> int | None:
     return _vram_cache[0]
 
 
-FIT_TIERS = ((35, "宽裕"), (55, "合适"), (75, "紧张"), (None, "超限"))
+FIT_TIERS = ((35, "roomy"), (55, "fits"), (75, "tight"), (None, "over"))
 
 _KV_ELEM_BYTES = 2
 _ACT_BYTES_PER_HIDDEN = 4
@@ -201,13 +199,13 @@ def gpu_limit():
             out = run(["sysctl", "-n", "iogpu.wired_limit_mb"], timeout=5).strip()
             mb = int(out) if out.isdigit() else 0
             if mb > 0:
-                limit, src = mb * (1 << 20), f"sysctl iogpu.wired_limit_mb={mb}"
+                limit, src = mb * (1 << 20), Message("budget.wired_limit", megabytes=mb)
             elif total > _GPU_LIMIT_BIG_MEM:
-                limit, src = total - (total // 8) * 2, "macOS 默认：总内存 − 2/8"
+                limit, src = total - (total // 8) * 2, Message("budget.unified_large")
             elif total:
-                limit, src = int(total * 0.75), "macOS 默认：总内存 × 75%"
+                limit, src = int(total * 0.75), Message("budget.unified_small")
             else:
-                limit, src = 0, "读不到 hw.memsize"
+                limit, src = 0, Message("budget.unknown_memory")
             _gpu_limit_cache[0] = {
                 "bytes": limit,
                 "human": human_size(limit) if limit else None,
@@ -228,11 +226,11 @@ def gpu_limit():
         avail = available_mem()
         vram = vram_bytes()
         if vram and vram > 0:
-            limit, src = vram, f"估算：独立显存 {human_size(vram)}"
+            limit, src = vram, Message("budget.vram", size=human_size(vram))
         elif avail and avail > 0:
-            limit, src = avail, f"估算：可用内存 {human_size(avail)}"
+            limit, src = avail, Message("budget.available", size=human_size(avail))
         elif total and total > 0:
-            limit, src = int(total * 0.5), "估算：系统内存 × 50%（未探测到独立显存）"
+            limit, src = int(total * 0.5), Message("budget.half")
         else:
             _gpu_limit_cache[0] = {
                 "bytes": 0,
@@ -366,22 +364,14 @@ def machine_fit(nbytes):
     if not nbytes or not limit["bytes"]:
         return None
     pct = round(nbytes / limit["bytes"] * 100)
-    if limit.get("memory_kind") == "unified":
-        note = (
-            f"约占 GPU 可用上限 {pct}%（可用 {limit['human']}，"
-            f"总内存 {human_size(total)}；只按权重估算，未含 KV cache）"
-        )
-    else:
-        note = (
-            f"约占可用内存/显存估算上限 {pct}%（估算上限 {limit['human']}，"
-            f"系统内存 {human_size(total)}；只按权重估算，未含 KV cache）"
-        )
+    code = "fit.unified" if limit.get("memory_kind") == "unified" else "fit.estimated"
     return {
         "label": fit_label(pct),
         "pct": pct,
         "basis": "size-only",
-        "note": note,
+        **say("note", code, pct=pct, limit=limit["human"], total=human_size(total)),
     }
+
 
 def gpu_pct():
     ig = run(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"], timeout=8)
@@ -399,7 +389,7 @@ def chip_name() -> str:
         _chip[0] = ""
     if _chip[0] is None:
         out = run(["sysctl", "-n", "machdep.cpu.brand_string"], timeout=5)
-        _chip[0] = out if out and "<error" not in out else "未知芯片"
+        _chip[0] = out if out and "<error" not in out else ""
     return _chip[0]
 
 

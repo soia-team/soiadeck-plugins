@@ -4,6 +4,7 @@ import time
 
 from ..adapters.gguf_reader import arch_from_config
 from ..adapters.market_http import http_json, modelscope_base_url
+from ..messages import Message
 from ..read_models.market_row import engines_for, page_url, quant_bits
 
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
@@ -52,7 +53,7 @@ class ModelScopeClientAdapter:
         sort_by = MS_SORT.get(sort)
         if sort_by is None:
             sort_by = "Default"
-            note = "魔搭没有按点赞排序，这一家用的是默认排序"
+            note = Message("ms_no_likes_sort")
         body = {
             "PageSize": limit,
             "PageNumber": max(1, page),
@@ -139,7 +140,7 @@ class ModelScopeClientAdapter:
     def detail(self, rid, *, local_info):
         path, _, name = rid.partition("/")
         if not path or not name:
-            raise ValueError(f"id 不是 Path/Name 形式: {rid!r}")
+            raise ValueError(f"not an owner/name id: {rid!r}")
         d = http_json(
             f"{modelscope_base_url()}/api/v1/models/{path}/{name}/repo/files?Recursive=true"
         )

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
 import sqlite3
+from collections.abc import Iterable, Sequence
 from typing import Any
 
-from .schema import HISTORY_TABLES, HISTORY_TIME_COLUMNS, MODEL_CATALOG_DOMAIN, PLUGIN_ID
+from .schema import (
+    HISTORY_TABLES,
+    HISTORY_TIME_COLUMNS,
+    MODEL_CATALOG_DOMAIN,
+    PLUGIN_ID,
+)
 
 _MODEL_COLUMNS = (
     "name", "path", "size_bytes", "size_human", "format", "quant_bits", "quant_label", "model_type",

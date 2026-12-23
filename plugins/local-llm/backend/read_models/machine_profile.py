@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from ..messages import fields
+
+
 def tier_rows(total_bytes, fit_tiers, human_size):
     out = []
     for limit, label in fit_tiers:
@@ -52,13 +55,13 @@ def machine_body(
         "vram_human": limit.get("vram_human"),
         "low_memory": bool(limit.get("low_memory")),
         "fit_supported": bool(limit.get("supported")),
-        "fit_unsupported_note": (None if limit.get("supported") else unsupported_note),
+        **fields("fit_unsupported_note", None if limit.get("supported") else unsupported_note),
         "chip": chip,
         "mem_bytes": mem or None,
         "mem_human": mem_human,
         "gpu_limit_bytes": limit["bytes"] or None,
         "gpu_limit_human": limit["human"],
-        "gpu_limit_source": limit["source"],
+        **fields("gpu_limit_source", limit["source"]),
         "machine_key": machine_key,
         "gpu_cores": gpu_cores,
         "disk_free_bytes": disk_free,

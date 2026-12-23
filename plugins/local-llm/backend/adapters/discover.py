@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shlex
 import socket
 import tempfile
 import urllib.request
+from pathlib import Path
 
 from ..domain.trust_remote_code import digests_match
 from ..ports.model_code_digest import ModelCodeDigestError
@@ -23,6 +23,7 @@ _LOG = logging.getLogger("local_llm.runtime")
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 HF_CACHE_PREFIX = "models--"
+_MAX_ANSWER = 1 << 20
 
 
 class ModelBasePortMissingError(RuntimeError):
@@ -289,7 +290,7 @@ def running_ports(existing_ports: dict | None = None) -> dict:
             with socket.create_connection(("127.0.0.1", port), timeout=0.05):
                 pass
             with _LOCAL_OPENER.open(f"http://127.0.0.1:{port}/v1/models", timeout=0.8) as reply:
-                rows = json.loads(reply.read()).get("data", [])
+                rows = json.loads(reply.read(_MAX_ANSWER)).get("data", [])
         except (OSError, ValueError, AttributeError):
             continue
         for row in rows if isinstance(rows, list) else []:
@@ -498,7 +499,7 @@ def generate(force: bool = False, models_dirs=None):
     )
     doc = {
         "version": 1,
-        "_comment": "本地模型启动配置：由目录扫描生成，可手工编辑；在模型页重扫目录可重新生成",
+        "_comment": "Launch configurations found by scanning the model directories. Editable; rescan to rebuild.",
         "models_dirs": [str(d) for d in dirs],
         "models_dir": str(dirs[0]) if dirs else "",
         "configs": configs,

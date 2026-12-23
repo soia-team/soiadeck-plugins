@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from ..messages import say
+
+
 def is_mlx_only_engine(meta: dict | None) -> bool:
     """Return True when an engine exclusively serves MLX models."""
     formats = [str(f).strip().upper() for f in ((meta or {}).get("formats") or []) if f]
@@ -36,7 +39,7 @@ def engine_row(name, exe, meta, probed, version, pip):
         "manager": meta.get("manager"),
         "package": meta.get("package"),
         "formats": meta.get("formats") or [],
-        "desc": meta.get("desc"),
+        **say("desc", meta.get("desc")),
         "upgrade_command": upgrade,
     }
 
@@ -44,26 +47,26 @@ def engine_row(name, exe, meta, probed, version, pip):
 def accel_rows(ready, drafts):
     return [
         {
-            "name": "DFlash 投机解码",
+            **say("name", "accel.dflash.name"),
             "engine": "dflash",
             "ready": ready.get("dflash", False),
             "drafts": drafts,
-            "needs": "dflash 引擎 + 一个 draft 模型",
-            "note": (
-                f"本机的 draft：{'、'.join(drafts)}"
+            **say("needs", "accel.dflash.needs"),
+            **(
+                say("note", "accel.dflash.drafts", drafts=", ".join(drafts))
                 if drafts
-                else "本机还没有 draft 角色的模型，装了引擎也用不上"
+                else say("note", "accel.dflash.no_draft")
             ),
         },
         {
-            "name": "MTP 多 token 预测",
+            **say("name", "accel.omlx.name"),
             "engine": "omlx",
             "ready": ready.get("omlx", False),
-            "needs": "omlx 引擎 + 带 MTP 的模型权重",
-            "note": "模型侧要 -mtp 那类权重，普通量化版没有 MTP 头",
+            **say("needs", "accel.omlx.needs"),
+            **say("note", "accel.omlx.note"),
         },
     ]
 
 
 def venv_row(venv, exists, source, *, visible: bool = True):
-    return {"path": venv, "exists": exists, "source": source, "visible": visible}
+    return {"path": venv, "exists": exists, **say("source", source), "visible": visible}
