@@ -1,22 +1,25 @@
-import {
-  AreaChart,
-  Card,
-  EmptyState,
-  HStack,
-  Icon,
-  KeyValueList,
-  MonitorFrame,
-  Skeleton,
-  StatusWord,
-  Text,
-} from "@soiadeck/ui-system-ts";
+import { AreaChart, Card, EmptyState, Icon, KeyValueList, MonitorFrame, Skeleton, Text } from "@soiadeck/ui-system-ts";
 import { colorVars } from "@soiadeck/ui-system-ts/tokens.stylex";
 import { usePluginMessages } from "../../i18n";
 import { NetErrorRow } from "./NetErrorRow";
-import { clock, fmtBytes, fmtRate, jitterVerdict, pickTicks } from "./net-format";
-import { RANGES, type NetworkData } from "./use-network-data";
+import { NetLatency } from "./NetLatency";
+import { clock, fmtBytes, fmtRate, pickTicks } from "./net-format";
+import { RANGES, type NetworkData, type Translate } from "./use-network-data";
 
-const VERDICT_TONE = { ok: "ok", warn: "warn", bad: "danger", na: "neutral" } as const;
+/** Collection that began inside the selected range is stated, never drawn as zero. */
+function lateStartNote(hist: NetworkData["hist"], locale: string, t: Translate): string | null {
+  if (hist?.collected_since == null || hist.collected_since - hist.from_ts <= Math.max(hist.bucket_seconds * 2, 300)) {
+    return null;
+  }
+  return t("local-network.network.rate.since", {
+    time: new Date(hist.collected_since * 1000).toLocaleString(locale, {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  });
+}
 
 export function NetChartsSection({ data }: { data: NetworkData }) {
   const { t, locale } = usePluginMessages();
@@ -28,14 +31,29 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
   const times = isLive ? liveSeries.map((p) => clock(p.ts)) : (hist?.points ?? []).map((p) => clock(p.ts));
   const series = isLive
     ? [
-        { label: t("local-network.network.chart.down"), color: colorVars["--color-accent"], values: liveSeries.map((p) => p.down_kbps) },
-        { label: t("local-network.network.chart.up"), color: colorVars["--color-success"], values: liveSeries.map((p) => p.up_kbps) },
+        {
+          label: t("local-network.network.chart.down"),
+          color: colorVars["--color-accent"],
+          values: liveSeries.map((p) => p.down_kbps),
+        },
+        {
+          label: t("local-network.network.chart.up"),
+          color: colorVars["--color-success"],
+          values: liveSeries.map((p) => p.up_kbps),
+        },
       ]
     : [
-        { label: t("local-network.network.chart.down_avg"), color: colorVars["--color-accent"], values: (hist?.points ?? []).map((p) => p.down_avg) },
-        { label: t("local-network.network.chart.up_avg"), color: colorVars["--color-success"], values: (hist?.points ?? []).map((p) => p.up_avg) },
+        {
+          label: t("local-network.network.chart.down_avg"),
+          color: colorVars["--color-accent"],
+          values: (hist?.points ?? []).map((p) => p.down_avg),
+        },
+        {
+          label: t("local-network.network.chart.up_avg"),
+          color: colorVars["--color-success"],
+          values: (hist?.points ?? []).map((p) => p.up_avg),
+        },
       ];
-  const verdict = hist ? jitterVerdict(hist, t) : null;
   const legend = (
     <>
       {t("local-network.network.rate.legend_peak")} {fmtRate(isLive ? liveAgg.down.peak : hist?.peak_down_kbps)} /{" "}
@@ -45,18 +63,7 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
       {fmtRate(isLive ? liveAgg.up.avg : hist?.avg_up_kbps)}
     </>
   );
-  // Collection that began inside the selected range is stated, never drawn as zero.
-  const startedLate =
-    hist?.collected_since != null && hist.collected_since - hist.from_ts > Math.max(hist.bucket_seconds * 2, 300)
-      ? t("local-network.network.rate.since", {
-          time: new Date(hist.collected_since * 1000).toLocaleString(locale, {
-            month: "numeric",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        })
-      : null;
+  const startedLate = lateStartNote(hist, locale, t);
   const emptyChart = (
     <AreaChart
       series={[]}
@@ -101,66 +108,16 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
   }
 
   const latPoints = hist?.latency_points ?? [];
-  const latTicks = pickTicks(latPoints, (p) => clock(p.ts));
-  let latency;
-  if (isLive) {
-    latency = (
-      <Text as="div" type="supporting" color="secondary">
-        {t("local-network.network.latency.live_empty", { value: n?.latency_ms == null ? "–" : `${n.latency_ms} ms` })}
-      </Text>
-    );
-  } else if (loadingHist) {
-    latency = <Skeleton w="100%" h={150} r={10} />;
-  } else if (!latPoints.length) {
-    latency = (
-      <EmptyState isCompact icon={<Icon name="chart" size="lg" />} title={t("local-network.network.latency.empty")} data-testid="net-latency-empty" />
-    );
-  } else {
-    latency = (
-      <>
-        <AreaChart
-          height={150}
-          series={[{ label: t("local-network.network.latency.series"), color: colorVars["--color-icon-purple"], values: latPoints.map((p) => p.ms_avg) }]}
-          fmt={(v) => `${Math.round(v)} ms`}
-          labels={latTicks}
-          times={latPoints.map((p) => clock(p.ts))}
-          ariaLabel={t("local-network.network.latency.chart_label")}
-        />
-        <HStack wrap="wrap" gap={4} data-testid="net-latency-foot">
-          <Text as="span" type="supporting" color="secondary">
-            {t("local-network.network.latency.min")} {hist?.latency_min_ms ?? "–"} ms
-          </Text>
-          <Text as="span" type="supporting" color="secondary">
-            {t("local-network.network.latency.max")} {hist?.latency_max_ms ?? "–"} ms
-          </Text>
-          <Text
-            as="span"
-            type="supporting"
-            color="secondary"
-            title={t("local-network.network.latency.jitter_title", { avg: hist?.latency_avg_ms ?? "–", samples: hist?.latency_samples ?? 0 })}
-          >
-            {t("local-network.network.latency.jitter")} ±{hist?.latency_jitter_ms ?? "–"} ms
-          </Text>
-          {verdict ? (
-            <Text as="span" title={verdict.why} data-testid="net-verdict">
-              <StatusWord tone={VERDICT_TONE[verdict.cls]} label={verdict.label} />
-            </Text>
-          ) : null}
-          <Text as="span" type="supporting" color="secondary">
-            {t("local-network.network.latency.failed")} {hist?.probe_fail_total ?? 0} / {hist?.probe_total ?? 0}
-          </Text>
-        </HStack>
-      </>
-    );
-  }
-
   const wan = apps?.totals.wan;
   const ifaceRows = [
     { label: t("local-network.network.iface.row_iface"), value: n?.interface ?? "–" },
     {
       label: t("local-network.network.iface.row_today_wan"),
       value: apps
-        ? t("local-network.network.iface.today_wan_value", { down: fmtBytes(wan?.bytes_in), up: fmtBytes(wan?.bytes_out) })
+        ? t("local-network.network.iface.today_wan_value", {
+            down: fmtBytes(wan?.bytes_in),
+            up: fmtBytes(wan?.bytes_out),
+          })
         : "–",
     },
     isLive
@@ -169,7 +126,9 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
           label: t("local-network.network.iface.row_range_ifaces"),
           value: hist ? t("local-network.network.iface.count", { count: hist.interfaces.length }) : "–",
         },
-    ...(isLive ? [] : [{ label: t("local-network.network.iface.row_retention"), value: String(hist?.retention_days ?? "–") }]),
+    ...(isLive
+      ? []
+      : [{ label: t("local-network.network.iface.row_retention"), value: String(hist?.retention_days ?? "–") }]),
   ];
 
   return (
@@ -211,7 +170,9 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
         }
         data-testid="net-latency"
       >
-        <Card data-testid="net-latency-card">{latency}</Card>
+        <Card data-testid="net-latency-card">
+          <NetLatency data={data} />
+        </Card>
       </MonitorFrame.Section>
       <MonitorFrame.Section
         title={t("local-network.network.iface.title")}
