@@ -7,6 +7,7 @@ import os
 from ..domain.launch_command import (
     model_arguments,
     model_directories,
+    names_settings_directory,
     offers_hub_cache,
     runs_model_code,
     serves_a_directory,
@@ -35,6 +36,7 @@ _MESSAGES = {
     "file_not_allowed": "The model names a code file that cannot be checked, so it may not run",
     "model_not_local": "The command names a model that is not on this computer",
     "model_not_named": "The command names no model, so the server would load whatever a request asks for",
+    "engine_settings": "The command names the engine's settings directory, which the plugin chooses itself",
     "hub_cache": "The command also offers models from the Hugging Face cache, which are not checked",
 }
 
@@ -93,6 +95,8 @@ class ServeTrustGuardAdapter:
             return _refusal("unverified", path)
         if shared and offers_hub_cache(argv):
             return _refusal("hub_cache", path)
+        if shared and names_settings_directory(argv):
+            return _refusal("engine_settings", path)
         named = [] if shared else model_arguments(argv)
         canonical = os.path.realpath(path)
         if flagged and (not named or any(os.path.realpath(item) != canonical for item in named)):

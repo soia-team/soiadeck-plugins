@@ -46,6 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
+(folder / "arguments.log").write_text(json.dumps(sys.argv[1:]))
 (folder / "environment.log").write_text(json.dumps(dict(os.environ)))
 for config in folder.glob("**/config.json"):
     if own := json.loads(config.read_text()).get("model_file"):

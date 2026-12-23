@@ -124,6 +124,10 @@ def offers_hub_cache(argv: list[str]) -> bool:
     return any(len(name) >= 6 and "--hf-cache".startswith(name) for name, _value in map(_option, argv))
 
 
+def names_settings_directory(argv: list[str]) -> bool:
+    return any(len(name) >= 3 and "--base-path".startswith(name) for name, _value in map(_option, argv))
+
+
 def model_directories(argv: list[str], *, shared: bool) -> list[str]:
     """Directories a server is told to offer; only a shared one also takes ``--model`` as short for it."""
     shortest = len("--mo") if shared else len("--model-d")

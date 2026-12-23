@@ -10,6 +10,7 @@ Official SoiaDeck subprocess plugin for the models on this computer. It covers t
 - Child processes get a fresh environment: the user's home, `PATH`, locale and the granted mirror and proxy settings, never a plugin or host credential
 - Trust decisions are recorded by the host through `platform.model-gateway:control` before they take effect; the plugin never opens a host database
 - Only processes confirmed by the process ledger are ever signalled: same user, own process group, and the recorded start time. A port held by anything else is refused, and a running model the plugin cannot prove it started is listed in `unowned_models` and left alone
+- `omlx` gets a settings directory of its own for every launch configuration, because it stores the port and model directory it was started with. The user's own omlx files are neither read nor changed
 - Programs are started from argument lists, never through a shell. An edited launch command that needs a shell is refused, and permission to run a model's own code is judged by the final arguments
 - A model whose `config.json` names a `model_file` counts as running its own code even without a flag, because some `mlx-lm` releases import that file unasked. This covers the draft model and every model in the directory a shared engine serves. An unreadable `config.json`, or a file the content digest cannot cover, is refused
 - Downloads and deletions stay below a configured model directory; every path level is checked and links are not followed
@@ -30,6 +31,15 @@ Official SoiaDeck subprocess plugin for the models on this computer. It covers t
 - `PLUGIN_LOGS_DIR/gateway.log` is the gateway's log
 - `PLUGIN_DATA_DIR/operations.db` keeps tasks, used request keys and chat message ids for 30 days, never message text
 - `PLUGIN_CONFIG_DIR/models.json` holds the launch configurations
+
+- `PLUGIN_DATA_DIR/omlx/` holds one private directory per omlx launch configuration, with its settings, logs and cache
+
+## Known limits
+
+- An `omlx` started by the plugin does not know what the user set in their own omlx: API keys, per-model trust, tuned parameters, the existing cache and a Hugging Face login do not apply. The reverse holds too, so trust granted there cannot bypass the plugin's confirmation
+- The default omlx command uses `--headless`, which exists since omlx 0.7.1
+- Models served by omlx cannot be confirmed to run their own code. One such model in a directory keeps every omlx model there from starting until it is moved or replaced
+- A program that connects to a model's own port bypasses the gateway and its checks
 
 ## Lifecycle
 

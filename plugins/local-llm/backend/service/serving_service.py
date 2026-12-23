@@ -8,6 +8,7 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from ..adapters.process_ledger import (
     ROLE_MODEL,
@@ -52,7 +53,7 @@ def configuration(name: str) -> dict | None:
 def _remedy(rejection: dict) -> str:
     """What the user can do: ``confirm``, ``move_or_replace`` the model, or ``edit_command``."""
     kind = rejection["code"].rpartition("trust_remote_code_")[2]
-    if kind in ("path_mismatch", "model_not_named", "model_not_local", "hub_cache", "unverified"):
+    if kind in ("path_mismatch", "model_not_named", "model_not_local", "hub_cache", "engine_settings", "unverified"):
         return "edit_command"
     if kind in ("not_authorized", "digest_missing", "digest_mismatch"):
         folder = os.path.realpath(rejection["path"])
@@ -186,9 +187,11 @@ class ServingService:
             )
         # Resolved before anything is stopped.
         argv[0] = self._program(argv[0])
-        env = model_launcher.launch_environment(
-            extra, shared=entry.get("engine") == "omlx" or serves_a_directory([*argv])
-        )
+        settings = None
+        if entry.get("engine") == "omlx" or serves_a_directory(argv):
+            settings = self._engine_settings(config)
+            argv += ["--base-path", str(settings)]
+        env = model_launcher.launch_environment(extra, settings=settings)
         port = entry["port"]
         if port in current().protected_ports:
             raise ApiError("conflict.capability_unavailable", "This port is reserved", reason="port_occupied", port=port)
@@ -227,6 +230,18 @@ class ServingService:
                 "This edited command needs a shell",
                 reason="provider.model.command_unsupported",
                 detail=str(exc),
+            ) from exc
+
+    @staticmethod
+    def _engine_settings(config: str) -> Path:
+        try:
+            return model_launcher.engine_settings(config)
+        except OSError as exc:
+            raise ApiError(
+                "conflict.capability_unavailable",
+                "The engine's private settings directory cannot be used",
+                reason="provider.model.settings_unavailable",
+                detail=type(exc).__name__,
             ) from exc
 
     @staticmethod

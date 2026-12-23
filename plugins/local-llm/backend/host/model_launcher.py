@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from ..adapters.process_ledger import ROLE_MODEL, OwnedProcess, ProcessLedger, alive
+from ..adapters.safe_paths import make_directories
 from ..redaction import redact
 from ..runtime_context import current
 
@@ -49,14 +52,32 @@ def find_program(name: str) -> str:
     raise ProgramNotFoundError(name, [venv or os.path.join(current().mlx_venv, "bin"), "PATH"])
 
 
-def launch_environment(extra: dict[str, str], *, shared: bool = False) -> dict[str, str]:
+def engine_settings(config: str) -> Path:
+    """A private directory where omlx keeps settings, logs and cache for one configuration.
+
+    omlx writes the port and directory it was started with into its settings, so without
+    this it would change what the user's own omlx starts with.
+    """
+    root = current().data_dir
+    name = f"{re.sub(r'[^A-Za-z0-9._-]', '_', config)[:60]}-{hashlib.sha256(config.encode()).hexdigest()[:8]}"
+    path = Path(make_directories(str(root), "omlx", f"c-{name}"))
+    for folder in (path.parent, path):
+        folder.chmod(0o700)
+    return path
+
+
+def launch_environment(extra: dict[str, str], *, settings: Path | None = None) -> dict[str, str]:
     env = current().child_env()
     venv = _venv_bin()
     if venv:
         env["VIRTUAL_ENV"] = os.path.dirname(venv)
         env["PATH"] = f"{venv}{os.pathsep}{env.get('PATH', os.defpath)}"
     env.update(extra)
-    if shared:
+    if settings is not None:
+        # The option on the command line decides, but parts of omlx only look here.
+        env["OMLX_BASE_PATH"] = str(settings)
+        # A script for other computers goes below the home directory whatever the options say.
+        env["HOME"] = str(settings)
         # Otherwise omlx also offers every model of the user's hub cache, none of which was checked.
         env["OMLX_HF_CACHE_ENABLED"] = "0"
     return env
