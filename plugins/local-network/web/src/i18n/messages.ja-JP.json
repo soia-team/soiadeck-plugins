@@ -21,6 +21,8 @@
     "local-network.network.apps.geo_built": "、構築",
     "local-network.network.apps.geo_db": "データベース：",
     "local-network.network.apps.geo_end": "。",
+    "local-network.network.apps.geo_note.missing": "ローカルに GeoLite2 .mmdb ファイルがありません。プラグイン設定で geoip_mmdb_path を指定すると、国別の分類を利用できます（任意）。",
+    "local-network.network.apps.geo_note.ready": "地域分類にはローカルの GeoLite2 MMDB ファイルを使います（読み取り専用、ダウンロードはしません）。プロキシの出口、CDN anycast、古いデータベースは IP の地域判定に影響します。",
     "local-network.network.apps.geo_seg_title": "{label}：{bytes}\n{desc}",
     "local-network.network.apps.geo_unknown_title": "これらのリモートアドレスはデータベースにありません",
     "local-network.network.apps.hist_bar_title": "国内 {cn} · 海外 {ov} · 不明 {unknown}",

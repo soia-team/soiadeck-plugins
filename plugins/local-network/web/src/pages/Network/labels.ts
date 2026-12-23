@@ -29,3 +29,13 @@ export function linkLegend(t: Translate, link: NetAppRow["link"], fallback: NetA
   const keys = Object.hasOwn(LINK_KEYS, link) ? LINK_KEYS[link] : null;
   return keys ? { label: t(keys.label), desc: t(keys.desc) } : (fallback[link] ?? { label: link, desc: "" });
 }
+
+const GEO_NOTE_KEYS = {
+  ready: "local-network.network.apps.geo_note.ready",
+  missing: "local-network.network.apps.geo_note.missing",
+} as const;
+
+export function geoNote(t: Translate, apps: Pick<NetAppsResponse, "geo_note" | "geo_note_code">): string {
+  const code = apps.geo_note_code;
+  return code === "ready" || code === "missing" ? t(GEO_NOTE_KEYS[code]) : apps.geo_note;
+}

@@ -21,6 +21,8 @@
     "local-network.network.apps.geo_built": ", built",
     "local-network.network.apps.geo_db": "Database: ",
     "local-network.network.apps.geo_end": ".",
+    "local-network.network.apps.geo_note.missing": "No local GeoLite2 .mmdb file found. Set geoip_mmdb_path in the plugin settings to enable optional country attribution.",
+    "local-network.network.apps.geo_note.ready": "Region buckets use a local GeoLite2 MMDB file (read-only, never downloaded). Proxy egress, CDN anycast and a stale database affect IP geolocation.",
     "local-network.network.apps.geo_seg_title": "{label}: {bytes}\n{desc}",
     "local-network.network.apps.geo_unknown_title": "These remote addresses are not in the database",
     "local-network.network.apps.hist_bar_title": "Domestic {cn} · Abroad {ov} · Unknown {unknown}",

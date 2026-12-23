@@ -3,6 +3,7 @@ import { usePluginMessages } from "../../i18n";
 import { NetAppsHistory } from "./NetAppsHistory";
 import { NetAppsList } from "./NetAppsList";
 import { NetErrorRow } from "./NetErrorRow";
+import { geoNote } from "./labels";
 import { ageNote, fmtBytes } from "./net-format";
 import type { NetworkData } from "./use-network-data";
 
@@ -73,7 +74,7 @@ export function NetAppsSection({
           <Card data-testid="net-apps-notes">
             <VStack gap={1}>
               <Text as="p" type="supporting" color="secondary" data-testid="net-apps-note">
-                {apps.geo_note}
+                {geoNote(t, apps)}
                 {apps.geoip?.ready && (
                   <>
                     {" "}

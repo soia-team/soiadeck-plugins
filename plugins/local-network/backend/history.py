@@ -61,6 +61,7 @@ class SampleHistory:
         self._open: dict[tuple[int, str], list[float]] = {}
         self._recent: deque[tuple[float, str, float, float]] = deque(maxlen=RECENT_POINTS)
         self._purged_day = ""
+        self._capped_day = ""
         self._dir.mkdir(parents=True, exist_ok=True)
         self._load()
         self._load_legacy()
@@ -147,6 +148,10 @@ class SampleHistory:
             with os.fdopen(fd, "rb+") as handle:
                 size = handle.seek(0, os.SEEK_END)
                 if size >= MAX_DAY_FILE_BYTES:
+                    today = _day_of(self._clock())
+                    if today != self._capped_day:
+                        self._capped_day = today
+                        _LOG.warning("local_network.history.file_full file=%s", path.name)
                     return
                 prefix = b""
                 if size:
@@ -184,6 +189,7 @@ class SampleHistory:
         bucket = bucket_seconds(hours)
         with self._lock:
             rows = self._rows(since, bucket)
+            retained = [key[0] for table in (self._minutes, self._open) for key in table]
         buckets: dict[tuple[int, str], list[float]] = {}
         ifaces: dict[str, dict[str, Any]] = {}
         total: dict[tuple[int, str], list[float]] = {}
@@ -215,6 +221,7 @@ class SampleHistory:
             "points": points,
             "samples": whole[0] if whole else 0,
             "oldest_ts": int(min(row[0] for row in rows)) if rows else None,
+            "collected_since": min(retained) if retained else None,
             "peak_down_kbps": round(whole[2], 1) if whole else None,
             "avg_down_kbps": round(whole[1] / whole[0], 1) if whole else None,
             "peak_up_kbps": round(whole[4], 1) if whole else None,

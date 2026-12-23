@@ -21,6 +21,8 @@
     "local-network.network.apps.geo_built": ", erstellt",
     "local-network.network.apps.geo_db": "Datenbank: ",
     "local-network.network.apps.geo_end": ".",
+    "local-network.network.apps.geo_note.missing": "Keine lokale GeoLite2-.mmdb-Datei gefunden. Mit geoip_mmdb_path in den Plugin-Einstellungen wird die optionale Länderzuordnung aktiviert.",
+    "local-network.network.apps.geo_note.ready": "Die Regionszuordnung nutzt eine lokale GeoLite2-MMDB-Datei (nur lesend, wird nie heruntergeladen). Proxy-Ausgang, CDN-Anycast und eine veraltete Datenbank beeinflussen die IP-Geolokalisierung.",
     "local-network.network.apps.geo_seg_title": "{label}: {bytes}\n{desc}",
     "local-network.network.apps.geo_unknown_title": "Diese Gegenstellen sind nicht in der Datenbank",
     "local-network.network.apps.hist_bar_title": "Inland {cn} · Ausland {ov} · Unbekannt {unknown}",

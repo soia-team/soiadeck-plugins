@@ -47,9 +47,9 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
   );
   // Collection that began inside the selected range is stated, never drawn as zero.
   const startedLate =
-    hist?.oldest_ts != null && hist.oldest_ts - hist.from_ts > Math.max(hist.bucket_seconds * 2, 300)
+    hist?.collected_since != null && hist.collected_since - hist.from_ts > Math.max(hist.bucket_seconds * 2, 300)
       ? t("local-network.network.rate.since", {
-          time: new Date(hist.oldest_ts * 1000).toLocaleString(locale, {
+          time: new Date(hist.collected_since * 1000).toLocaleString(locale, {
             month: "numeric",
             day: "numeric",
             hour: "2-digit",

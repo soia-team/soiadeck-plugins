@@ -7,6 +7,7 @@ export interface NetworkHistoryResponse {
   bucket_seconds: number;
   from_ts: number;
   oldest_ts: number | null;
+  collected_since: number | null;
   points: NetworkHistPoint[];
   samples: number;
   peak_down_kbps: number | null;
@@ -76,6 +77,7 @@ export interface NetAppsResponse {
     database_type?: string; build_epoch?: number | null;
   };
   geo_note: string;
+  geo_note_code?: string;
   db: boolean;
 }
 

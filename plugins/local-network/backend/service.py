@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .command_runner import CommandRunner
 from .connectivity_probe import NET_PROBE_TARGETS, probe_one
@@ -25,6 +25,8 @@ NET_WINDOW_SECONDS = 600
 NET_POINTS = NET_WINDOW_SECONDS // NET_INTERVAL
 APPS_INTERVAL = 15
 MIN_SAMPLE_GAP = 1.0
+# The host kills a stopping plugin after about two seconds.
+STOP_WAIT_SECONDS = 0.5
 
 
 class NetworkRuntimeService:
@@ -49,7 +51,7 @@ class NetworkRuntimeService:
         self._sample_lock = threading.Lock()
         self._apps_lock = threading.Lock()
         self._stop = threading.Event()
-        self._sampler: threading.Thread | None = None
+        self._samplers: list[threading.Thread] = []
         self._sampled_at = float("-inf")
         self._series: deque[dict[str, Any]] = deque(maxlen=NET_POINTS)
         self._iface: str | None = None
@@ -88,29 +90,35 @@ class NetworkRuntimeService:
         return dict(self._config_summary)
 
     def start_sampling(self) -> None:
-        if self._sampler is not None:
+        if self._samplers:
             return
-        self._sampler = threading.Thread(target=self._sample_loop, name="local-network-sampler", daemon=True)
-        self._sampler.start()
+        # A per-app round blocks for seconds, so it must not share the throughput cadence.
+        for name, interval, task in (
+            ("throughput", NET_INTERVAL, self.sample_once),
+            ("apps", APPS_INTERVAL, self.sample_apps),
+        ):
+            thread = threading.Thread(
+                target=self._sample_loop, args=(interval, task), name=f"local-network-{name}", daemon=True
+            )
+            thread.start()
+            self._samplers.append(thread)
 
     def close(self) -> None:
         self._stop.set()
-        if self._sampler is not None:
-            self._sampler.join(timeout=15.0)
+        self._store.flush()
+        deadline = time.monotonic() + STOP_WAIT_SECONDS
+        for thread in self._samplers:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
         self._store.flush()
 
-    def _sample_loop(self) -> None:
-        apps_due = 0.0
+    def _sample_loop(self, interval: float, task: Callable[[], None]) -> None:
         while not self._stop.is_set():
             started = time.monotonic()
             try:
-                self.sample_once()
-                if started >= apps_due:
-                    apps_due = started + APPS_INTERVAL
-                    self.sample_apps()
+                task()
             except Exception as exc:  # noqa: BLE001 the sampler must outlive one bad round
                 _LOG.warning("local_network.sampler_failed error_type=%s", type(exc).__name__)
-            self._stop.wait(max(0.5, NET_INTERVAL - (time.monotonic() - started)))
+            self._stop.wait(max(0.5, interval - (time.monotonic() - started)))
 
     def sample_apps(self) -> None:
         with self._apps_lock:
@@ -119,7 +127,7 @@ class NetworkRuntimeService:
     def sample_once(self) -> None:
         with self._sample_lock:
             # A manual refresh right after a scheduled sample would yield a meaningless rate.
-            if self._sampler is not None and time.monotonic() - self._sampled_at < MIN_SAMPLE_GAP:
+            if self._samplers and time.monotonic() - self._sampled_at < MIN_SAMPLE_GAP:
                 return
             self._sample()
             self._sampled_at = time.monotonic()

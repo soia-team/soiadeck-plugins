@@ -21,6 +21,8 @@
     "local-network.network.apps.geo_built": "，建構於",
     "local-network.network.apps.geo_db": "資料庫：",
     "local-network.network.apps.geo_end": "。",
+    "local-network.network.apps.geo_note.missing": "本機沒有 GeoLite2 .mmdb 檔案。在外掛設定裡設定 geoip_mmdb_path 後可按國家歸類（選用）。",
+    "local-network.network.apps.geo_note.ready": "地區歸類使用本機的 GeoLite2 MMDB 檔案（唯讀，從不下載）。代理出口、CDN anycast 和資料庫過期都會影響 IP 歸屬判斷。",
     "local-network.network.apps.geo_seg_title": "{label}：{bytes}\n{desc}",
     "local-network.network.apps.geo_unknown_title": "資料庫裡查不到這些遠端位址",
     "local-network.network.apps.hist_bar_title": "國內 {cn} · 境外 {ov} · 未知 {unknown}",

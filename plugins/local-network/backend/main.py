@@ -206,8 +206,8 @@ def main() -> int:
     try:
         server.serve_forever()
     finally:
-        server.server_close()
         service.close()
+        server.server_close()
     return 0
 
 
