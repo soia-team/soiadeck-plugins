@@ -10,6 +10,7 @@
   "trust_tier": "verified-market",
   "runtime": "subprocess",
   "memory_limit_mb": 128,
+  "web_protocol": 1,
   "dependencies": [],
   "optional_capabilities": [],
   "provides_capabilities": [
@@ -168,7 +169,7 @@
   },
   "entrypoints": {
     "backend": "backend/main.py",
-    "web": ""
+    "web": "web/dist/index.js"
   },
   "children": [],
   "contributions": [
@@ -181,6 +182,29 @@
       "contribution_id": "local-network.settings",
       "contribution_type": "settings",
       "resource_id": "local-network.settings"
+    },
+    {
+      "contribution_id": "local-network.route",
+      "contribution_type": "route",
+      "resource_id": "local-network.home",
+      "payload": {
+        "page_id": "network",
+        "space": "works",
+        "component_export": "PluginNetworkPage"
+      }
+    },
+    {
+      "contribution_id": "local-network.navigation",
+      "contribution_type": "navigation",
+      "resource_id": "local-network.home",
+      "payload": {
+        "menu_id": "local-network.home",
+        "space": "works",
+        "label_key": "platform.rail.network",
+        "icon": "obs",
+        "sort_order": 50,
+        "page_id": "network"
+      }
     }
   ],
   "storage": {
