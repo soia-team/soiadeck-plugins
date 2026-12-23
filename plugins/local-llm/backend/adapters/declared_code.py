@@ -57,27 +57,43 @@ def declared_code_file(model_dir: str) -> str | None:
 def models_below(directory: str) -> list[str]:
     """Every folder with a config.json that a server given this directory could load.
 
-    Such a server looks one or two levels down, and into the snapshots of a hub cache.
+    Such a server looks one or two levels down, passing over names that begin with a dot. In
+    a hub cache entry it takes the snapshot the reference names, or any other. A directory
+    that is a model itself counts as well.
     """
-    found = []
+    found = [directory] if _has_config(directory) else []
     for child in _folders(directory):
         if _has_config(child):
             found.append(child)
             continue
+        if os.path.basename(child).startswith("models--"):
+            found += [item for item in _snapshots(child) if _has_config(item)]
         for grandchild in _folders(child):
             if _has_config(grandchild):
                 found.append(grandchild)
-            elif os.path.basename(grandchild) == "snapshots":
-                found += [item for item in _folders(grandchild) if _has_config(item)]
     return found
 
 
-def _folders(directory: str) -> list[str]:
+def _snapshots(entry: str) -> list[str]:
+    root = os.path.join(entry, "snapshots")
+    if not os.path.isdir(root):
+        return []
+    named = []
+    for reference in ("main", "master"):
+        try:
+            with open(os.path.join(entry, "refs", reference), encoding="utf-8") as handle:
+                named.append(os.path.realpath(os.path.join(root, handle.read(4096).strip())))
+        except (OSError, ValueError):
+            continue
+    return [*_folders(root, hidden=True), *(item for item in named if os.path.isdir(item))]
+
+
+def _folders(directory: str, *, hidden: bool = False) -> list[str]:
     try:
         names = sorted(os.listdir(directory))
     except OSError as exc:
         raise ConfigUnreadableError(f"directory_unreadable:{type(exc).__name__}") from exc
-    paths = [os.path.join(directory, name) for name in names if not name.startswith(".")]
+    paths = [os.path.join(directory, name) for name in names if hidden or not name.startswith(".")]
     return [path for path in paths if os.path.isdir(path)]
 
 

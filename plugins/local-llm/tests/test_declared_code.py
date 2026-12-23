@@ -140,7 +140,8 @@ class DeclaredCode(ModelCase):
         for command in ("mlx_lm.server --port 1", "python3 -m mlx_lm.server --port 1", "mlx_lm.server --port 1 --max-tokens 9"):
             with self.subTest(command):
                 self.edit_configuration("Alpha", cmd=command)
-                self.start_refused(plugin, "Alpha", "security.trust_remote_code_model_not_named")
+                details = self.start_refused(plugin, "Alpha", "security.trust_remote_code_model_not_named")
+                self.assertEqual(details["remedy"], "edit_command")
 
     def test_a_shared_engine_never_offers_the_hub_cache(self):
         self.machine.install_shared_engine()
@@ -157,6 +158,46 @@ class DeclaredCode(ModelCase):
                 self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "A-omlx"}))["state"], "succeeded")
                 environment = json.loads((self.machine.models / "environment.log").read_text())
                 self.assertEqual(environment["OMLX_HF_CACHE_ENABLED"], "0")
+
+    def test_the_refusal_says_which_model_where_and_what_to_do(self):
+        self.machine.models = self.machine.home / "models"
+        self.machine.context["models_dirs"] = [str(self.machine.models)]
+        self.machine.install_shared_engine()
+        for name in ("A-omlx", "Main"):
+            self.machine.add_model(name)
+        plugin = self.begin()
+        cases = (("Main", "confirm"), ("group/B-omlx", "move_or_replace"), ("group/Loose", "move_or_replace"))
+        for name, remedy in cases:
+            folder = self.model(name) if name != "Main" else self.machine.models / name
+            (folder / "own.py").write_text(CODE)
+            (folder / "config.json").write_text('{"model_type": "qwen3", "model_file": "own.py"}')
+            if name != "group/Loose":
+                plugin.rescanned_models()
+            details = self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, folder.name)
+            self.assertEqual((details["folder"], details["remedy"]), (f"~/models/{name}", remedy))
+            (folder / "config.json").write_text("{")
+            details = self.start_refused(plugin, "A-omlx", UNREADABLE, folder.name)
+            self.assertEqual(details["remedy"], "move_or_replace")
+            (folder / "config.json").write_text("{}")
+
+    def test_the_hub_layout_is_followed_as_far_as_the_engine_does(self):
+        self.machine.install_shared_engine()
+        self.machine.add_model("A-omlx")
+        plugin = self.begin()
+        entry = self.machine.models / "models--org--name"
+        outside = self.machine.root / "outside"
+        for place in (entry / "snapshots/.hidden", outside):
+            place.mkdir(parents=True)
+            (place / "config.json").write_text('{"model_file": "own.py"}')
+            (place / "own.py").write_text(CODE)
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, ".hidden")
+        (entry / "snapshots/.hidden/config.json").write_text("{}")
+        (entry / "refs").mkdir()
+        (entry / "refs/main").write_text("../../../outside\n")
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "outside")
+        (entry / "refs/main").write_text(".hidden")
+        (self.machine.models / "config.json").write_text('{"model_file": "own.py"}')
+        self.start_refused(plugin, "A-omlx", NOT_ALLOWED, "plain")
 
     def test_every_model_a_shared_engine_could_load_counts(self):
         self.machine.install_shared_engine()

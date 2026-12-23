@@ -27,6 +27,7 @@ from ..domain.launch_command import (
 from ..errors import ApiError
 from ..host import model_launcher
 from ..host.commands import TCP
+from ..redaction import redact
 from ..runtime_context import current, expand_user
 from .operations import OperationFailed, OperationHandedOver, Task
 
@@ -46,6 +47,20 @@ def _configurations() -> list[dict]:
 def configuration(name: str) -> dict | None:
     """Read one launch configuration as it is on disk right now."""
     return next((row for row in _configurations() if row.get("config") == name and type(row.get("port")) is int), None)
+
+
+def _remedy(rejection: dict) -> str:
+    """What the user can do: ``confirm``, ``move_or_replace`` the model, or ``edit_command``."""
+    kind = rejection["code"].rpartition("trust_remote_code_")[2]
+    if kind in ("path_mismatch", "model_not_named", "model_not_local", "hub_cache", "unverified"):
+        return "edit_command"
+    if kind in ("not_authorized", "digest_missing", "digest_mismatch"):
+        folder = os.path.realpath(rejection["path"])
+        for row in _configurations():
+            if os.path.realpath(expand_user(str(row["path"]))) == folder:
+                # Only a model with a process of its own can be confirmed.
+                return "confirm" if row.get("engine") == "mlx_lm" and not row.get("draft") else "move_or_replace"
+    return "move_or_replace"
 
 
 class PortUse:
@@ -156,6 +171,8 @@ class ServingService:
                 rejection["error"],
                 reason=rejection["code"],
                 model=rejection["model"],
+                folder=redact(rejection["path"]),
+                remedy=_remedy(rejection),
                 requires_reconfirmation=True,
             )
         # Resolved before anything is stopped.

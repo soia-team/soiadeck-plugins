@@ -44,6 +44,7 @@ def _refusal(kind: str, model: str) -> dict[str, object]:
         "error": _MESSAGES[kind],
         "code": _PREFIX + kind,
         "model": os.path.basename(model.rstrip("/")) if os.path.isabs(model) else model,
+        "path": model,
         "requires_reconfirmation": True,
     }
 
