@@ -201,7 +201,7 @@
         "menu_id": "local-network.home",
         "space": "works",
         "label_key": "platform.rail.network",
-        "icon": "obs",
+        "icon": "pulse",
         "sort_order": 50,
         "page_id": "network"
       }
