@@ -70,10 +70,13 @@ class CatalogService:
         return rows
 
     def on_port(self, rows: list[dict], port: int) -> tuple[list[dict], bool]:
-        """The models on one port, and whether that is all of them."""
+        """The models on one port, and whether that is all of them; *rows* have to be fresh."""
         asked = {"name": "", "running": None, "port": port}
         block = self._ports([*rows, asked])[""]
-        return block["other_models"], block["shared"] is not None
+        # A shared engine that answered and has nothing loaded is not a silent one.
+        unclear = any(row.get("state") == "unknown" and row.get("port") == port for row in rows)
+        answered = block["shared_process"] is True and not unclear
+        return block["other_models"], block["shared"] is not None or answered
 
     def after_action(self) -> int | None:
         """Refresh stored state after a start or stop; return when it was taken."""

@@ -2,6 +2,7 @@
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -35,6 +36,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
+(folder / "environment.log").write_text(json.dumps(dict(os.environ)))
 for config in folder.glob("**/config.json"):
     if own := json.loads(config.read_text()).get("model_file"):
         runpy.run_path(str(config.parent / own))

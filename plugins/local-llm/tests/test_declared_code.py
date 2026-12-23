@@ -40,10 +40,11 @@ class DeclaredCode(ModelCase):
     def marks(self) -> list[Path]:
         return list(self.machine.root.rglob("ran.txt"))
 
-    def start_refused(self, plugin, config: str, reason: str, model: str | None = None) -> None:
+    def start_refused(self, plugin, config: str, reason: str, model: str | None = None) -> dict:
         details = self.refused(plugin.post("/models/start", {"config": config}), 409, reason)
         self.assertEqual(details["model"], model or config)
         self.assertEqual((self.machine.model_processes(), self.marks()), ([], []))
+        return details
 
     def confirm(self, plugin, name: str) -> tuple[int, dict]:
         return plugin.post("/models/trust-remote-code", {"name": name, "enabled": True, "high_risk_confirmed": True})
@@ -132,6 +133,30 @@ class DeclaredCode(ModelCase):
         (draft / "config.json").write_text(json.dumps({"model_type": "qwen3", "model_file": None}))
         self.edit_configuration("Alpha-7B", cmd="")
         self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "Alpha-7B"}))["state"], "succeeded")
+
+    def test_a_command_without_a_model_is_refused(self):
+        self.machine.add_model("Alpha")
+        plugin = self.begin()
+        for command in ("mlx_lm.server --port 1", "python3 -m mlx_lm.server --port 1", "mlx_lm.server --port 1 --max-tokens 9"):
+            with self.subTest(command):
+                self.edit_configuration("Alpha", cmd=command)
+                self.start_refused(plugin, "Alpha", "security.trust_remote_code_model_not_named")
+
+    def test_a_shared_engine_never_offers_the_hub_cache(self):
+        self.machine.install_shared_engine()
+        self.machine.add_model("A-omlx")
+        (self.machine.models / "engine.json").write_text('{"loaded": []}')
+        plugin = self.begin()
+        base = f"omlx serve --model-dir {self.machine.models} --port {self.rows(plugin)['A-omlx']['port']}"
+        for flag in ("--hf-cache", "--hf-c"):
+            self.edit_configuration("A-omlx", cmd=f"{base} {flag}")
+            self.start_refused(plugin, "A-omlx", "security.trust_remote_code_hub_cache")
+        for command in ("", f"OMLX_HF_CACHE_ENABLED=1 {base}", f"{base} --no-hf-cache"):
+            with self.subTest(command):
+                self.edit_configuration("A-omlx", cmd=command)
+                self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "A-omlx"}))["state"], "succeeded")
+                environment = json.loads((self.machine.models / "environment.log").read_text())
+                self.assertEqual(environment["OMLX_HF_CACHE_ENABLED"], "0")
 
     def test_every_model_a_shared_engine_could_load_counts(self):
         self.machine.install_shared_engine()

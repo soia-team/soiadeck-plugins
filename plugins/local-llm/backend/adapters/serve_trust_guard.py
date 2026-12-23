@@ -7,6 +7,7 @@ import os
 from ..domain.launch_command import (
     model_arguments,
     model_directories,
+    offers_hub_cache,
     runs_model_code,
     serves_a_directory,
 )
@@ -33,6 +34,8 @@ _MESSAGES = {
     "config_unreadable": "config.json cannot be read, so it is unknown whether the model runs its own code",
     "file_not_allowed": "The model names a code file that cannot be checked, so it may not run",
     "model_not_local": "The command names a model that is not on this computer",
+    "model_not_named": "The command names no model, so the server would load whatever a request asks for",
+    "hub_cache": "The command also offers models from the Hugging Face cache, which are not checked",
 }
 
 
@@ -87,10 +90,14 @@ class ServeTrustGuardAdapter:
         directories = model_directories(argv, shared=shared)
         if shared and not directories:
             return _refusal("unverified", path)
+        if shared and offers_hub_cache(argv):
+            return _refusal("hub_cache", path)
         named = [] if shared else model_arguments(argv)
         canonical = os.path.realpath(path)
         if flagged and (not named or any(os.path.realpath(item) != canonical for item in named)):
             return _refusal("path_mismatch", path)
+        if not shared and not named:
+            return _refusal("model_not_named", path)
         try:
             others = named + [model for folder in directories for model in models_below(folder)]
         except ConfigUnreadableError:

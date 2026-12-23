@@ -119,6 +119,11 @@ def serves_a_directory(argv: list[str]) -> bool:
     return any(os.path.basename(token) == "omlx" for token in argv[:4])
 
 
+def offers_hub_cache(argv: list[str]) -> bool:
+    """omlx lets this option win over the environment, so it cannot be switched off there."""
+    return any(len(name) >= 6 and "--hf-cache".startswith(name) for name, _value in map(_option, argv))
+
+
 def model_directories(argv: list[str], *, shared: bool) -> list[str]:
     """Directories a server is told to offer; only a shared one also takes ``--model`` as short for it."""
     shortest = len("--mo") if shared else len("--model-d")

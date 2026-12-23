@@ -49,13 +49,16 @@ def find_program(name: str) -> str:
     raise ProgramNotFoundError(name, [venv or os.path.join(current().mlx_venv, "bin"), "PATH"])
 
 
-def launch_environment(extra: dict[str, str]) -> dict[str, str]:
+def launch_environment(extra: dict[str, str], *, shared: bool = False) -> dict[str, str]:
     env = current().child_env()
     venv = _venv_bin()
     if venv:
         env["VIRTUAL_ENV"] = os.path.dirname(venv)
         env["PATH"] = f"{venv}{os.pathsep}{env.get('PATH', os.defpath)}"
     env.update(extra)
+    if shared:
+        # Otherwise omlx also offers every model of the user's hub cache, none of which was checked.
+        env["OMLX_HF_CACHE_ENABLED"] = "0"
     return env
 
 

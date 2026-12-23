@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,11 @@ from ..adapters.process_ledger import (
     StillRunningError,
     process_group,
 )
-from ..domain.launch_command import UnsupportedCommandError, launch_argv
+from ..domain.launch_command import (
+    UnsupportedCommandError,
+    launch_argv,
+    serves_a_directory,
+)
 from ..errors import ApiError
 from ..host import model_launcher
 from ..host.commands import TCP
@@ -29,17 +34,18 @@ _LOG = logging.getLogger("local_llm.serving")
 _NOT_OWNED, _STILL_RUNNING, _UNCLEAR = "not_owned", "still_running", "unclear"
 
 
-def configuration(name: str) -> dict | None:
-    """Read one launch configuration as it is on disk right now."""
+def _configurations() -> list[dict]:
     try:
         document = json.loads(current().models_conf.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
+        return []
     rows = document.get("configs") if isinstance(document, dict) else None
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and row.get("config") == name and row.get("path") and type(row.get("port")) is int:
-            return row
-    return None
+    return [row for row in rows if isinstance(row, dict) and row.get("path")] if isinstance(rows, list) else []
+
+
+def configuration(name: str) -> dict | None:
+    """Read one launch configuration as it is on disk right now."""
+    return next((row for row in _configurations() if row.get("config") == name and type(row.get("port")) is int), None)
 
 
 class PortUse:
@@ -154,7 +160,9 @@ class ServingService:
             )
         # Resolved before anything is stopped.
         argv[0] = self._program(argv[0])
-        env = model_launcher.launch_environment(extra)
+        env = model_launcher.launch_environment(
+            extra, shared=entry.get("engine") == "omlx" or serves_a_directory([*argv])
+        )
         port = entry["port"]
         if port in current().protected_ports:
             raise ApiError("conflict.capability_unavailable", "This port is reserved", reason="port_occupied", port=port)
