@@ -176,6 +176,23 @@ class Models(GatewayCase):
         log = (self.machine.models / "requests.log").read_text().splitlines()
         self.assertEqual([json.loads(line)["model"] for line in log], ["B-omlx", "A-omlx"])
 
+    def test_a_name_only_the_engine_itself_knows_is_refused(self):
+        self.machine.install_shared_engine()
+        self.machine.add_model("A-omlx")
+        # Without weights it gets no configuration, but the engine lists every folder.
+        (self.machine.models / "Unlisted").mkdir()
+        (self.machine.models / "engine.json").write_text('{"loaded": ["A-omlx"]}')
+        plugin = self.machine.start()
+        plugin.rescanned_models()
+        self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "A-omlx"}))["state"], "succeeded")
+        listed = self.call("GET", "/v1/models", port=self.rows(plugin)["A-omlx"]["port"])[2]["data"]
+        self.assertIn("Unlisted", [row["id"] for row in listed])
+        for name in ("Unlisted", str(self.machine.models / "Unlisted")):
+            self.assertEqual(self.error(self.ask(name)), (404, "provider.model_not_found"))
+        self.assertEqual(self.error(self.ask("A-omlx", draft_model="Unlisted")), (400, "request.invalid_body"))
+        self.assertFalse((self.machine.models / "requests.log").exists())
+        self.assertEqual(self.ask("A-omlx")[0], 200)
+
     def test_a_command_line_names_a_model_only_when_it_does_so_exactly(self):
         target = Target("a", 1, "/m/A", "/m/A", "mlx_lm")
         for command in (

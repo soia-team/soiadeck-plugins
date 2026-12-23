@@ -6,6 +6,7 @@ import re
 import threading
 import time
 
+from ..domain.model_config import known_facts
 from ..domain.rescan_coordinator import RescanCoordinator
 from ..messages import Message, fields, say
 from ..ports.asset_filesystem import AssetFilesystemPort
@@ -216,7 +217,7 @@ class ModelRuntimeService:
         else:
             size_human, nbytes = self._fs.du_size(path)
             files, shards = self._fs.walk_file_count(path)
-            cfg = self._fs.read_json(os.path.join(path, "config.json"))
+            cfg = known_facts(self._fs.read_json(os.path.join(path, "config.json")))
             summary = self._config_summary(cfg)
             if detect_custom_code(self._fs, path, cfg):
                 summary["custom_code_detected"] = True

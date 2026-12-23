@@ -8,7 +8,9 @@ import runpy
 import sys
 
 arguments = dict(zip(sys.argv[1:], sys.argv[2:]))
-folder = Path(arguments["--model-dir"])
+# Like the real one: several directories, separated by commas; the first one drives the stand-in.
+folders = [Path(part.strip()) for part in arguments["--model-dir"].split(",")]
+folder = folders[0]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
 
 (folder / "arguments.log").write_text(json.dumps(sys.argv[1:]))
 (folder / "environment.log").write_text(json.dumps(dict(os.environ)))
-for config in folder.glob("**/config.json"):
+for config in (found for place in folders for found in place.glob("**/config.json")):
     if own := json.loads(config.read_text()).get("model_file"):
         runpy.run_path(str(config.parent / own))
 ThreadingHTTPServer(("127.0.0.1", int(arguments["--port"])), Handler).serve_forever()

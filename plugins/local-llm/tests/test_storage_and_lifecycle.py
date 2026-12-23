@@ -115,7 +115,17 @@ class StorageAndLifecycle(unittest.TestCase):
         for hidden in (TOKEN, CONTROL_TOKEN, "user:pass"):
             self.assertNotIn(hidden, log)
 
-    def test_nothing_runs_while_nobody_asks(self):
+    def stored(self) -> dict:
+        """The runtime rows, and every file of the plugin with the time it was last written."""
+        with sqlite3.connect(f"file:{self.machine.database}?mode=ro", uri=True) as db:
+            rows = db.execute("SELECT name, updated_at FROM t_llm_runtime ORDER BY name").fetchall()
+        db.close()
+        # Reading maps the index of the journal, which touches it.
+        files = [path for path in (self.machine.plugin / "data").rglob("*") if path.suffix != ".db-shm"]
+        return {"runtime": rows, "files": {str(path): path.stat().st_mtime_ns for path in files if path.is_file()}}
+
+    def test_nothing_runs_or_is_written_while_nobody_asks(self):
+        self.machine.add_model("Alpha")
         plugin = self.machine.start()
         plugin.rescanned_models()
         counts = [-1]
@@ -126,12 +136,13 @@ class StorageAndLifecycle(unittest.TestCase):
             return counts[-1] == counts[-2] == self.machine.calls()
 
         self.assertTrue(wait_until(settled))
-        before = self.machine.calls()
+        before, stored = self.machine.calls(), self.stored()
         self.assertGreater(before, 0)
+        self.assertEqual([name for name, updated in stored["runtime"] if updated], ["Alpha"])
         for _ in range(5):
             plugin.internal("health")
             time.sleep(0.6)
-        self.assertEqual(self.machine.calls(), before)
+        self.assertEqual((self.machine.calls(), self.stored()), (before, stored))
 
     def test_it_exits_when_the_host_disappears(self):
         launcher = (

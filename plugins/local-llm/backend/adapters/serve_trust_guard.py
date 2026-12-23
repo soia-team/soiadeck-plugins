@@ -63,16 +63,25 @@ def declaration_refusal(path: str) -> dict[str, object] | None:
 
 
 class ServeTrustGuardAdapter:
-    def verify_model(self, path: str, *, flagged: bool = False) -> dict[str, object] | None:
-        """Whether this model may be loaded: every place that loads or switches models asks here."""
+    def verify_model(
+        self, path: str, *, flagged: bool = False, only_declared: bool = False
+    ) -> dict[str, object] | None:
+        """Whether this model may be loaded: every place that loads or switches models asks here.
+
+        *only_declared* is for models that merely lie beside the one being started. One without
+        a declaration does not stop the others; it is checked in full once it is asked for.
+        """
         unclear = declaration_refusal(path)
         if unclear is not None:
             return unclear
+        declared = declared_code_file(path) is not None
+        if only_declared and not declared:
+            return None
         # The store answers with an empty map when it cannot be read, which permits nothing.
         permission = (get_trust_remote_code_map() or {}).get(os.path.realpath(path))
         allowed = isinstance(permission, dict) and permission.get("enabled") is True
         if not allowed:
-            return _refusal("not_authorized", path) if flagged or declared_code_file(path) is not None else None
+            return _refusal("not_authorized", path) if flagged or declared else None
         expected = permission.get("code_digest")
         if not is_valid_code_digest(expected):
             return _refusal("digest_missing", path)
@@ -91,7 +100,8 @@ class ServeTrustGuardAdapter:
             return refusal
         shared = entry.get("engine") == "omlx" or serves_a_directory(argv)
         directories = model_directories(argv, shared=shared)
-        if shared and not directories:
+        # The engine's own home is not the user's, so a name left with "~" leads elsewhere.
+        if shared and (not directories or any(item.startswith("~") for item in directories)):
             return _refusal("unverified", path)
         if shared and offers_hub_cache(argv):
             return _refusal("hub_cache", path)
@@ -103,15 +113,13 @@ class ServeTrustGuardAdapter:
             return _refusal("path_mismatch", path)
         if not shared and not named:
             return _refusal("model_not_named", path)
-        try:
-            others = named + [model for folder in directories for model in models_below(folder)]
-        except ConfigUnreadableError:
-            return _refusal("unverified", path)
-        for other in others:
-            if not os.path.isdir(other):
+        for other in named:
+            if not os.path.exists(other):
                 return _refusal("model_not_local", other)
+        beside = [model for folder in directories for model in models_below(folder)]
+        for other, only_declared in (*((item, False) for item in named), *((item, True) for item in beside)):
             if os.path.realpath(other) != canonical:
-                refusal = self.verify_model(other)
+                refusal = self.verify_model(other, only_declared=only_declared)
                 if refusal is not None:
                     return refusal
         return None

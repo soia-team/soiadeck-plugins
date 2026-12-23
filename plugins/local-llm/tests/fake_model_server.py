@@ -10,13 +10,14 @@ import time
 
 arguments = dict(zip(sys.argv[1:], sys.argv[2:]))
 model = arguments["--model"]
-folder = Path(model)
+folder = Path(model) if os.path.isdir(model) else Path(model).parent
 behaviour = json.loads((folder / "behaviour.json").read_text()) if (folder / "behaviour.json").exists() else {}
 (folder / "seen.log").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}))
 print("loading, api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789", flush=True)
 # Like the affected releases of the real server: a model's own file runs whether or not it was allowed.
 for place in filter(None, (model, arguments.get("--draft-model"))):
-    if own := json.loads((Path(place) / "config.json").read_text()).get("model_file"):
+    config = Path(place) / "config.json"
+    if config.exists() and (own := json.loads(config.read_text()).get("model_file")):
         runpy.run_path(str(Path(place) / own))
 if behaviour.get("exit"):
     print("ERROR the weights cannot be read", flush=True)

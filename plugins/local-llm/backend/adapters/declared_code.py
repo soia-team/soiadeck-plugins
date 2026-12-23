@@ -24,8 +24,15 @@ class CodeFileNotAllowedError(ModelCodeDigestError):
     """The declared file cannot be covered by the content digest."""
 
 
+def has_config(directory: str) -> bool:
+    """A dangling link counts, so that it is reported as unreadable."""
+    return os.path.lexists(os.path.join(directory, "config.json"))
+
+
 def declared_code_file(model_dir: str) -> str | None:
-    """Return the declared file relative to the model, or None when there is none."""
+    """Return the declared file relative to the model; None without one or without config.json."""
+    if not has_config(model_dir):
+        return None
     try:
         with open(os.path.join(model_dir, "config.json"), "rb") as handle:
             raw = handle.read(_MAX_CONFIG_BYTES + 1)
@@ -59,18 +66,17 @@ def models_below(directory: str) -> list[str]:
 
     Such a server looks one or two levels down, passing over names that begin with a dot. In
     a hub cache entry it takes the snapshot the reference names, or any other. A directory
-    that is a model itself counts as well.
+    that is a model itself counts as well. A folder that cannot be listed is passed over: the
+    server runs as the same user and cannot find models in it either.
     """
-    found = [directory] if _has_config(directory) else []
+    found = [directory] if has_config(directory) else []
     for child in _folders(directory):
-        if _has_config(child):
+        if has_config(child):
             found.append(child)
             continue
         if os.path.basename(child).startswith("models--"):
-            found += [item for item in _snapshots(child) if _has_config(item)]
-        for grandchild in _folders(child):
-            if _has_config(grandchild):
-                found.append(grandchild)
+            found += [item for item in _snapshots(child) if has_config(item)]
+        found += [item for item in _folders(child) if has_config(item)]
     return found
 
 
@@ -91,11 +97,7 @@ def _snapshots(entry: str) -> list[str]:
 def _folders(directory: str, *, hidden: bool = False) -> list[str]:
     try:
         names = sorted(os.listdir(directory))
-    except OSError as exc:
-        raise ConfigUnreadableError(f"directory_unreadable:{type(exc).__name__}") from exc
+    except OSError:
+        return []
     paths = [os.path.join(directory, name) for name in names if hidden or not name.startswith(".")]
     return [path for path in paths if os.path.isdir(path)]
-
-
-def _has_config(directory: str) -> bool:
-    return os.path.lexists(os.path.join(directory, "config.json"))

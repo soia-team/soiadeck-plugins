@@ -94,7 +94,7 @@ def compute_model_code_digest(model_path: str) -> str:
         raise ModelCodeDigestError("missing_model_dir")
 
     files = _collect_digested_files(root)
-    declared = declared_code_file(str(root)) if os.path.lexists(root / "config.json") else None
+    declared = declared_code_file(str(root))
     if declared is not None and declared not in {rel for rel, _path in files}:
         raise ModelCodeDigestError("model_file_not_covered")
     manifest = hashlib.sha256()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 
+from ..domain.model_config import known_facts
 from ..messages import Message, fields, say
 
 GGUF_HEAD_BYTES = 1 << 20
@@ -195,7 +196,7 @@ def extract_local_arch(fs, gguf, path: str, cfg: dict | None = None, log=None):
             return (arch, "gguf-header" if arch else "size-only", note, None)
         return None, "size-only", None, None
     config_obj = (
-        cfg if cfg is not None else fs.read_json(os.path.join(path, "config.json"))
+        cfg if cfg is not None else known_facts(fs.read_json(os.path.join(path, "config.json")))
     )
     arch = gguf.arch_from_config(config_obj)
     if arch:

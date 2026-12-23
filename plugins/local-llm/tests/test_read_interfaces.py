@@ -57,6 +57,36 @@ class ReadInterfaces(unittest.TestCase):
         status, body = plugin.get("/models/detail?name=missing")
         self.assertEqual((status, body["error"]["details"]["resource"]), (404, "model"))
 
+    def test_one_broken_model_or_folder_leaves_the_others_listed(self):
+        for name in ("Alpha", "org/Beta"):
+            self.machine.add_model(name)
+        plugin = self.machine.start()
+        self.assertEqual(len(plugin.rescanned_models()["models"]), 2)
+        broken = {
+            "List": [],
+            "Text": "text",
+            "Quantization": {"quantization": "4bit", "num_hidden_layers": 40},
+            "Layers": {"num_hidden_layers": "40"},
+            "Nested": {"text_config": [1], "architectures": [7], "model_type": ["a"], "max_position_embeddings": "x"},
+            "Inner": {"text_config": {"num_hidden_layers": [3], "dtype": 1}, "quantization": {"bits": "four"}},
+        }
+        for name, document in broken.items():
+            (self.machine.add_model(name) / "config.json").write_text(json.dumps(document))
+        template = self.machine.add_model("Template") / "chat_template.jinja"
+        template.write_text("enable_thinking")
+        locked = self.machine.add_model("locked/Inner").parent
+        for path in (template, locked):
+            path.chmod(0)
+            self.addCleanup(path.chmod, 0o755)
+        document = plugin.rescanned_models()
+        expected = {"Alpha", "org/Beta", "Template", *broken}
+        self.assertEqual({row["name"] for row in document["models"]}, expected, plugin.log.read_text())
+        self.assertTrue(all(row["port"] for row in document["models"]), document["models"])
+        for name in expected:
+            self.assertEqual(plugin.get(f"/models/detail?name={name.replace('/', '%2F')}")[0], 200, name)
+        probe = plugin.internal("local-models/dir-probe", {"dirs": [str(self.machine.models)]})
+        self.assertEqual(probe[1]["probes"][0]["count"], len(expected), probe)
+
     def test_a_pushed_context_changes_the_directories(self):
         plugin = self.machine.start()
         other = self.machine.home / "elsewhere"

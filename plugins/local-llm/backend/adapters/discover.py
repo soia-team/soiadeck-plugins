@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from ..domain.launch_command import default_text
+from ..domain.model_config import known_facts
 from ..domain.trust_remote_code import digests_match
 from ..ports.model_code_digest import ModelCodeDigestError
 from ..runtime_context import current, expand_user
@@ -46,11 +47,29 @@ def _reserved_ports() -> set[int]:
     return reserved
 
 
-def read_json(path: Path):
+def read_json(path: Path) -> dict:
+    """Return the object in this file, or an empty one when there is none."""
     try:
-        return json.loads(path.read_text())
+        return known_facts(json.loads(path.read_text()))
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _read_template(path: Path) -> str:
+    try:
+        return path.read_text(errors="ignore")
+    except OSError:
+        return ""
+
+
+def _folders(directory: Path) -> list[Path]:
+    """Visible folders inside this one; none when it cannot be listed."""
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError as exc:
+        _LOG.warning("models_subdir_unreadable path=%s error=%s", directory, type(exc).__name__)
+        return []
+    return [entry for entry in entries if not entry.name.startswith(".") and os.path.isdir(entry)]
 
 
 def _weights_in(entry: Path) -> tuple[list[Path], list[Path]]:
@@ -119,7 +138,7 @@ def found_models(root: Path) -> list[tuple[str, str, str, str]]:
         return "gguf" if ggufs else "mlx"
 
     for child in sorted(root.iterdir()):
-        if not child.is_dir() or child.name.startswith("."):
+        if not os.path.isdir(child) or child.name.startswith("."):
             continue
         ggufs, safes = _weights_in(child)
         if ggufs or safes:
@@ -137,9 +156,7 @@ def found_models(root: Path) -> list[tuple[str, str, str, str]]:
                     add(identity, rev, kind_of(ggufs, safes), "hf")
                     break
             continue
-        for grand in sorted(child.iterdir()):
-            if not grand.is_dir() or grand.name.startswith("."):
-                continue
+        for grand in _folders(child):
             ggufs, safes = _weights_in(grand)
             if ggufs or safes:
                 add(
@@ -171,8 +188,7 @@ def scan(models_dir: Path) -> list[dict]:
         ggufs, safes = _weights_in(entry)
         cfg = read_json(entry / "config.json")
         quant = cfg.get("quantization") or {}
-        tmpl = entry / "chat_template.jinja"
-        tmpl_text = tmpl.read_text(errors="ignore") if tmpl.is_file() else ""
+        tmpl_text = _read_template(entry / "chat_template.jinja")
         try:
             supports_mtp = any(
                 p.is_file()

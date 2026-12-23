@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from collections.abc import Iterator
 
 _THINKING_OFF = '{"enable_thinking":false}'
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -82,7 +83,13 @@ def launch_argv(entry: dict, expand_user) -> tuple[dict[str, str], list[str]]:
         for index, (token, following) in enumerate(zip(tokens, [*tokens[1:], ""], strict=True))
     ):
         raise UnsupportedCommandError("a shell")
-    return extra, [expand_user(token) for token in tokens]
+    argv = [expand_user(token) for token in tokens]
+    if entry.get("engine") == "omlx" or serves_a_directory(argv):
+        for index, before, value in list(_directory_values(argv, shared=True)):
+            parts = [part.strip() for part in value.split(",")]
+            if any(part.startswith("~") for part in parts):
+                argv[index] = before + ",".join(map(expand_user, parts))
+    return extra, argv
 
 
 def _option(token: str) -> tuple[str, str | None]:
@@ -128,12 +135,28 @@ def names_settings_directory(argv: list[str]) -> bool:
     return any(len(name) >= 3 and "--base-path".startswith(name) for name, _value in map(_option, argv))
 
 
-def model_directories(argv: list[str], *, shared: bool) -> list[str]:
-    """Directories a server is told to offer; only a shared one also takes ``--model`` as short for it."""
+def _directory_values(argv: list[str], *, shared: bool) -> Iterator[tuple[int, str, str]]:
+    """Each directory value: where it stands, what precedes it in the same argument, and itself."""
+    # Only a shared server also takes ``--model`` as short for it.
     shortest = len("--mo") if shared else len("--model-d")
-    found = []
     for index, token in enumerate(argv):
         name, value = _option(token)
-        if len(name) >= shortest and _DIRECTORY_FLAG.startswith(name):
-            found.append(value if value is not None else "".join(argv[index + 1 : index + 2]))
+        if len(name) < shortest or not _DIRECTORY_FLAG.startswith(name):
+            continue
+        if value is not None:
+            yield index, token[: len(token) - len(value)], value
+        elif index + 1 < len(argv):
+            yield index + 1, "", argv[index + 1]
+
+
+def model_directories(argv: list[str], *, shared: bool) -> list[str]:
+    """Directories a server is told to offer.
+
+    Recent versions of omlx split the value at commas, earlier ones take it whole; both readings count.
+    """
+    found = []
+    for _index, _before, value in _directory_values(argv, shared=shared):
+        parts = [part for part in map(str.strip, value.split(",")) if part]
+        if parts:
+            found += [value, *(part for part in parts if part != value)]
     return found

@@ -116,8 +116,20 @@ class DeclaredCode(ModelCase):
                 file.write_text(text)
                 self.start_refused(plugin, "Alpha", UNREADABLE)
         file.unlink()
+        file.symlink_to("nowhere.json")
         self.start_refused(plugin, "Alpha", UNREADABLE)
         self.refused(self.confirm(plugin, "Alpha"), 409, UNREADABLE)
+
+    def test_without_a_configuration_file_there_is_no_declaration(self):
+        (self.machine.add_model("Alpha") / "config.json").unlink()
+        weights = self.machine.add_model("Beta") / "model.safetensors"
+        plugin = self.begin()
+        port = self.rows(plugin)["Beta"]["port"]
+        self.edit_configuration("Beta", path=str(weights), cmd=f"mlx_lm.server --model {weights} --port {port}")
+        for name in ("Beta", "Alpha"):
+            done = plugin.finished(plugin.post("/models/start", {"config": name}))
+            self.assertEqual(done["state"], "succeeded", done)
+        self.assertIn(str(weights), self.seen("Beta")["argv"])
 
     def test_a_draft_model_counts_too(self):
         for name in ("Alpha-7B", "Alpha-7B-draft"):
@@ -219,6 +231,80 @@ class DeclaredCode(ModelCase):
         self.edit_configuration("A-omlx", cmd="")
         done = plugin.finished(plugin.post("/models/start", {"config": "A-omlx"}))
         self.assertEqual((done["state"], self.marks()), ("succeeded", [other / "ran.txt"]), done)
+
+    def shared(self, *names: str):
+        """Models served from one process, none of them loaded."""
+        self.machine.install_shared_engine()
+        for name in names:
+            self.machine.add_model(name)
+        (self.machine.models / "engine.json").write_text('{"loaded": []}')
+        return self.begin()
+
+    def starts(self, plugin, config: str) -> None:
+        done = plugin.finished(plugin.post("/models/start", {"config": config}))
+        self.assertEqual((done["state"], self.marks()), ("succeeded", []), done)
+
+    def test_every_directory_in_a_list_counts(self):
+        second = self.machine.home / "second"
+        other = second / "Other"
+        other.mkdir(parents=True)
+        (other / "own.py").write_text(CODE)
+        plugin = self.shared("A-omlx")
+        port = self.rows(plugin)["A-omlx"]["port"]
+        first = self.machine.models
+        for value in (f"{first},{second}", f"{first}, ~/second", f"~/none,{second}", f"{first},{second},"):
+            with self.subTest(value):
+                self.edit_configuration("A-omlx", cmd=f'omlx serve --model-dir "{value}" --port {port}')
+                (other / "config.json").write_text('{"model_file": "own.py"}')
+                self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Other")
+        for value in (f"{first},~somebody/models", ",", ""):
+            with self.subTest(value):
+                self.edit_configuration("A-omlx", cmd=f'omlx serve --model-dir "{value}" --port {port}')
+                self.start_refused(plugin, "A-omlx", "security.trust_remote_code_unverified")
+        (other / "config.json").write_text("{}")
+        self.edit_configuration("A-omlx", cmd=f'omlx serve --model-dir "{first}, ~/second" --port {port}')
+        self.starts(plugin, "A-omlx")
+        arguments = json.loads((first / "arguments.log").read_text())
+        self.assertEqual(arguments[arguments.index("--model-dir") + 1], f"{first},{second}")
+
+    def test_a_directory_whose_name_has_a_comma_is_read_both_ways(self):
+        self.machine.models = self.machine.root / "one,two"
+        self.machine.context["models_dirs"] = [str(self.machine.models)]
+        plugin = self.shared("A-omlx")
+        own = self.model("Other")
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Other")
+        (own / "config.json").write_text("{}")
+        part = self.machine.root / "one/Part"
+        part.mkdir(parents=True)
+        (part / "own.py").write_text(CODE)
+        (part / "config.json").write_text('{"model_file": "own.py"}')
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Part")
+
+    def test_an_outdated_confirmation_beside_it_does_not_stop_a_shared_engine(self):
+        plugin = self.shared("A-omlx", "Other")
+        code = self.machine.models / "Other/modeling.py"
+        code.write_text("pass\n")
+        self.assertEqual(self.confirm(plugin, "Other")[0], 200)
+        code.write_text("pass  # changed\n")
+        self.start_refused(plugin, "Other", "security.trust_remote_code_digest_mismatch")
+        # The confirmation counts even where the command no longer asks for the model's code.
+        command = f"mlx_lm.server --model {self.machine.models / 'Other'} --port 1"
+        self.edit_configuration("Other", trust_remote_code=False, cmd=command)
+        self.start_refused(plugin, "Other", "security.trust_remote_code_digest_mismatch")
+        self.starts(plugin, "A-omlx")
+
+    def test_a_model_beside_it_without_a_configuration_file_does_not_stop_a_shared_engine(self):
+        plugin = self.shared("A-omlx", "Other")
+        (self.machine.models / "Other/config.json").unlink()
+        self.starts(plugin, "A-omlx")
+
+    def test_a_folder_that_cannot_be_listed_does_not_stop_a_shared_engine(self):
+        plugin = self.shared("A-omlx")
+        group = self.model("group/Other").parent
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Other")
+        group.chmod(0)
+        self.addCleanup(group.chmod, 0o755)
+        self.starts(plugin, "A-omlx")
 
 
 if __name__ == "__main__":
