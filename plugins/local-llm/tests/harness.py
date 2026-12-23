@@ -239,7 +239,8 @@ class Machine:
     def model_processes(self) -> list[int]:
         """Every live stand-in server that belongs to this directory."""
         listing = subprocess.run(["/bin/ps", "axww", "-o", "pid=,command="], capture_output=True, text=True).stdout
-        return [int(line.split()[0]) for line in listing.splitlines() if f"{self.home}/mlx-env/bin/" in line]
+        places = (f"{self.home}/mlx-env/bin/", f"{self.home}/Library/Python/")
+        return [int(line.split()[0]) for line in listing.splitlines() if any(place in line for place in places)]
 
     def add_model(self, name: str, config: dict | None = None, *, file: str = "model.safetensors") -> Path:
         folder = self.models / name

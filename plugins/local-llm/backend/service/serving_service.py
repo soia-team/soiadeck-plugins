@@ -191,7 +191,7 @@ class ServingService:
         if entry.get("engine") == "omlx" or serves_a_directory(argv):
             settings = self._engine_settings(config)
             argv += ["--base-path", str(settings)]
-        env = model_launcher.launch_environment(extra, settings=settings)
+        env = model_launcher.launch_environment(extra, program=argv[0], settings=settings)
         port = entry["port"]
         if port in current().protected_ports:
             raise ApiError("conflict.capability_unavailable", "This port is reserved", reason="port_occupied", port=port)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -62,6 +63,36 @@ class EngineSettings(ModelCase):
         self.edit_configuration("A-omlx", cmd=f"OMLX_BASE_PATH='{self.machine.home}/.omlx' HOME='{self.machine.home}' {base}")
         folder, _seen = self.started("A-omlx")
         self.assertEqual(folder.parent, (self.machine.plugin / "data/omlx").resolve())
+
+    def test_an_engine_installed_for_the_user_alone_finds_its_own_packages(self):
+        # A virtual environment never looks there, so take the interpreter it was made from.
+        python = getattr(sys, "_base_executable", sys.executable)
+        base = self.machine.home / "Library/Python/x"
+        asked = subprocess.run(
+            [python, "-c", "import site; print(site.getusersitepackages())"],
+            env={"PYTHONUSERBASE": str(base)},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        packages = Path(asked.stdout.strip())
+        self.assertTrue(packages.is_relative_to(base))
+        packages.mkdir(parents=True)
+        venv = self.machine.home / "mlx-env/bin"
+        source = (venv / "omlx-server").read_text().partition("\n")[2]
+        (packages / "own_engine_package.py").write_text(source)
+        (venv / "omlx").unlink()
+        (base / "bin").mkdir()
+        program = base / "bin/omlx"
+        program.write_text(f"#!{python}\nimport own_engine_package\n")
+        program.chmod(0o755)
+        command = f"'{program}' serve --model-dir {self.machine.models} --port {self.rows(self.plugin)['A-omlx']['port']}"
+        self.edit_configuration("A-omlx", cmd=command)
+        _folder, seen = self.started("A-omlx")
+        self.assertEqual(seen["PYTHONUSERBASE"], str(base))
+        fleet = self.plugin.rescanned_models()["fleet_runtime_generation"]
+        done = self.plugin.finished(self.plugin.post("/models/stop-all", {"runtime_generation": fleet}))
+        self.assertEqual((done["state"], self.owned()), ("succeeded", []), done)
 
     def test_a_directory_that_is_not_ours_alone_is_not_used(self):
         outside = self.machine.root / "outside"

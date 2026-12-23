@@ -66,7 +66,19 @@ def engine_settings(config: str) -> Path:
     return path
 
 
-def launch_environment(extra: dict[str, str], *, settings: Path | None = None) -> dict[str, str]:
+def _user_packages(program: str) -> str | None:
+    """Where ``pip install --user`` put this program's packages.
+
+    Python looks for them below HOME, so a program with another HOME would not find its own code.
+    """
+    base = os.path.dirname(os.path.dirname(os.path.realpath(program)))
+    home = os.path.realpath(current().user_home)
+    return base if base.startswith(home + os.sep) else None
+
+
+def launch_environment(
+    extra: dict[str, str], *, program: str = "", settings: Path | None = None
+) -> dict[str, str]:
     env = current().child_env()
     venv = _venv_bin()
     if venv:
@@ -78,6 +90,9 @@ def launch_environment(extra: dict[str, str], *, settings: Path | None = None) -
         env["OMLX_BASE_PATH"] = str(settings)
         # A script for other computers goes below the home directory whatever the options say.
         env["HOME"] = str(settings)
+        packages = _user_packages(program)
+        if packages:
+            env.setdefault("PYTHONUSERBASE", packages)
         # Otherwise omlx also offers every model of the user's hub cache, none of which was checked.
         env["OMLX_HF_CACHE_ENABLED"] = "0"
     return env
