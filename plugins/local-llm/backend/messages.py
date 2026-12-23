@@ -157,6 +157,7 @@ MESSAGES: dict[str, str] = {
     "operation.interrupted": "The plugin stopped before this finished",
     "operation.failed": "The task failed: {detail}",
     "provider.model.start_failed": "The model did not start; see its log",
+    "provider.model.state_unclear": "It is not known whether this model is running, so nothing was stopped",
     "provider.model.start_timeout": "The model is still loading after three minutes; see its log",
     "provider.model.stop_failed": "{name} is still running (process {pid})",
     "provider.model.not_owned": "Process {pid} on port {port} was not started by this plugin, so it was left alone",

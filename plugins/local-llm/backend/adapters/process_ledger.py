@@ -30,12 +30,18 @@ ROLE_GATEWAY = "gateway"
 _ROLES = frozenset({ROLE_MODEL, ROLE_GATEWAY})
 _START_TOLERANCE_S = 1
 _KEEP_DAMAGED = 3
+_MAX_BYTES = 256 * 1024
+_MAX_ENTRIES = 128
 _TERM_WAIT_S = 20.0
 _KILL_WAIT_S = 5.0
 
 
 class LedgerDamagedError(RuntimeError):
     """The file exists but cannot be trusted; nothing is known about running models."""
+
+
+class StillRunningError(RuntimeError):
+    """A process recorded under this name is alive; replacing its record would orphan it."""
 
 
 class ProcessTableError(RuntimeError):
@@ -124,19 +130,30 @@ class ProcessLedger:
         return entries
 
     def _read(self) -> tuple[list[OwnedProcess], bool]:
+        """Return the entries and whether the file is sound.
+
+        A file that others could have written is not believed at all, as the host does.
+        """
         try:
-            info = self._path.lstat()
-            document = json.loads(self._path.read_bytes())
+            fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
             return [], True
-        except (OSError, ValueError):
+        except OSError:
             return [], False
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(fd)
+            private = stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.getuid()
+            if not private or info.st_size > _MAX_BYTES:
+                return [], False
+            try:
+                document = json.loads(handle.read(_MAX_BYTES + 1))
+            except (OSError, ValueError):
+                return [], False
         rows = document.get("processes") if isinstance(document, dict) else None
-        if not isinstance(rows, list) or document.get("schema") != SCHEMA:
+        if not isinstance(rows, list) or len(rows) > _MAX_ENTRIES or document.get("schema") != SCHEMA:
             return [], False
         entries = [entry for row in rows if (entry := _parse(row)) is not None]
-        private = stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.getuid()
-        return entries, private and len(entries) == len(rows)
+        return entries, len(entries) == len(rows)
 
     def _write(self, entries: list[OwnedProcess]) -> None:
         rows = [{key: value for key, value in asdict(entry).items() if value is not None} for entry in entries]
@@ -154,7 +171,10 @@ class ProcessLedger:
         tail = argument_tail(argv)
         entry = OwnedProcess(name, role, port, int(time.time()), hashlib.sha256(tail).hexdigest(), len(tail))
         with self._lock:
-            self._write([row for row in self.read() if (row.name, row.role) != (name, role)] + [entry])
+            entries = self.read()
+            if self._verify([row for row in entries if (row.name, row.role) == (name, role)]):
+                raise StillRunningError(name)
+            self._write([row for row in entries if (row.name, row.role) != (name, role)] + [entry])
         return entry
 
     def complete(self, entry: OwnedProcess, pid: int) -> OwnedProcess:
@@ -171,7 +191,7 @@ class ProcessLedger:
 
     def _replace(self, old: OwnedProcess, new: OwnedProcess | None) -> None:
         with self._lock:
-            kept = [row for row in self.read() if (row.name, row.role) != (old.name, old.role)]
+            kept = [row for row in self.read() if row != old]
             self._write(kept + ([new] if new is not None else []))
 
     def verified(self) -> list[OwnedProcess]:
@@ -243,7 +263,8 @@ class ProcessLedger:
             saved = self._path.with_name(f"{self._path.name}.damaged-{time.time_ns()}")
             with self._gate.writing():
                 try:
-                    shutil.copyfile(self._path, saved, follow_symlinks=False)
+                    shutil.copyfile(self._path, saved)
+                    saved.chmod(0o600)
                 except OSError:
                     os.replace(self._path, saved)
             self._write(salvaged)
@@ -252,5 +273,3 @@ class ProcessLedger:
                 path.unlink(missing_ok=True)
         _LOG.warning("process ledger was damaged and rebuilt: kept=%d saved_as=%s", len(salvaged), saved.name)
         return True
-
-

@@ -1,0 +1,37 @@
+"""A stand-in for one process that serves every model of a directory; engine.json there drives it."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import sys
+
+arguments = dict(zip(sys.argv[1:], sys.argv[2:]))
+folder = Path(arguments["--model-dir"])
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        return
+
+    def do_GET(self):
+        state = json.loads((folder / "engine.json").read_text())
+        names = sorted(path.name for path in folder.iterdir() if path.is_dir())
+        if self.path == "/v1/models":
+            document = {"data": [{"id": name} for name in names]}
+        elif self.path == "/v1/models/status" and "loaded" in state:
+            document = {
+                "models": [
+                    {"id": name, "model_path": str(folder / name), "loaded": name in state["loaded"], "is_loading": False}
+                    for name in names
+                ]
+            }
+        else:
+            return self.send_error(404)
+        raw = json.dumps(document).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+ThreadingHTTPServer(("127.0.0.1", int(arguments["--port"])), Handler).serve_forever()

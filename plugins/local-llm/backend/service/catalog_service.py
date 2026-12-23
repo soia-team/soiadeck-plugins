@@ -56,7 +56,7 @@ class CatalogService:
         return [
             {"name": row["name"], "pid": row["running"]["pid"], "port": row["running"].get("port")}
             for row in running
-            if process_group(row["running"]["pid"]) not in groups
+            if row["running"].get("pid") and process_group(row["running"]["pid"]) not in groups
         ]
 
     def live_rows(self) -> list[dict]:
@@ -68,6 +68,12 @@ class CatalogService:
             row["service"] = blocks[row["name"]]
             row["process_started_at"] = (runtime.get(row["name"]) or {}).get("started_at")
         return rows
+
+    def on_port(self, rows: list[dict], port: int) -> tuple[list[dict], bool]:
+        """The models on one port, and whether that is all of them."""
+        asked = {"name": "", "running": None, "port": port}
+        block = self._ports([*rows, asked])[""]
+        return block["other_models"], block["shared"] is not None
 
     def after_action(self) -> int | None:
         """Refresh stored state after a start or stop; return when it was taken."""

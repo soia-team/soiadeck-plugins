@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 from ..adapters.process_ledger import (
@@ -13,6 +15,7 @@ from ..adapters.process_ledger import (
     OwnedProcess,
     ProcessLedger,
     ProcessTableError,
+    StillRunningError,
     process_group,
 )
 from ..domain.launch_command import UnsupportedCommandError, launch_argv
@@ -23,7 +26,7 @@ from ..runtime_context import current, expand_user
 from .operations import OperationFailed, OperationHandedOver, Task
 
 _LOG = logging.getLogger("local_llm.serving")
-_NOT_OWNED, _STILL_RUNNING = "not_owned", "still_running"
+_NOT_OWNED, _STILL_RUNNING, _UNCLEAR = "not_owned", "still_running", "unclear"
 
 
 def configuration(name: str) -> dict | None:
@@ -57,9 +60,11 @@ class ServingService:
 
     # what is there
 
-    def _verified(self) -> list[OwnedProcess]:
+    @staticmethod
+    @contextlib.contextmanager
+    def _ledger_readable() -> Iterator[None]:
         try:
-            return self._ledger.verified()
+            yield
         except LedgerDamagedError as exc:
             raise ApiError(
                 "conflict.capability_unavailable", "The process ledger is damaged", reason="ledger_damaged"
@@ -68,6 +73,29 @@ class ServingService:
             raise ApiError(
                 "conflict.capability_unavailable", "The process list cannot be read", reason="port_owner_unknown"
             ) from exc
+
+    def _verified(self) -> list[OwnedProcess]:
+        with self._ledger_readable():
+            return self._ledger.verified()
+
+    def _affected(self, rows: list[dict], entries: list[OwnedProcess], config: str) -> tuple[list[dict], int | None]:
+        """Other models that end with these processes, and a port whose models are not all known."""
+        listen = TCP.read()["listen"]
+        by_config = {row.get("config"): row for row in rows}
+        found: dict[str, dict] = {}
+        unknown = None
+        for entry in entries:
+            heard = {int(port) for port, pids in listen.items() if entry.pid in map(process_group, pids)}
+            for port in sorted(heard | {entry.port}):
+                models, complete = self._catalog.on_port(rows, port)
+                found.update((item["name"], item) for item in models if item["config"] != config)
+                unknown = unknown if complete else port
+            # One that is still loading may not be recognised by its port yet.
+            row = by_config.get(entry.name)
+            if not heard and entry.name != config and row is not None:
+                item = {"name": row["name"], "config": entry.name, "state": row.get("state"), "role": "main"}
+                found.setdefault(row["name"], item)
+        return list(found.values()), unknown
 
     def port_use(self, port: int) -> PortUse:
         snap = TCP.read(force=True)
@@ -109,7 +137,7 @@ class ServingService:
 
     # start
 
-    def check_start(self, config: str, acknowledged: list[str]) -> tuple[dict, dict[str, str], list[str], PortUse, list[dict]]:
+    def check_start(self, config: str, acknowledged: list[str]) -> tuple[dict, dict[str, str], list[str], list[OwnedProcess], list[dict]]:
         """Refuse anything that would need to stop a process we cannot prove is ours."""
         entry = configuration(config)
         if entry is None:
@@ -138,19 +166,21 @@ class ServingService:
                 port=port,
                 pids=use.foreign,
             )
+        # The same model may still run elsewhere, on the port it was configured for earlier.
+        earlier = [item for item in self._verified() if (item.name, item.role) == (config, ROLE_MODEL)]
+        ending = list({item.pid: item for item in (*use.owned, *earlier)}.values())
         others: list[dict] = []
-        if use.owned:
-            service = self._row(self._catalog.live_rows(), config).get("service") or {}
-            if service.get("shared") is None:
+        if ending:
+            others, unknown = self._affected(self._catalog.live_rows(), ending, config)
+            if unknown is not None:
                 raise ApiError(
                     "conflict.capability_unavailable",
                     "It is not known which models use this port",
                     reason="port_owner_unknown",
-                    port=port,
+                    port=unknown,
                 )
-            others = service["other_models"]
             self._require_acknowledged(others, acknowledged)
-        return entry, env, argv, use, others
+        return entry, env, argv, ending, others
 
     @staticmethod
     def _arguments(entry: dict) -> tuple[dict[str, str], list[str]]:
@@ -180,8 +210,8 @@ class ServingService:
     def start(self, task: Task) -> dict:
         config = task.params["config"]
         with self.changing:
-            entry, env, argv, use, others = self.check_start(config, task.params["acknowledged_models"])
-            for occupant in use.owned:
+            entry, env, argv, ending, others = self.check_start(config, task.params["acknowledged_models"])
+            for occupant in ending:
                 if not self._ledger.stop(occupant):
                     raise OperationFailed(
                         "provider.model.stop_failed",
@@ -191,7 +221,12 @@ class ServingService:
                     )
             task.raise_if_stopping()
             try:
-                owned, _log = model_launcher.start(self._ledger, entry, argv, env)
+                with self._ledger_readable():
+                    owned, _log = model_launcher.start(self._ledger, entry, argv, env)
+            except StillRunningError as exc:
+                raise OperationFailed(
+                    "provider.model.stop_failed", result=self._result(1, _names(others)), name=config
+                ) from exc
             except OSError as exc:
                 raise OperationFailed(
                     "provider.model.start_failed", result=self._result(1, _names(others)), detail=type(exc).__name__
@@ -222,36 +257,43 @@ class ServingService:
 
     # stop
 
-    def check_stop(self, config: str, expected: str, acknowledged: list[str]) -> list[dict]:
+    def check_stop(
+        self, config: str, expected: str, acknowledged: list[str]
+    ) -> tuple[dict, OwnedProcess | None, list[dict]]:
+        """Return the model, the process of ours that holds it, and who else would end with it."""
         rows = self._catalog.live_rows()
         row = self._row(rows, config)
         if not row:
             raise ApiError("request.invalid_body", "No such launch configuration", field="config", reason="unknown_config")
         self._expect(rows, config, expected)
-        if row.get("running"):
-            self._require_acknowledged((row.get("service") or {}).get("other_models") or [], acknowledged)
-        return rows
+        pid = (row.get("running") or {}).get("pid")
+        verified = self._verified()
+        if pid:
+            owner = next((item for item in verified if item.pid == process_group(pid)), None)
+        else:
+            # Not seen running, or not known: only a record under its own name leads to a process.
+            owner = next((item for item in verified if (item.name, item.role) == (config, ROLE_MODEL)), None)
+        others = self._affected(rows, [owner], config)[0] if owner is not None else []
+        self._require_acknowledged(others, acknowledged)
+        return row, owner, others
 
     def stop(self, task: Task) -> dict:
         params = task.params
         config = params["config"]
         with self.changing:
-            row = self._row(self.check_stop(config, params["runtime_generation"], params["acknowledged_models"]), config)
-            running = row.get("running")
-            verified = self._verified()
-            if not running:
-                loading = next((item for item in verified if item.name == config), None)
-                if loading is None:
-                    return self._result(0, [])
-                return self._end([loading], [], [])
-            owner = next((item for item in verified if item.pid == process_group(running["pid"])), None)
-            port = running.get("port") or row.get("port")
+            row, owner, others = self.check_stop(config, params["runtime_generation"], params["acknowledged_models"])
+            running = row.get("running") or {}
+            pid, port = running.get("pid"), running.get("port") or row.get("port")
+            if owner is None and pid:
+                left = [_left(row["name"], port, pid, _NOT_OWNED)]
+                raise OperationFailed("provider.model.not_owned", result=self._result(1, [], left), pid=pid, port=port)
+            if owner is None and row.get("state") == "unknown":
+                left = [_left(row["name"], port, None, _UNCLEAR)]
+                raise OperationFailed("provider.model.state_unclear", result=self._result(1, [], left), port=port)
             if owner is None:
-                left = [_left(row["name"], port, running["pid"], _NOT_OWNED)]
-                raise OperationFailed("provider.model.not_owned", result=self._result(1, [], left), pid=running["pid"], port=port)
-            others = _names((row.get("service") or {}).get("other_models") or [])
+                return self._result(0, [])
             foreign = self.port_use(int(port)).foreign if port else []
-            return self._end([owner], others, [_left(None, port, pid, _NOT_OWNED) for pid in foreign])
+            return self._end([owner], _names(others), [_left(None, port, item, _NOT_OWNED) for item in foreign])
 
     def check_stop_all(self, expected: str) -> list[dict]:
         rows = self._catalog.live_rows()
@@ -268,24 +310,34 @@ class ServingService:
             rows = self.check_stop_all(task.params["runtime_generation"])
             verified = self._verified()
             groups = {item.pid for item in verified}
-            stopped = [row["name"] for row in rows if row.get("running") and process_group(row["running"]["pid"]) in groups]
-            strangers = [
-                _left(row["name"], row["running"].get("port"), row["running"]["pid"], _NOT_OWNED)
-                for row in rows
-                if row.get("running") and process_group(row["running"]["pid"]) not in groups
-            ]
-            return self._end(verified, stopped, strangers, strangers_fail=True)
+            # What a process of ours may hold ends with it, whether or not it said so.
+            covered = {item.name for item in verified}
+            ports = {str(item.port) for item in verified}
+            stopped, left = [], []
+            for row in rows:
+                running = row.get("running") or {}
+                pid, port = running.get("pid"), running.get("port") or row.get("port")
+                if pid and process_group(pid) in groups:
+                    stopped.append(row["name"])
+                elif pid:
+                    left.append(_left(row["name"], port, pid, _NOT_OWNED))
+                elif row.get("state") == "unknown" and row.get("config") not in covered and str(port) not in ports:
+                    left.append(_left(row["name"], port, None, _UNCLEAR))
+            return self._end(verified, stopped, left, left_fails=True)
 
-    def _end(self, entries: list[OwnedProcess], stopped: list[str], left: list[dict], *, strangers_fail=False) -> dict:
+    def _end(self, entries: list[OwnedProcess], stopped: list[str], left: list[dict], *, left_fails=False) -> dict:
         with ThreadPoolExecutor(max_workers=max(1, min(8, len(entries)))) as pool:
             ended = list(pool.map(self._ledger.stop, entries))
         stuck = [_left(e.name, e.port, e.pid, _STILL_RUNNING) for e, done in zip(entries, ended, strict=True) if not done]
         result = self._result(1 if stuck else 0, [] if stuck and len(entries) == 1 else stopped, stuck + left)
         if stuck:
             raise OperationFailed("provider.model.stop_failed", result=result, name=stuck[0]["name"], pid=stuck[0]["pid"])
-        if left and strangers_fail:
+        if left and left_fails:
             result["returncode"] = 1
-            raise OperationFailed("provider.model.not_owned", result=result, pid=left[0]["pid"], port=left[0]["port"])
+            known = next((item for item in left if item["reason"] == _NOT_OWNED), None)
+            if known is None:
+                raise OperationFailed("provider.model.state_unclear", result=result, port=left[0]["port"])
+            raise OperationFailed("provider.model.not_owned", result=result, pid=known["pid"], port=known["port"])
         return result
 
     def _result(self, code: int, stopped: list[str], left: list[dict] | None = None, *, output: str = "") -> dict:
