@@ -4,7 +4,7 @@
   "kind": "product",
   "version": "0.1.0",
   "api_version": "soiadeck.plugin/v2",
-  "host_api": ">=0.0.1 <1.0.0",
+  "host_api": ">=0.20.0 <1.0.0",
   "display_name_key": "plugins.local_llm.title",
   "description_key": "plugins.local_llm.description",
   "trust_tier": "verified-market",
