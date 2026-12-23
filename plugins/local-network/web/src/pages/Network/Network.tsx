@@ -92,9 +92,7 @@ function NetworkStatusBar({
   refreshClock: string | null;
 }) {
   const idle = isLive && seriesCount === 0 && refreshClock === null;
-  const labelKey = idle
-    ? "local-network.network.live.not_sampled"
-    : "local-network.network.live.sampling";
+  const labelKey = idle ? "local-network.network.live.not_sampled" : "local-network.network.live.sampling";
   return (
     <HStack gap={1.5} align="center" minWidthZero data-testid="net-live">
       <StatusDot variant={idle ? "neutral" : "success"} label={t(labelKey)} />

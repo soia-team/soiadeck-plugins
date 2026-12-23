@@ -73,7 +73,9 @@ function rateMetric(c: Ctx, k: "down" | "up"): NetMetric {
     tone: k === "down" ? "cyan" : "violet",
     icon: "swap",
     label,
-    sub: cur ? t("local-network.network.metric.current_rate", { rate: kbToKBs(now) }) : t("local-network.network.metric.live_unreadable"),
+    sub: cur
+      ? t("local-network.network.metric.current_rate", { rate: kbToKBs(now) })
+      : t("local-network.network.metric.live_unreadable"),
     value: num,
     unit: unit || undefined,
     stats: [
@@ -120,7 +122,8 @@ function reachMetric(c: Ctx): NetMetric {
   const dom = probe ? probe.targets.filter((x) => x.name.includes(DOMESTIC_MARK)) : [];
   const ovs = probe ? probe.targets.filter((x) => !x.name.includes(DOMESTIC_MARK)) : [];
   const ratio = (xs: typeof dom) => (probe ? `${xs.filter((x) => x.ok).length}/${xs.length}` : "–");
-  const failRate = !isLive && hist && hist.probe_total ? `${Math.round((hist.probe_fail_total / hist.probe_total) * 100)}%` : "–";
+  const failRate =
+    !isLive && hist && hist.probe_total ? `${Math.round((hist.probe_fail_total / hist.probe_total) * 100)}%` : "–";
   const badNames = badTargets.map((x) => x.name.replace(NAME_SUFFIX, "")).join(t("local-network.network.list_sep"));
   return {
     key: "reach",

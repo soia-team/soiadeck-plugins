@@ -28,7 +28,9 @@ export const fetchNetworkApps = async (refresh = false): Promise<NetAppsResponse
 };
 
 export const fetchNetworkAppsHistory = (days = 7) =>
-  cacheLoad<NetAppHistory>(["network", "apps-history", days], "/api/plugins/local-network/network/apps/history", { days });
+  cacheLoad<NetAppHistory>(["network", "apps-history", days], "/api/plugins/local-network/network/apps/history", {
+    days,
+  });
 
 export const fetchNetworkHistory = async (hours: number): Promise<NetworkHistoryResponse> => {
   const body = await cacheLoad<NetworkHistoryResponse | NetworkHistoryError>(
@@ -41,7 +43,8 @@ export const fetchNetworkHistory = async (hours: number): Promise<NetworkHistory
   return body;
 };
 
-export const probeNetwork = () => cacheLoad<ProbeResponse>(["network", "probe"], "/api/plugins/local-network/network/probe");
+export const probeNetwork = () =>
+  cacheLoad<ProbeResponse>(["network", "probe"], "/api/plugins/local-network/network/probe");
 
 export function peekCachedProbe(): ProbeResponse | null {
   try {

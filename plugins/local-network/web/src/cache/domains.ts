@@ -1,7 +1,6 @@
 export const PLUGIN_ID = "local-network" as const;
 
 export const PLUGIN_DOMAINS = {
-
   applications: "local-network:applications",
 
   throughput: "local-network:throughput",

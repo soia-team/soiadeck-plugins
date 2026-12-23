@@ -1,19 +1,17 @@
-import {
-  Card,
-  HStack,
-  ListRow,
-  ProgressBar,
-  Text,
-  VStack,
-  type ListRowTone,
-} from "@soiadeck/ui-system-ts";
+import { Card, HStack, ListRow, ProgressBar, Text, VStack, type ListRowTone } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
 import { linkLegend } from "./labels";
 import { fmtBytes } from "./net-format";
 import { networkStyles as styles } from "./network.stylex";
 import type { NetAppRow, NetAppsResponse } from "./types";
 
-const LINK_TONE: Record<NetAppRow["link"], ListRowTone> = { wan: "violet", proxy: "amber", local: "cyan", lan: "green", other: "gray" };
+const LINK_TONE: Record<NetAppRow["link"], ListRowTone> = {
+  wan: "violet",
+  proxy: "amber",
+  local: "cyan",
+  lan: "green",
+  other: "gray",
+};
 
 export const appKey = (a: NetAppRow) => `${a.app}:${a.link}`;
 
@@ -32,7 +30,17 @@ export const linkBytes = (a: NetAppRow): [number, number] => {
   }
 };
 
-function Cell({ label, children, wide, rest }: { label: string; children: React.ReactNode; wide?: boolean; rest?: boolean }) {
+function Cell({
+  label,
+  children,
+  wide,
+  rest,
+}: {
+  label: string;
+  children: React.ReactNode;
+  wide?: boolean;
+  rest?: boolean;
+}) {
   return (
     <VStack xstyle={[styles.cell, wide && styles.cellWide, rest && styles.cellRest]}>
       <Text as="span" type="supporting" color="secondary">

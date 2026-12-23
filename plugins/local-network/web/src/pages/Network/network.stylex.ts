@@ -2,7 +2,6 @@ import * as stylex from "@stylexjs/stylex";
 import { localSpacingVars, spacingVars } from "@soiadeck/ui-system-ts/tokens.stylex";
 
 export const networkStyles = stylex.create({
-
   dataTable: {
     width: "100%",
   },

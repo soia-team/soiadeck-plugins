@@ -3,7 +3,6 @@ import { usePluginMessages } from "../../i18n";
 import { PROBE_TARGETS } from "./labels";
 import { networkStyles as styles } from "./network.stylex";
 
-
 const KB_PER_TARGET = 2;
 
 export function NetProbePlanDialog({

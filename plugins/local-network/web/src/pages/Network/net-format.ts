@@ -39,8 +39,10 @@ export const clock = (ts: number) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-export const pickTicks = <T,>(points: T[], label: (p: T) => string, every = 5) =>
-  points.filter((_, i, a) => a.length > 2 && (i === 0 || i === a.length - 1 || i % Math.ceil(a.length / every) === 0)).map(label);
+export const pickTicks = <T>(points: T[], label: (p: T) => string, every = 5) =>
+  points
+    .filter((_, i, a) => a.length > 2 && (i === 0 || i === a.length - 1 || i % Math.ceil(a.length / every) === 0))
+    .map(label);
 
 type Translate = ReturnType<typeof usePluginMessages>["t"];
 
