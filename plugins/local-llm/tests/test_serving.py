@@ -11,46 +11,10 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness import CONTROL_TOKEN, Machine, PREFIX, TOKEN, process_alive, wait_until  # noqa: E402
+from harness import CONTROL_TOKEN, ModelCase, PREFIX, TOKEN, process_alive, wait_until  # noqa: E402
 
 
-class Serving(unittest.TestCase):
-    def setUp(self):
-        self.machine = Machine()
-        self.addCleanup(self.machine.close)
-        self.machine.models = self.machine.root / "plain"
-        self.machine.context["models_dirs"] = [str(self.machine.models)]
-        self.machine.use_real_processes()
-        self.machine.install_engine()
-        self.ledger = self.machine.plugin / "data/owned-processes.json"
-
-    def ready(self, *names: str, **behaviour):
-        for name in names:
-            folder = self.machine.add_model(name)
-            (folder / "behaviour.json").write_text(json.dumps(behaviour))
-        plugin = self.machine.start()
-        plugin.rescanned_models()
-        return plugin
-
-    def rows(self, plugin) -> dict:
-        return {row["name"]: row for row in plugin.rescanned_models()["models"]}
-
-    def seen(self, name: str) -> dict:
-        return json.loads((self.machine.models / name / "seen.json").read_text())
-
-    def owned(self) -> list[dict]:
-        return json.loads(self.ledger.read_text())["processes"]
-
-    def edit_configuration(self, name: str, **changes) -> None:
-        path = self.machine.plugin / "config/models.json"
-        document = json.loads(path.read_text())
-        next(row for row in document["configs"] if row["config"] == name).update(changes)
-        path.write_text(json.dumps(document))
-
-    def refused(self, answer: tuple[int, dict], status: int, reason: str) -> dict:
-        self.assertEqual((answer[0], answer[1]["error"]["details"].get("reason")), (status, reason), answer)
-        return answer[1]["error"]["details"]
-
+class Serving(ModelCase):
     # start and stop
 
     def test_a_model_starts_once_per_key_and_stops(self):

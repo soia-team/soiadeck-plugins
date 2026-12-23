@@ -114,7 +114,8 @@ class ServingService:
         entry = configuration(config)
         if entry is None:
             raise ApiError("request.invalid_body", "No such launch configuration", field="config", reason="unknown_config")
-        rejection = self._trust_guard.verify_start_allowed(config)
+        extra, argv = self._arguments(entry)
+        rejection = self._trust_guard.verify_start_allowed(entry, argv)
         if rejection is not None:
             raise ApiError(
                 "conflict.capability_unavailable",
@@ -122,7 +123,9 @@ class ServingService:
                 reason=rejection["code"],
                 requires_reconfirmation=True,
             )
-        env, argv = self._command(entry)
+        # Resolved before anything is stopped.
+        argv[0] = self._program(argv[0])
+        env = model_launcher.launch_environment(extra)
         port = entry["port"]
         if port in current().protected_ports:
             raise ApiError("conflict.capability_unavailable", "This port is reserved", reason="port_occupied", port=port)
@@ -150,10 +153,9 @@ class ServingService:
         return entry, env, argv, use, others
 
     @staticmethod
-    def _command(entry: dict) -> tuple[dict[str, str], list[str]]:
-        """Resolve the program before anything is stopped."""
+    def _arguments(entry: dict) -> tuple[dict[str, str], list[str]]:
         try:
-            extra, argv = launch_argv(entry, expand_user)
+            return launch_argv(entry, expand_user)
         except UnsupportedCommandError as exc:
             raise ApiError(
                 "conflict.capability_unavailable",
@@ -161,8 +163,11 @@ class ServingService:
                 reason="provider.model.command_unsupported",
                 detail=str(exc),
             ) from exc
+
+    @staticmethod
+    def _program(name: str) -> str:
         try:
-            argv[0] = model_launcher.find_program(argv[0])
+            return model_launcher.find_program(name)
         except model_launcher.ProgramNotFoundError as exc:
             raise ApiError(
                 "conflict.capability_unavailable",
@@ -171,7 +176,6 @@ class ServingService:
                 program=exc.program,
                 searched=exc.searched,
             ) from exc
-        return model_launcher.launch_environment(extra), argv
 
     def start(self, task: Task) -> dict:
         config = task.params["config"]

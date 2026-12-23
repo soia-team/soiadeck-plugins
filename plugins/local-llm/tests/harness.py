@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 import urllib.error
 import urllib.request
 import uuid
@@ -163,10 +164,23 @@ class Machine:
         program.chmod(0o755)
         return program
 
-    def launch(self, *arguments: str) -> int:
-        """Start the stand-in server from outside the plugin, as another program would."""
+    def install_shared_engine(self) -> Path:
+        """Put a stand-in for an engine that serves a whole directory from one process."""
+        folder = self.home / "mlx-env/bin"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = (Path(__file__).resolve().parent / "fake_shared_server.py").read_text()
+        for name, text in (
+            ("omlx-server", f"#!{sys.executable}\n{source}"),
+            ("omlx", f'#!/bin/sh\nexec "{folder}/omlx-server" "$@"\n'),
+        ):
+            (folder / name).write_text(text)
+            (folder / name).chmod(0o755)
+        return folder / "omlx"
+
+    def launch(self, *arguments: str, program: Path | None = None) -> int:
+        """Start a stand-in server from outside the plugin, as another program would."""
         process = subprocess.Popen(
-            [str(self.install_engine()), *arguments],
+            [str(program or self.install_engine()), *arguments],
             env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -179,7 +193,7 @@ class Machine:
     def model_processes(self) -> list[int]:
         """Every live stand-in server that belongs to this directory."""
         listing = subprocess.run(["/bin/ps", "axww", "-o", "pid=,command="], capture_output=True, text=True).stdout
-        return [int(line.split()[0]) for line in listing.splitlines() if f"{self.home}/mlx-env/bin/mlx_lm.server" in line]
+        return [int(line.split()[0]) for line in listing.splitlines() if f"{self.home}/mlx-env/bin/" in line]
 
     def add_model(self, name: str, config: dict | None = None, *, file: str = "model.safetensors") -> Path:
         folder = self.models / name
@@ -308,3 +322,43 @@ def process_alive(pid: int) -> bool:
     except OSError:
         return False
     return True
+
+
+class ModelCase(unittest.TestCase):
+    """A machine with the stand-in server installed, and what tests about running models need."""
+
+    def setUp(self):
+        self.machine = Machine()
+        self.addCleanup(self.machine.close)
+        self.machine.models = self.machine.root / "plain"
+        self.machine.context["models_dirs"] = [str(self.machine.models)]
+        self.machine.use_real_processes()
+        self.machine.install_engine()
+        self.ledger = self.machine.plugin / "data/owned-processes.json"
+
+    def ready(self, *names: str, **behaviour):
+        for name in names:
+            folder = self.machine.add_model(name)
+            (folder / "behaviour.json").write_text(json.dumps(behaviour))
+        plugin = self.machine.start()
+        plugin.rescanned_models()
+        return plugin
+
+    def rows(self, plugin) -> dict:
+        return {row["name"]: row for row in plugin.rescanned_models()["models"]}
+
+    def seen(self, name: str) -> dict:
+        return json.loads((self.machine.models / name / "seen.json").read_text())
+
+    def owned(self) -> list[dict]:
+        return json.loads(self.ledger.read_text())["processes"]
+
+    def edit_configuration(self, name: str, **changes) -> None:
+        path = self.machine.plugin / "config/models.json"
+        document = json.loads(path.read_text())
+        next(row for row in document["configs"] if row["config"] == name).update(changes)
+        path.write_text(json.dumps(document))
+
+    def refused(self, answer: tuple[int, dict], status: int, reason: str) -> dict:
+        self.assertEqual((answer[0], answer[1]["error"]["details"].get("reason")), (status, reason), answer)
+        return answer[1]["error"]["details"]

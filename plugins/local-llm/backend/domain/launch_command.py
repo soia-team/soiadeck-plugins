@@ -9,6 +9,11 @@ import shlex
 _THINKING_OFF = '{"enable_thinking":false}'
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 _SHELL_SYNTAX = frozenset("();<>|&")
+# They would interpret a second command line that nothing here has looked at.
+_INTERPRET_COMMANDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "env"})
+_COMMAND_STRING = re.compile(r"-[a-zA-Z]*[cS][a-zA-Z]*\Z")
+_TRUST_FLAG = "--trust-remote-code"
+_MODEL_FLAGS = ("--model", "--draft-model")
 
 
 class UnsupportedCommandError(ValueError):
@@ -71,4 +76,38 @@ def launch_argv(entry: dict, expand_user) -> tuple[dict[str, str], list[str]]:
         extra[name] = expand_user(value)
     if not tokens:
         raise UnsupportedCommandError("no program")
+    if any(
+        os.path.basename(token) in _INTERPRET_COMMANDS and (index == 0 or _COMMAND_STRING.match(following))
+        for index, (token, following) in enumerate(zip(tokens, [*tokens[1:], ""], strict=True))
+    ):
+        raise UnsupportedCommandError("a shell")
     return extra, [expand_user(token) for token in tokens]
+
+
+def _option(token: str) -> tuple[str, str | None]:
+    name, equals, value = token.partition("=")
+    return name.replace("_", "-").lower(), value if equals else None
+
+
+def _means(name: str, flag: str) -> bool:
+    """Inference servers accept any unambiguous beginning of an option as that option."""
+    return len(name) >= 4 and flag.startswith(name)
+
+
+def runs_model_code(argv: list[str]) -> bool:
+    """Whether these final arguments could let a model run its own code; doubtful spellings count."""
+    return any(
+        _means(_option(token)[0], _TRUST_FLAG) or _TRUST_FLAG[2:] in token.replace("_", "-").lower() for token in argv[1:]
+    )
+
+
+def model_arguments(argv: list[str]) -> list[str]:
+    """Every model the arguments name, however the option is written; the last one usually wins."""
+    found = []
+    # ``python -m module`` names a program, not a model.
+    first = 3 if os.path.basename(argv[0]).startswith("python") and argv[1:2] == ["-m"] else 1
+    for index in range(first, len(argv)):
+        name, value = _option(argv[index])
+        if name == "-m" or name.startswith(_MODEL_FLAGS) or any(_means(name, flag) for flag in _MODEL_FLAGS):
+            found.append(value if value is not None else "".join(argv[index + 1 : index + 2]))
+    return found

@@ -146,7 +146,7 @@ class Services:
             ledger=self.ledger,
             catalog=self.catalog,
             generation=generation,
-            trust_guard=ServeTrustGuardAdapter(serve=self.serve),
+            trust_guard=ServeTrustGuardAdapter(),
         )
         self.trust = TrustService(runtime=self.runtime, platform=self.platform, catalog=self.catalog)
         self.chat = ChatService(
