@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { StickyHostActionKey, freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
+import { StickyHostActionKey, freshKey } from "@soiadeck/client-sdk-ts/host-action";
 import { ApiError } from "@soiadeck/client-sdk-ts";
-import { rebindRouter } from "@soiadeck/client-sdk-ts/router-actions";
+import { rebindGateway } from "../../api/gateway";
 import type { RouterBindings } from "@soiadeck/client-sdk-ts/types";
 import { setModelTrustRemoteCode, startModel, stopModel, testModel } from "../../api/model-actions";
 import { usePluginMessages, type PluginT } from "../../i18n";
@@ -18,6 +18,8 @@ import {
   readHistoryPayload,
 } from "./payload";
 import type { ModelHistoryResponse } from "./types";
+import { failureText, localizeSentences } from "../../lib/sentence";
+import { rejectedNames, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
 
 function useModelDetailActions({
   name,
@@ -36,6 +38,7 @@ function useModelDetailActions({
 }) {
   const [busy, setBusy] = useState<"test" | "start" | "stop" | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [sharedConfirm, setSharedConfirm] = useState<ServiceConfirm | null>(null);
   const [trustBusy, setTrustBusy] = useState(false);
   const [trustConfirmOpen, setTrustConfirmOpen] = useState(false);
   const [bind, setBind] = useState<RouterBindings | null>(null);
@@ -53,7 +56,7 @@ function useModelDetailActions({
     setBusy("test");
     setActMsg({ text: t("local-llm.model-detail.msg.testing", { name }) });
     try {
-      const r = await testModel(cfg, freshKey());
+      const r = localizeSentences(await testModel(cfg, freshKey()), t);
       setActMsg(
         r.ok
           ? {
@@ -69,7 +72,7 @@ function useModelDetailActions({
             },
       );
     } catch (e) {
-      setActMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      setActMsg({ text: failureText(e, t), bad: true });
     } finally {
       setBusy(null);
       reload();
@@ -83,7 +86,7 @@ function useModelDetailActions({
     }
     setBinding(true);
     try {
-      const r = await rebindRouter();
+      const r = await rebindGateway();
       const nextBindings = r.bindings ?? null;
       setBind(nextBindings);
       void refreshPlatformSlot("router");
@@ -110,10 +113,20 @@ function useModelDetailActions({
     }
   }
 
-  async function act(kind: "start" | "stop") {
+  async function act(kind: "start" | "stop", acknowledged?: string[]) {
     if (!cfg) return;
+    const atRisk = sharedNames(detail?.service);
+    // A stop whose effect is unclear is explained first, like one that takes other models with it.
+    const unclear = kind === "stop" && (detail?.service?.shared === null || detail?.service?.unknown_process === true);
+    if (!acknowledged && (atRisk.length > 0 || unclear)) {
+      setConfirmStop(false);
+      setSharedConfirm({ name, kind, others: atRisk });
+      return;
+    }
+    const agreed = acknowledged ?? [];
     setBusy(kind);
     setConfirmStop(false);
+    setSharedConfirm(null);
     setActMsg({
       text:
         kind === "start"
@@ -123,13 +136,19 @@ function useModelDetailActions({
     try {
       const r =
         kind === "start"
-          ? await startModel(cfg, startKey.current.headers(cfg))
-          : await stopModel(cfg, detail?.runtime_generation, freshKey());
-      if (kind === "start") startKey.current.settle(r);
+          ? await startModel(cfg, agreed, startKey.current.headers(`${cfg}:${agreed.join()}`))
+          : await stopModel(cfg, detail?.runtime_generation, agreed, freshKey());
+      if (kind === "start") startKey.current.release();
       setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.done") });
     } catch (e) {
       if (kind === "start") startKey.current.fail(e);
-      setActMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      const latest = rejectedNames(e);
+      if (latest) {
+        setSharedConfirm({ name, kind, others: latest });
+        setActMsg(null);
+      } else {
+        setActMsg({ text: failureText(e, t), bad: true });
+      }
     } finally {
       setBusy(null);
       // Reload on both success and failure because runtime_generation may have rotated.
@@ -156,7 +175,7 @@ function useModelDetailActions({
         }),
       });
     } catch (e) {
-      setActMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      setActMsg({ text: failureText(e, t), bad: true });
     } finally {
       setTrustBusy(false);
       reload();
@@ -185,6 +204,8 @@ function useModelDetailActions({
     busy,
     confirmStop,
     setConfirmStop,
+    sharedConfirm,
+    setSharedConfirm,
     trustBusy,
     trustConfirmOpen,
     setTrustConfirmOpen,
@@ -283,7 +304,7 @@ export function useModelDetail(name: string) {
   }, [name, hours, reloadRequest.id, historyRequestKey]);
 
   const histPayload = readHistoryPayload(hist);
-  const histData = histPayload.kind === "data" ? histPayload.data : null;
+  const histData = histPayload.kind === "data" ? localizeSentences(histPayload.data, t) : null;
   const historyCode = historyErrorCode(histPayload);
   const historyError = historyCode ? new ApiError(historyCode, 200, historyCode) : null;
   const histNoticeRaw =
@@ -297,12 +318,13 @@ export function useModelDetail(name: string) {
   };
 
   const actions = useModelDetailActions({ name, detail, setDetail, reload, setActMsg, t });
-  const view = deriveModelDetailView(detail, histData, hours, t, locale);
+  const said = localizeSentences(detail, t);
+  const view = deriveModelDetailView(said, histData, hours, t, locale);
 
   return {
     t,
     locale,
-    detail,
+    detail: said,
     loading,
     rescanning,
     refreshedAt,

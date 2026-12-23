@@ -114,23 +114,6 @@ export function Router() {
               />
             )}
 
-            {r.running && r.from_repo === false && (
-              <Banner
-                tier="note"
-                status="warning"
-                title={t("local-llm.gateway.warn.foreign.title", { port: r.port })}
-                description={
-                  <>
-                    {r.script_running ? (
-                      <>{t("local-llm.gateway.warn.foreign.running-in", { path: r.script_running })} </>
-                    ) : null}
-                    {t("local-llm.gateway.warn.foreign.body")}
-                  </>
-                }
-                data-testid="router-warn-foreign"
-              />
-            )}
-
             <RouterModelsCard
               router={r}
               visualState={ctrl.visualState}

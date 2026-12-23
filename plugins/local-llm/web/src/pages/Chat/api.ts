@@ -1,3 +1,4 @@
+import { apiPath } from "../../api/plugin";
 import { cacheLoad } from "../../cache/host";
 
 export interface Caps {
@@ -14,4 +15,4 @@ export interface Caps {
 }
 
 export const fetchChatCaps = (config: string) =>
-  cacheLoad<Caps>(["chat", "caps", config], "/api/chat/caps", { model: config });
+  cacheLoad<Caps>(["chat", "caps", config], apiPath("/chat/caps"), { model: config });

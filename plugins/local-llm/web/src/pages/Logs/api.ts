@@ -1,6 +1,6 @@
-import { post } from "@soiadeck/client-sdk-ts";
-import type { StatusResponse } from "@soiadeck/client-sdk-ts/types";
+import { apiPath } from "../../api/plugin";
 import { cacheLoad } from "../../cache/host";
+import { platform } from "../../state/platform";
 
 export interface LogMeta {
   size_bytes: number | null;
@@ -20,13 +20,23 @@ export interface ModelLogContent extends LogContent {
   note?: string;
 }
 
-export const fetchLogFileList = () => cacheLoad<StatusResponse>(["logs", "status"], "/api/status");
+export interface LogFile {
+  name: string;
+  kind: "model" | "gateway" | "plugin";
+  model: string | null;
+  size_bytes: number | null;
+  mtime: number | null;
+  /** The name the platform knows this file by; null when it cannot open it. */
+  tail_name: string | null;
+}
+
+export const fetchLogFileList = () =>
+  cacheLoad<{ files: LogFile[]; count: number }>(["logs", "files"], apiPath("/logs"));
 
 export const fetchModelLogs = (model: string, lines: number) =>
-  cacheLoad<ModelLogContent>(["logs", "model", model, lines], "/api/logs", { model, lines });
+  cacheLoad<ModelLogContent>(["logs", "model", model, lines], apiPath("/logs/content"), { model, lines });
 
 export const fetchLogFile = (name: string, lines: number) =>
-  cacheLoad<LogContent>(["logs", "file", name, lines], "/api/logs", { name, lines });
+  cacheLoad<LogContent>(["logs", "file", name, lines], apiPath("/logs/content"), { name, lines });
 
-export const tailLogInTerminal = (name: string, headers: Record<string, string>) =>
-  post<void>(`/api/tail-log?name=${encodeURIComponent(name)}`, undefined, headers);
+export const tailLogInTerminal = (name: string) => platform().requestWrite({ action: "tail-log", name });

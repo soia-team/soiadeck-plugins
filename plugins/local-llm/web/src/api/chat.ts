@@ -1,6 +1,7 @@
 import { translatePlugin } from "@soiadeck/i18n-ts/catalog";
 import { MESSAGES } from "../i18n/index.js";
 import { ApiError, describeError } from "@soiadeck/client-sdk-ts";
+import { apiPath } from "./plugin";
 
 const currentLocale = () => (typeof document !== "undefined" && document.documentElement.lang) || "en-US";
 
@@ -67,7 +68,7 @@ async function responseError(res: Response, fallback: string): Promise<ApiError>
 
 /** POST a chat command and admit only a real SSE body to the page-level stream reducer. */
 export async function postChatStream(command: ChatCommand, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
-  const res = await fetch("/api/chat", {
+  const res = await fetch(apiPath("/chat"), {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },

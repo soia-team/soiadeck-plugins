@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { StickyHostActionKey, freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
+import { StickyHostActionKey, freshKey } from "@soiadeck/client-sdk-ts/host-action";
 import { startModel, stopModel, testModel, uninstallModel } from "../../api/model-actions";
 import { usePluginMessages } from "../../i18n";
 import { refreshModels } from "../../state/store";
 import type { Model } from "../../types/dto";
 import { fetchModelsSnapshot, rescanModels } from "./api";
+import { failureText, localizeSentences } from "../../lib/sentence";
+import { rejectedNames, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
 
 export type ModelsActionMsg = { text: string; bad?: boolean; error?: unknown } | null;
 
@@ -27,7 +29,7 @@ async function pollModelsRescan(
 export function useModelsActions(all: readonly Model[]) {
   const { t } = usePluginMessages();
   const [busy, setBusy] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<ServiceConfirm | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<Model | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [msg, setMsg] = useState<ModelsActionMsg>(null);
@@ -70,7 +72,7 @@ export function useModelsActions(all: readonly Model[]) {
     setBusy(name);
     setMsg({ text: t("local-llm.models.test.running", { name }) });
     try {
-      const r = await testModel(config, freshKey());
+      const r = localizeSentences(await testModel(config, freshKey()), t);
       setMsg(
         r.ok
           ? {
@@ -93,13 +95,24 @@ export function useModelsActions(all: readonly Model[]) {
       );
       refreshModels();
     } catch (e) {
-      setMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      setMsg({ text: failureText(e, t), bad: true });
     } finally {
       setBusy(null);
     }
   }
 
-  async function act(kind: "start" | "stop", config: string, name: string) {
+  function askStop(model: Model) {
+    setConfirming({ name: model.name, kind: "stop", others: sharedNames(model.service) });
+  }
+
+  async function act(kind: "start" | "stop", config: string, name: string, acknowledged?: string[]) {
+    const model = all.find((m) => m.config === config);
+    const atRisk = sharedNames(model?.service);
+    if (!acknowledged && kind === "start" && atRisk.length > 0) {
+      setConfirming({ name, kind, others: atRisk });
+      return;
+    }
+    const agreed = acknowledged ?? [];
     setBusy(name);
     setConfirming(null);
     setMsg({
@@ -109,13 +122,19 @@ export function useModelsActions(all: readonly Model[]) {
     try {
       const r =
         kind === "start"
-          ? await startModel(config, startKeys.current.headers(config))
-          : await stopModel(config, all.find((m) => m.config === config)?.runtime_generation, freshKey());
-      if (kind === "start") startKeys.current.settle(r);
+          ? await startModel(config, agreed, startKeys.current.headers(`${config}:${agreed.join()}`))
+          : await stopModel(config, model?.runtime_generation, agreed, freshKey());
+      if (kind === "start") startKeys.current.release();
       setMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.models.act.done") });
     } catch (e) {
       if (kind === "start") startKeys.current.fail(e);
-      setMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true, error: e });
+      const latest = rejectedNames(e);
+      if (latest) {
+        setConfirming({ name, kind, others: latest });
+        setMsg(null);
+      } else {
+        setMsg({ text: failureText(e, t), bad: true, error: e });
+      }
     } finally {
       refreshModels(true);
       setBusy(null);
@@ -138,7 +157,7 @@ export function useModelsActions(all: readonly Model[]) {
       await refreshModels(true);
     } catch (e) {
       setUninstallTarget(null);
-      setMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true, error: e });
+      setMsg({ text: failureText(e, t), bad: true, error: e });
     } finally {
       setUninstalling(false);
     }
@@ -148,6 +167,7 @@ export function useModelsActions(all: readonly Model[]) {
     busy,
     confirming,
     setConfirming,
+    askStop,
     uninstallTarget,
     setUninstallTarget,
     uninstalling,

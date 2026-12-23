@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
-import { API_PATHS } from "@soiadeck/client-sdk-ts/api-paths";
 import { createLatestRequest, createStore, useStore } from "@soiadeck/cache-core-ts";
 import type { PluginRouteProps } from "@soiadeck/plugin-api-ts";
+import { apiPath } from "../api/plugin";
 import type { EnginesResponse, ModelsResponse } from "../types/dto";
 
 export type PluginCachePort = PluginRouteProps["host"]["cache"];
@@ -49,7 +49,7 @@ export const refreshModels = async (force = false): Promise<boolean> => {
     () =>
       cacheLoad<ModelsResponse>(
         force ? ["models", "refresh"] : ["models"],
-        API_PATHS.models,
+        apiPath("/models"),
         force ? { refresh: 1 } : undefined,
       ),
     (outcome) => {
@@ -108,7 +108,7 @@ export async function refreshEngines(refresh = false): Promise<boolean> {
     () =>
       cacheLoad<EnginesResponse>(
         refresh ? ["engines", "list", "refresh"] : ["engines", "list"],
-        API_PATHS.engines,
+        apiPath("/engines"),
         refresh ? { refresh: 1 } : undefined,
       ),
     (outcome) => {

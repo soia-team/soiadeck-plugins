@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
 import { ApiError } from "@soiadeck/client-sdk-ts";
 import { freshKey } from "@soiadeck/client-sdk-ts/host-action";
-import { rebindRouter, routerAction } from "@soiadeck/client-sdk-ts/router-actions";
+import { gatewayAction, rebindGateway } from "../api/gateway";
 import type { RouterBindings, RouterInfo } from "@soiadeck/client-sdk-ts/types";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../state/platform-slots";
 import type { PluginT } from "../i18n";
+import { localizeSentences } from "../lib/sentence";
 
 const PROGRAM_CODE_RE = /^[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/;
 
@@ -45,7 +46,7 @@ export function deriveRouterVisualState(
 
 export function useRouterController(t: PluginT) {
   const slot = useLazyPlatformSlot("router");
-  const router = slot.data;
+  const router = localizeSentences(slot.data, t);
   const [busy, setBusy] = useState<RouterActionKind | null>(null);
   const [confirm, setConfirm] = useState<RouterConfirmKind>(null);
   const [actionNotice, setActionNotice] = useState<RouterActionNotice | null>(null);
@@ -68,7 +69,7 @@ export function useRouterController(t: PluginT) {
     setBinding(true);
     setBindError(null);
     try {
-      const res = await rebindRouter();
+      const res = await rebindGateway();
       setBindOverride(res.bindings ?? null);
     } catch (error) {
       setBindError(error);
@@ -88,7 +89,7 @@ export function useRouterController(t: PluginT) {
         status: "info",
       });
       try {
-        const res = await routerAction(action, runtimeGeneration, freshKey());
+        const res = await gatewayAction(action, runtimeGeneration, freshKey());
         setBindOverride(null);
         setActionNotice({
           text:

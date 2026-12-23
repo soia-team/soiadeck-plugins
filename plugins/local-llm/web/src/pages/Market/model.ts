@@ -231,11 +231,13 @@ export function tierHint(mach: MarketMachine | null, t: PluginT): string {
   if (!mach) return t("local-llm.market.tier-hint.fallback");
   const estimated = isEstimatedMemoryMachine(mach);
   const tiers = (mach.tiers || [])
-    .map((tier) =>
-      tier.max_human
-        ? t("local-llm.market.tier-hint.tier-max", { label: tier.label, max: tier.max_human })
-        : t("local-llm.market.tier-hint.tier-more", { label: tier.label }),
-    )
+    .map((tier) => {
+      const key = FIT_LABEL_KEYS[tier.label as keyof typeof FIT_LABEL_KEYS];
+      const label = key ? t(key) : tier.label;
+      return tier.max_human
+        ? t("local-llm.market.tier-hint.tier-max", { label, max: tier.max_human })
+        : t("local-llm.market.tier-hint.tier-more", { label });
+    })
     .join(" · ");
   const cap = mach.gpu_limit_human
     ? t(estimated ? "local-llm.market.tier-hint.estimate-limit" : "local-llm.market.tier-hint.gpu-limit", {

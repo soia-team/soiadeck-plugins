@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError } from "@soiadeck/client-sdk-ts";
 import { fetchModelsDirInfo, saveModelsDir } from "../api/models-dir";
 import type { PluginT } from "../i18n";
@@ -37,14 +37,12 @@ export function useModelsDir<TPlan extends DirsSavePlanResult>({
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<DirMsg | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const commandRef = useRef<{ key: string; signature: string } | null>(null);
 
   function applyInfo(d: ModelsDirInfo) {
     setInfo(d);
     setRows(d.dirs.map((p, i) => ({ path: p, origin: p, probe: d.probes?.[i] ?? null })));
     setBaseVersion(d.version);
     setDups(d.duplicates ?? []);
-    commandRef.current = null;
   }
 
   async function reload() {
@@ -76,21 +74,17 @@ export function useModelsDir<TPlan extends DirsSavePlanResult>({
 
   function setPath(i: number, v: string) {
     setRows((rs) => rs.map((r, k) => (k === i ? { ...r, path: v, probe: null } : r)));
-    commandRef.current = null;
   }
 
   function addRow() {
-    commandRef.current = null;
     setRows((rs) => [...rs, { path: "", origin: null, probe: null }]);
   }
 
   function removeRow(i: number) {
-    commandRef.current = null;
     setRows((rs) => rs.filter((_, k) => k !== i));
   }
 
   function resetRows() {
-    commandRef.current = null;
     setRows([]);
   }
 
@@ -98,7 +92,6 @@ export function useModelsDir<TPlan extends DirsSavePlanResult>({
     const keep = new Set(plan?.skippedAuto ?? []);
     if (keep.size === 0) return;
     setRows((rs) => rs.map((r) => (keep.has(r.path.trim()) ? { ...r, origin: null } : r)));
-    commandRef.current = null;
   }
 
   async function probeOne(i: number) {
@@ -129,17 +122,15 @@ export function useModelsDir<TPlan extends DirsSavePlanResult>({
   async function save() {
     if (!info || !plan) return;
     const dirs = plan.save;
-    const signature = JSON.stringify(dirs);
     setBusy("save");
     setMsg({ text: t("local-llm.manage-dir.msg.saving") });
     try {
       if (info.degraded || baseVersion === null) throw new ApiError(t("local-llm.manage-dir.degraded"));
-      let command = commandRef.current;
-      if (!command || command.signature !== signature) {
-        command = { key: crypto.randomUUID(), signature };
-        commandRef.current = command;
+      const outcome = await saveModelsDir(dirs, baseVersion);
+      if (outcome.status === "cancelled") {
+        setMsg(null);
+        return;
       }
-      await saveModelsDir(dirs, baseVersion, command.key);
       await reload();
       const skipped =
         plan.skippedAuto.length > 0
@@ -151,8 +142,7 @@ export function useModelsDir<TPlan extends DirsSavePlanResult>({
       setMsg({ text: t("local-llm.manage-dir.msg.saved", { count: dirs.length, skipped }) });
     } catch (e) {
       if (e instanceof ApiError && e.code === "conflict.expected_version") {
-        commandRef.current = null;
-        setMsg({ text: t("local-llm.manage-dir.msg.conflict"), bad: true, reload: true });
+            setMsg({ text: t("local-llm.manage-dir.msg.conflict"), bad: true, reload: true });
       } else {
         setMsg({ text: t("local-llm.manage-dir.msg.save-failed", { error: (e as Error).message }), bad: true });
       }

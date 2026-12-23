@@ -69,13 +69,7 @@ export function RouterHeroCard({
   };
   const current = stateMap[visualState];
 
-  const runningScript = router.running
-    ? (router.script_running ?? router.cmdline ?? t("local-llm.gateway.unreadable"))
-    : t("local-llm.gateway.unreadable");
-
   const metaItems: ReadonlyArray<{ readonly key: string; readonly label: string; readonly value: string }> = [
-    { key: "script", label: t("local-llm.gateway.row.script"), value: router.script },
-    { key: "running", label: t("local-llm.router.meta.running"), value: runningScript },
     ...(router.log ? [{ key: "log", label: t("local-llm.gateway.row.log"), value: router.log }] : []),
   ];
 

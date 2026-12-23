@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
-import { rebindRouter, routerAction } from "@soiadeck/client-sdk-ts/router-actions";
-import { freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
+import { gatewayAction, rebindGateway } from "../../api/gateway";
+import { freshKey } from "@soiadeck/client-sdk-ts/host-action";
 import { ErrorCodeNotice } from "@soiadeck/error-view-ts";
 import {
   Badge,
@@ -30,6 +30,7 @@ import {
   localizeGatewayError,
 } from "../../lib/engine-i18n";
 import { gatewayStyles as styles } from "./gateway.stylex";
+import { failureText, localizeSentences } from "../../lib/sentence";
 
 const refreshRouter = () => void refreshPlatformSlot("router");
 const refreshSettings = () => void refreshPlatformSlot("settings");
@@ -46,18 +47,7 @@ function GatewayStatusCol({ router }: { router: RouterInfo }) {
 
   const items: KeyValueItem[] = [
     { key: "port", label: t("local-llm.gateway.row.current"), value: `:${router.port}`, mono: true },
-    { key: "script", label: t("local-llm.gateway.row.script"), value: router.script, mono: true, title: router.script },
   ];
-  if (router.running) {
-    const runningValue = router.script_running ?? router.cmdline ?? t("local-llm.gateway.unreadable");
-    items.push({
-      key: "running",
-      label: t("local-llm.gateway.row.running-script"),
-      value: runningValue,
-      mono: true,
-      title: router.script_running ?? router.cmdline ?? undefined,
-    });
-  }
   if (router.log) {
     items.push({
       key: "log",
@@ -100,21 +90,6 @@ function GatewayStatusCol({ router }: { router: RouterInfo }) {
           status="warning"
           title={t("local-llm.gateway.warn.incompatible.title")}
           description={t("local-llm.gateway.warn.incompatible.body")}
-        />
-      )}
-      {router.running && router.from_repo === false && (
-        <Banner
-          tier="note"
-          status="warning"
-          title={t("local-llm.gateway.warn.foreign.title", { port: router.port })}
-          description={
-            <>
-              {router.script_running ? (
-                <>{t("local-llm.gateway.warn.foreign.running-in", { path: router.script_running })} </>
-              ) : null}
-              {t("local-llm.gateway.warn.foreign.body")}
-            </>
-          }
         />
       )}
     </VStack>
@@ -407,7 +382,7 @@ function GatewayHeaderActions({
 export function GatewaySection() {
   const { t } = usePluginMessages();
   const slot = useLazyPlatformSlot("router");
-  const r = slot.data as RouterInfo | null;
+  const r = localizeSentences(slot.data as RouterInfo | null, t);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"restart" | "stop" | null>(null);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -417,7 +392,7 @@ export function GatewaySection() {
   async function rebind() {
     setBinding(true);
     try {
-      const res = await rebindRouter();
+      const res = await rebindGateway();
       setBind(res.bindings ?? null);
     } catch (e) {
       setBind({
@@ -440,7 +415,7 @@ export function GatewaySection() {
       text: action === "stop" ? t("local-llm.gateway.act.stopping-msg") : t("local-llm.gateway.act.starting-msg"),
     });
     try {
-      const d = await routerAction(action, r?.runtime_generation, freshKey());
+      const d = await gatewayAction(action, r?.runtime_generation, freshKey());
       setMsg({
         text:
           localizeGatewayActionNote(d.note, (d as { note_code?: string | null }).note_code, t) ??
@@ -449,7 +424,7 @@ export function GatewaySection() {
             : t("local-llm.gateway.act.ready", { pid: d.pid ?? "?" })),
       });
     } catch (e) {
-      setMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      setMsg({ text: failureText(e, t), bad: true });
     } finally {
       refreshRouter();
       refreshSettings();

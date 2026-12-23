@@ -23,6 +23,7 @@ import { EngineDialog } from "../../components/EngineDialog";
 import { usePluginMessages } from "../../i18n";
 import { localizeVenvNote } from "../../lib/engine-i18n";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
+import { refreshServices } from "../../state/services";
 import { cancelEnginesRefresh, refreshEngines, useEnginesSlot } from "../../state/store";
 import type { BaseEnvResponse, EnginePlan, EnginesResponse } from "../../types/dto";
 import { fetchBaseEnv, fetchEnginePlan, runEngineOp, runEngineVenv } from "./api";
@@ -32,6 +33,7 @@ import { enginesStyles as styles } from "./engines.stylex";
 import { GatewaySection } from "./GatewaySection";
 import { PortsBand } from "./PortsSection";
 import { ServicesSection } from "./ServicesSection";
+import { localizeSentences } from "../../lib/sentence";
 
 function EnginesSkeleton() {
   return (
@@ -156,30 +158,11 @@ function useEngineOperations(t: ReturnType<typeof usePluginMessages>["t"]) {
     const signature = `${plan.action}:${plan.name}`;
     try {
       const r = await runEngineOp(plan.action, plan.name, opKey.current.headers(signature));
-      opKey.current.settle(r);
+      opKey.current.release();
       setPlan(null);
       const secs = Math.round((Date.now() - t0) / 1000);
       const actionLabel =
         plan.action === "install" ? t("local-llm.engines.action.install") : t("local-llm.engines.action.uninstall");
-      if (r.replayed) {
-        setMsg(
-          r.operation_state === "in_progress"
-            ? { text: t("local-llm.engines.msg.replaying", { action: actionLabel, name: plan.name }) }
-            : {
-                text: t("local-llm.engines.msg.replayed", {
-                  action: actionLabel,
-                  name: plan.name,
-                  state:
-                    r.operation_state === "completed"
-                      ? t("local-llm.engines.state.completed")
-                      : t("local-llm.engines.state.failed"),
-                }),
-                bad: r.operation_state !== "completed",
-              },
-        );
-        await refreshEngines(true);
-        return;
-      }
       setMsg({
         text: t("local-llm.engines.msg.done", {
           action: actionLabel,
@@ -199,7 +182,7 @@ function useEngineOperations(t: ReturnType<typeof usePluginMessages>["t"]) {
     }
   }
 
-  return { actionError, plan, setPlan, planningEngine, busy, msg, setMsg, ask, run };
+  return { actionError, plan: localizeSentences(plan, t), setPlan, planningEngine, busy, msg, setMsg, ask, run };
 }
 
 function useVenvOperations(t: ReturnType<typeof usePluginMessages>["t"], reloadBaseEnv: () => Promise<void>) {
@@ -218,7 +201,7 @@ function useVenvOperations(t: ReturnType<typeof usePluginMessages>["t"], reloadB
     setVenvMsg({ text: t("local-llm.engines.venv.creating") });
     try {
       const r = await runEngineVenv(path, venvKey.current.headers(`venv:${path}`));
-      venvKey.current.settle(r);
+      venvKey.current.release();
       const noteCode = (r as { note_code?: string | null }).note_code;
       setVenvMsg({
         text: localizeVenvNote(r.note, Boolean(r.created), r.path ?? path, t, noteCode),
@@ -249,14 +232,16 @@ function useVenvOperations(t: ReturnType<typeof usePluginMessages>["t"], reloadB
 }
 
 export function Engines({ pickDirectory = null }: { pickDirectory?: (() => Promise<string | null>) | null } = {}) {
-  const { data: d, error: err } = useEnginesSlot();
+  const { data: engines, error: err } = useEnginesSlot();
   const routerSlot = useLazyPlatformSlot("router");
   const router = routerSlot.data as RouterInfo | null;
   const { t } = usePluginMessages();
+  const d = localizeSentences(engines, t);
   const { formatTime } = useLocale();
   const pageTabs = useLlmPageTabs("engines", t);
 
-  const [base, setBase] = useState<BaseEnvResponse | null>(null);
+  const [baseReply, setBase] = useState<BaseEnvResponse | null>(null);
+  const base = localizeSentences(baseReply, t);
   const [baseLoading, setBaseLoading] = useState(true);
   const [baseError, setBaseError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -293,6 +278,7 @@ export function Engines({ pickDirectory = null }: { pickDirectory?: (() => Promi
         loadBaseEnv(),
         refreshPlatformSlot("router"),
         refreshPlatformSlot("settings"),
+        refreshServices(),
       ]);
     } finally {
       setRefreshing(false);

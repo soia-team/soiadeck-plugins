@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useStore } from "@soiadeck/cache-core-ts";
+import { createStore, useStore } from "@soiadeck/cache-core-ts";
 import type { Machine, RouterInfo, SettingsResponse } from "@soiadeck/client-sdk-ts/types";
+import { apiPath } from "../api/plugin";
+import { cacheInvalidate, cacheLoad } from "./store";
 
 export type PlatformSlotName = "machine" | "settings" | "router";
 
@@ -37,7 +39,32 @@ export function bindPlatformSlots(port: PlatformSlotsPort | null): void {
   platformSlotsPort = port;
 }
 
-function requirePlatformSlots(): PlatformSlotsPort {
+const routerStore = createStore<PlatformSlotSnapshot<RouterInfo>>({
+  data: null,
+  error: null,
+  loading: true,
+  updatedAt: null,
+});
+
+/** The gateway belongs to this plugin, so its snapshot is read from the plugin, not from the Host. */
+async function refreshRouter(): Promise<void> {
+  try {
+    await cacheInvalidate(["gateway"]);
+    const data = await cacheLoad<RouterInfo>(["gateway"], apiPath("/gateway"));
+    routerStore.set({ data, error: null, loading: false, updatedAt: Date.now() });
+  } catch (error) {
+    routerStore.set({ ...routerStore.get(), error: (error as Error).message, loading: false });
+  }
+}
+
+const routerPort: Pick<PlatformSlotsPort, "read" | "subscribe" | "refresh"> = {
+  read: <T>() => routerStore.get() as PlatformSlotSnapshot<T>,
+  subscribe: (_slot, listener) => routerStore.subscribe(listener),
+  refresh: refreshRouter,
+};
+
+function portFor(slot: PlatformSlotName): PlatformSlotsPort {
+  if (slot === "router") return routerPort;
   if (!platformSlotsPort) {
     throw new Error("Plugin host platformSlots port is not injected before use");
   }
@@ -45,14 +72,14 @@ function requirePlatformSlots(): PlatformSlotsPort {
 }
 
 export function refreshPlatformSlot(slot: PlatformSlotName): Promise<void> {
-  return requirePlatformSlots().refresh(slot);
+  return portFor(slot).refresh(slot);
 }
 
 export function usePlatformSlot<K extends PlatformSlotName>(
   slot: K,
   options?: PlatformSlotSubscribeOptions,
 ): PlatformSlotSnapshot<PlatformSlotDataMap[K]> {
-  const port = requirePlatformSlots();
+  const port = portFor(slot);
   const live = options?.live;
   const store = useMemo(
     () => ({

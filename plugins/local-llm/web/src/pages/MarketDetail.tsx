@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@soiadeck/client-sdk-ts";
-import { freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
+import { freshKey } from "@soiadeck/client-sdk-ts/host-action";
 import { ErrorCodeNotice, useErrorCode } from "@soiadeck/error-view-ts";
 import { useLocale } from "@soiadeck/i18n-ts";
 import {
@@ -44,6 +44,7 @@ import {
   noInstallText,
   openUpstream,
 } from "./Market/model";
+import { failureText, localizeSentences } from "../lib/sentence";
 
 function DetailErrorNotice({ error, onRetry, title }: { error: unknown; onRetry: () => void; title: string }) {
   const errorProps = useErrorCode(error, onRetry);
@@ -183,7 +184,9 @@ export function MarketDetail({ arg, onBack }: { arg: string; onBack: () => void 
   const source: MarketSourceId = sep > 0 && arg.slice(0, sep) === "ms" ? "ms" : "hf";
   const id = sep > 0 ? arg.slice(sep + 1) : arg;
 
-  const { det, err, loading, mach, machErr, reload } = useMarketDetailData(id, source);
+  const reply = useMarketDetailData(id, source);
+  const { err, loading, machErr, reload } = reply;
+  const { det, mach } = localizeSentences({ det: reply.det, mach: reply.mach }, t);
   const [ctx, setCtx] = useState<number>(() => getLastMarketCtx());
   const [askInstall, setAskInstall] = useState<MarketModel | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -201,12 +204,12 @@ export function MarketDetail({ arg, onBack }: { arg: string; onBack: () => void 
       setAskInstall(null);
       setInstallMsg(
         r.replayed
-          ? t("local-llm.market.install.accepted", { name: askInstall.name, state: r.operation_state ?? "" })
+          ? t("local-llm.market.install.accepted", { name: askInstall.name, state: r.state })
           : t("local-llm.market.install.started", { name: askInstall.name }),
       );
     } catch (e) {
       if (e instanceof ApiError) setInstallError(e);
-      else setInstallError(hostActionMessage(e, (e as Error).message) ?? String(e));
+      else setInstallError(failureText(e, t));
     } finally {
       setInstalling(false);
     }

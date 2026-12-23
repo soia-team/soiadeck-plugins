@@ -22,6 +22,7 @@ import {
 } from "./market-view";
 import { DEFAULT_CTX, DEFAULT_FMT, DEFAULT_SORT, DEFAULT_TASK, sleep } from "./model";
 import { useMarketTasks } from "./use-market-tasks";
+import { localizeSentences } from "../../lib/sentence";
 
 function toggleInList(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -274,10 +275,11 @@ export function useMarket(
     go("llm", "market-detail", `${sid}:${m.id}`);
   }
 
+  const said = localizeSentences({ mach, data }, t);
   const taskState = useMarketTasks({ alive, t, onAfterUninstall: () => search(true) });
   const view = deriveMarketView({
-    mach,
-    data,
+    mach: said.mach,
+    data: said.data,
     loading,
     src: filters.src,
     fmt: filters.fmt,
@@ -302,10 +304,10 @@ export function useMarket(
     t,
     locale,
     pageTabs,
-    mach,
+    mach: said.mach,
     machErr,
     ...filters,
-    data,
+    data: said.data,
     loading,
     err,
     taskOpts,
@@ -313,6 +315,7 @@ export function useMarket(
     goPage,
     openDetailPage,
     ...taskState,
+    tasks: localizeSentences(taskState.tasks, t),
     ...view,
   };
 }

@@ -1,13 +1,11 @@
 import { ErrorCodeNotice } from "@soiadeck/error-view-ts";
 import { Badge, Card, CardHead, HStack, Skeleton, Text, VStack } from "@soiadeck/ui-system-ts";
-import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
 import { usePluginMessages } from "../../i18n";
+import { refreshServices, useServices } from "../../state/services";
 import { servicesStyles as styles } from "./services.stylex";
 
-const refreshSettings = () => void refreshPlatformSlot("settings");
-
 export function ServicesSection() {
-  const slot = useLazyPlatformSlot("settings");
+  const slot = useServices();
   const { t } = usePluginMessages();
   const data = slot.data;
   const title = t("local-llm.services.section");
@@ -31,7 +29,7 @@ export function ServicesSection() {
       <Card padded={false} data-testid="services-section">
         <CardHead density="flush" icon="document" title={title} sub={subtitle} />
         <VStack gap={2} xstyle={styles.bodyPad}>
-          <ErrorCodeNotice error={slot.error} onRetry={refreshSettings} />
+          <ErrorCodeNotice error={slot.error} onRetry={() => void refreshServices()} />
         </VStack>
       </Card>
     );
@@ -42,10 +40,10 @@ export function ServicesSection() {
       <CardHead density="flush" icon="document" title={title} sub={subtitle} />
       {slot.error && (
         <VStack gap={2} xstyle={styles.bodyPad}>
-          <ErrorCodeNotice error={slot.error} onRetry={refreshSettings} />
+          <ErrorCodeNotice error={slot.error} onRetry={() => void refreshServices()} />
         </VStack>
       )}
-      {data.services.length === 0 ? (
+      {data.length === 0 ? (
         <VStack gap={2} xstyle={styles.bodyPad}>
           <Text as="div" display="block" type="supporting" color="secondary">
             {t("local-llm.services.empty")}
@@ -53,13 +51,13 @@ export function ServicesSection() {
         </VStack>
       ) : (
         <VStack gap={0} minWidthZero>
-          {data.services.map((s, idx) => (
+          {data.map((s, idx) => (
             <HStack
               key={s.name}
               align="center"
               justify="between"
               gap={2.5}
-              divider={idx < data.services.length - 1 ? "bottom" : undefined}
+              divider={idx < data.length - 1 ? "bottom" : undefined}
               xstyle={styles.row}
               data-testid={`service-${s.name}`}
             >

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { PluginRouteProps } from "@soiadeck/plugin-api-ts";
 import { bindPluginCache } from "./cache/host";
 import { bindHostRouter, go, readNavigationState } from "./state/host-router";
+import { bindPlatform } from "./state/platform";
 import { bindPlatformSlots } from "./state/platform-slots";
 import { LlmModelSubNav } from "./components/LlmModelSubNav";
 import {
@@ -26,6 +27,7 @@ function inShell(page: ReactNode) {
 function bindHost(props: PluginRouteProps): void {
   bindPluginCache(props.host.cache);
   bindPlatformSlots(props.host.platformSlots ?? null);
+  bindPlatform(props.host.platform ?? null);
   bindHostRouter(props);
 }
 

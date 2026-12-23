@@ -1,49 +1,67 @@
-import { post } from "@soiadeck/client-sdk-ts";
-import { generationBody, type HostActionAck } from "@soiadeck/client-sdk-ts/host-action";
+import { generationBody } from "@soiadeck/client-sdk-ts/host-action";
 import { cacheInvalidate } from "../cache/host";
 import type { Model } from "../types/dto";
+import { runOperation, send } from "./plugin";
 
 export interface ModelTestResult {
   ok?: boolean;
-  error?: string;
+  error?: string | null;
+  error_code?: string | null;
+  error_args?: Record<string, string | number> | null;
   latency_ms?: number;
   ttft_ms?: number;
   tok_s?: number;
   reply_excerpt?: string;
 }
 
+/** A process the plugin did not stop, with why. */
+export interface NotStopped {
+  name: string | null;
+  port: number | null;
+  pid: number | null;
+  reason: "not_owned" | "still_running" | "unclear";
+}
+
+export interface ModelActionResult {
+  output?: string;
+  stopped_models?: string[];
+  not_stopped?: NotStopped[];
+}
+
 export const testModel = async (config: string, headers: Record<string, string>) => {
-  const result = await post<ModelTestResult>(
-    `/api/model-test?config=${encodeURIComponent(config)}`,
-    undefined,
-    headers,
-  );
+  const result = await runOperation<ModelTestResult>("/models/test", { config }, headers);
   await cacheInvalidate(["models"]);
   return result;
 };
 
-export const startModel = async (config: string, headers: Record<string, string>) => {
-  const result = await post<{ output?: string } & HostActionAck>(
-    `/api/start?config=${encodeURIComponent(config)}`,
-    undefined,
-    headers,
-  );
-  await cacheInvalidate(["models"]);
-  return result;
+/** `acknowledged` names the other models the user agreed to stop with this one. */
+export const startModel = async (config: string, acknowledged: readonly string[], headers: Record<string, string>) => {
+  try {
+    return await runOperation<ModelActionResult>(
+      "/models/start",
+      { config, acknowledged_models: acknowledged },
+      headers,
+    );
+  } finally {
+    await cacheInvalidate(["models"]);
+  }
 };
 
 export const stopModel = async (
   config: string,
   generation: string | null | undefined,
+  acknowledged: readonly string[],
   headers: Record<string, string>,
 ) => {
-  const result = await post<{ output?: string } & HostActionAck>(
-    `/api/stop?config=${encodeURIComponent(config)}`,
-    generationBody(generation),
-    headers,
-  );
-  await cacheInvalidate(["models"]);
-  return result;
+  try {
+    return await runOperation<ModelActionResult>(
+      "/models/stop",
+      { config, ...generationBody(generation), acknowledged_models: acknowledged },
+      headers,
+    );
+  } finally {
+    await cacheInvalidate(["models"]);
+  }
 };
 
 export interface TrustRemoteCodeResult {
@@ -58,20 +76,17 @@ export const setModelTrustRemoteCode = async (
   body: { name: string; enabled: boolean; high_risk_confirmed: boolean },
   headers: Record<string, string>,
 ) => {
-  const result = await post<TrustRemoteCodeResult>("/api/models/trust-remote-code", body, headers);
+  const result = await send<TrustRemoteCodeResult>("/models/trust-remote-code", body, headers);
   await cacheInvalidate(["models"]);
   return result;
 };
 
 export const uninstallModel = async (name: string, headers: Record<string, string>) => {
-  const result = await post<
-    {
-      name?: string;
-      path?: string;
-      freed?: string;
-      refreshed?: boolean;
-    } & HostActionAck
-  >(`/api/market/uninstall?name=${encodeURIComponent(name)}`, {}, headers);
+  const result = await runOperation<{ name?: string; path?: string; freed?: string; refreshed?: boolean }>(
+    "/market/uninstall",
+    { name },
+    headers,
+  );
   await cacheInvalidate(["models"]);
   return result;
 };

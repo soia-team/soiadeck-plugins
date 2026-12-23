@@ -26,6 +26,30 @@
     {
       "capability_id": "platform.model-gateway:control",
       "contract_version": 1
+    },
+    {
+      "capability_id": "platform.host-readings:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.model-settings:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.model-settings:request-write",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.shell:pick-directory",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.shell:open-link",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.shell:export-text",
+      "contract_version": 1
     }
   ],
   "requires": [],
@@ -1089,7 +1113,7 @@
   },
   "entrypoints": {
     "backend": "backend/main.py",
-    "web": ""
+    "web": "web/dist/index.js"
   },
   "children": [],
   "contributions": [
@@ -1097,6 +1121,68 @@
       "contribution_id": "local-llm.health",
       "contribution_type": "health_card",
       "resource_id": "local-llm.health"
+    },
+    {
+      "contribution_id": "local-llm.route",
+      "contribution_type": "route",
+      "resource_id": "local-llm.home",
+      "payload": {
+        "page_id": "llm",
+        "space": "works",
+        "component_export": "PluginModelsPage",
+        "sub_routes": [
+          {
+            "sub_id": "installed",
+            "component_export": "PluginModelsPage"
+          },
+          {
+            "sub_id": "market",
+            "component_export": "PluginMarketPage"
+          },
+          {
+            "sub_id": "engines",
+            "component_export": "PluginEnginesPage"
+          },
+          {
+            "sub_id": "router",
+            "component_export": "PluginRouterPage"
+          },
+          {
+            "sub_id": "detail",
+            "component_export": "PluginModelDetailPage",
+            "arg_name": "name"
+          },
+          {
+            "sub_id": "chat",
+            "component_export": "PluginChatPage",
+            "arg_name": "config"
+          },
+          {
+            "sub_id": "logs",
+            "component_export": "PluginLogsPage",
+            "arg_name": "model"
+          },
+          {
+            "sub_id": "market-detail",
+            "component_export": "PluginMarketDetailPage",
+            "arg_name": "model-id"
+          }
+        ]
+      }
+    },
+    {
+      "contribution_id": "local-llm.navigation",
+      "contribution_type": "navigation",
+      "resource_id": "local-llm.home",
+      "payload": {
+        "menu_id": "local-llm.home",
+        "space": "works",
+        "label_key": "platform.rail.local_llm",
+        "icon": "host",
+        "sort_order": 40,
+        "page_id": "llm",
+        "sub_id": "installed"
+      }
     }
   ],
   "storage": {
@@ -1121,5 +1207,6 @@
   "lifecycle": {
     "state_model": "soiadeck.plugin-lifecycle/v1",
     "initial_state": "discovered"
-  }
+  },
+  "web_protocol": 1
 }

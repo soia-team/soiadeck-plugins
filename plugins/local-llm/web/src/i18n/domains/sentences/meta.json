@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.sentence.arch.gguf_header": [
+      "file"
+    ],
+    "local-llm.sentence.arch.gguf_header_of_many": [
+      "count",
+      "file",
+      "picked"
+    ],
+    "local-llm.sentence.budget.available": [
+      "size"
+    ],
+    "local-llm.sentence.budget.unsupported": [
+      "platform"
+    ],
+    "local-llm.sentence.budget.vram": [
+      "size"
+    ],
+    "local-llm.sentence.budget.wired_limit": [
+      "megabytes"
+    ],
+    "local-llm.sentence.cache_age": [
+      "minutes"
+    ],
+    "local-llm.sentence.engine.found_in_path": [
+      "path"
+    ],
+    "local-llm.sentence.engine.found_in_venv": [
+      "path"
+    ],
+    "local-llm.sentence.event.error": [
+      "detail"
+    ],
+    "local-llm.sentence.event.interrupted_for": [
+      "seconds"
+    ],
+    "local-llm.sentence.event.ran_for": [
+      "seconds"
+    ],
+    "local-llm.sentence.event.running_for": [
+      "seconds"
+    ],
+    "local-llm.sentence.event.slow_first_token": [
+      "count",
+      "seconds"
+    ],
+    "local-llm.sentence.fit.at_context_estimated": [
+      "context",
+      "limit",
+      "need",
+      "pct"
+    ],
+    "local-llm.sentence.fit.at_context_unified": [
+      "context",
+      "limit",
+      "need",
+      "pct"
+    ],
+    "local-llm.sentence.fit.estimated": [
+      "limit",
+      "pct",
+      "total"
+    ],
+    "local-llm.sentence.fit.unified": [
+      "limit",
+      "pct",
+      "total"
+    ],
+    "local-llm.sentence.gateway_port_changed": [
+      "port",
+      "wanted"
+    ],
+    "local-llm.sentence.methods.partly": [
+      "count",
+      "methods"
+    ],
+    "local-llm.sentence.methods.ready": [
+      "methods"
+    ],
+    "local-llm.sentence.operation.failed": [
+      "detail"
+    ],
+    "local-llm.sentence.port_occupied": [
+      "port"
+    ],
+    "local-llm.sentence.provider.gateway.port_occupied": [
+      "port"
+    ],
+    "local-llm.sentence.provider.gateway.start_failed": [
+      "detail"
+    ],
+    "local-llm.sentence.provider.market.download_failed": [
+      "detail"
+    ],
+    "local-llm.sentence.provider.market.download_verify_failed": [
+      "detail"
+    ],
+    "local-llm.sentence.provider.market.insufficient_space": [
+      "free",
+      "needed"
+    ],
+    "local-llm.sentence.provider.market.source_answer_too_large": [
+      "megabytes"
+    ],
+    "local-llm.sentence.provider.market.source_failed": [
+      "detail"
+    ],
+    "local-llm.sentence.provider.market.source_http_error": [
+      "status"
+    ],
+    "local-llm.sentence.provider.market.source_timeout": [
+      "seconds"
+    ],
+    "local-llm.sentence.provider.market.source_unreachable": [
+      "detail"
+    ],
+    "local-llm.sentence.provider.market.target_exists": [
+      "name"
+    ],
+    "local-llm.sentence.scan.failed": [
+      "detail"
+    ],
+    "local-llm.sentence.scan.unreadable": [
+      "paths"
+    ],
+    "local-llm.sentence.service.stops_first": [
+      "names",
+      "port"
+    ],
+    "local-llm.sentence.service.stops_together": [
+      "names",
+      "port"
+    ],
+    "local-llm.sentence.test.failed": [
+      "detail"
+    ],
+    "local-llm.sentence.test.http_status": [
+      "detail",
+      "status"
+    ],
+    "local-llm.sentence.test.no_port": [
+      "config"
+    ],
+    "local-llm.sentence.test.not_listening": [
+      "port"
+    ],
+    "local-llm.sentence.trust.blocked_by": [
+      "folder",
+      "model"
+    ],
+    "local-llm.sentence.uninstall.ambiguous": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.delete_failed": [
+      "detail"
+    ],
+    "local-llm.sentence.uninstall.nested_container": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.nested_name": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.not_directory": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.not_found": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.not_model": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.out_of_bounds": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.path_unknown": [
+      "name"
+    ],
+    "local-llm.sentence.uninstall.symlink": [
+      "name"
+    ]
+  }
+}

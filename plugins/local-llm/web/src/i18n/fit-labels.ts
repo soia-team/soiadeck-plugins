@@ -1,8 +1,8 @@
 export const FIT_LABEL_KEYS = {
-  宽裕: "local-llm.install-dialog.fit.roomy",
-  合适: "local-llm.install-dialog.fit.ok",
-  紧张: "local-llm.install-dialog.fit.tight",
-  超限: "local-llm.install-dialog.fit.over",
+  roomy: "local-llm.install-dialog.fit.roomy",
+  fits: "local-llm.install-dialog.fit.ok",
+  tight: "local-llm.install-dialog.fit.tight",
+  over: "local-llm.install-dialog.fit.over",
 } as const;
 
 /** Protocol label type derives from this existing owner mapping. */

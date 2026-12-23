@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ApiError } from "@soiadeck/client-sdk-ts";
-import { freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
+import { freshKey } from "@soiadeck/client-sdk-ts/host-action";
 import type { PluginT } from "../../i18n";
 import { refreshModels } from "../../state/store";
 import type { MarketLocal, MarketModel, MarketSourceId, MarketTask } from "../../types/dto";
@@ -11,6 +11,7 @@ import {
   installMarketModel,
   uninstallMarketModel,
 } from "./api";
+import { failureText } from "../../lib/sentence";
 
 export function useMarketTasks({
   alive,
@@ -99,7 +100,7 @@ export function useMarketTasks({
       return;
     }
     setInstallError(null);
-    setInstallMsg({ text: hostActionMessage(error, (error as Error).message) ?? "", bad: true });
+    setInstallMsg({ text: failureText(error, t), bad: true });
   }
 
   async function doInstall(dir: string) {
@@ -115,7 +116,7 @@ export function useMarketTasks({
       setAskInstall(null);
       setInstallMsg(
         r.replayed
-          ? { text: t("local-llm.market.install.accepted", { name: m.name, state: r.operation_state ?? "" }) }
+          ? { text: t("local-llm.market.install.accepted", { name: m.name, state: r.state }) }
           : { text: t("local-llm.market.install.started", { name: m.name }) },
       );
       await pullTasks();
@@ -150,16 +151,14 @@ export function useMarketTasks({
       if (!alive.current) return;
       setAskUninstall(null);
       setInstallMsg({
-        text: r.replayed
-          ? t("local-llm.market.uninstall.accepted", { name: l.name, state: r.operation_state ?? "" })
-          : t("local-llm.market.uninstall.done", {
-              name: l.name,
-              size: r.freed ?? l.size_human ?? t("local-llm.market.uninstall.space"),
-            }),
+        text: t("local-llm.market.uninstall.done", {
+          name: l.name,
+          size: r.freed ?? l.size_human ?? t("local-llm.market.uninstall.space"),
+        }),
       });
       await onAfterUninstall();
     } catch (e) {
-      if (alive.current) setInstallMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      if (alive.current) setInstallMsg({ text: failureText(e, t), bad: true });
     } finally {
       if (alive.current) setUninstalling(false);
     }
@@ -171,7 +170,7 @@ export function useMarketTasks({
       if (alive.current) setInstallMsg({ text: t("local-llm.market.cancel.done") });
       await pullTasks();
     } catch (e) {
-      if (alive.current) setInstallMsg({ text: hostActionMessage(e, (e as Error).message) ?? "", bad: true });
+      if (alive.current) setInstallMsg({ text: failureText(e, t), bad: true });
     }
   }
 

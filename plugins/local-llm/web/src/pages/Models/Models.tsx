@@ -33,6 +33,7 @@ import { usePluginMessages } from "../../i18n";
 import { useModelsActions } from "./useModelsActions";
 import { type ModelsFilter, useModelsListState } from "./useModelsListState";
 import { useLocale } from "@soiadeck/i18n-ts";
+import { localizeSentences } from "../../lib/sentence";
 
 const EMPTY_MODELS: Model[] = [];
 
@@ -247,8 +248,9 @@ export function Models({
   const { t } = usePluginMessages();
   const pageTabs = useLlmPageTabs("installed", t);
   const slot = useModelsSlot();
+  const replies = localizeSentences(slot.data, t);
   const machine = usePlatformSlot("machine");
-  const all = slot.data?.models ?? EMPTY_MODELS;
+  const all = replies?.models ?? EMPTY_MODELS;
   const hasModels = all.length > 0;
   const [manageDirOpen, setManageDirOpen] = useState(false);
 
@@ -258,6 +260,7 @@ export function Models({
     busy,
     confirming,
     setConfirming,
+    askStop,
     uninstallTarget,
     setUninstallTarget,
     uninstalling,
@@ -278,7 +281,7 @@ export function Models({
         totalCount={all.length}
         runningCount={runningCount}
         memUsedGb={machine.data?.mem_used_gb}
-        stateAgeSeconds={slot.data?.state_age_seconds}
+        stateAgeSeconds={replies?.state_age_seconds}
         refreshedAt={refreshedAt}
         rescanning={rescanning}
         onRescan={rescan}
@@ -289,7 +292,7 @@ export function Models({
         {pageTabs && <Tabs {...pageTabs} />}
       </StackItem>
 
-      {hasModels && <ModelsSummaryCards models={all} response={slot.data} machine={machine.data} />}
+      {hasModels && <ModelsSummaryCards models={all} response={replies} machine={machine.data} />}
 
       {slot.error && !all.length && (
         <ModelsListErrorBanner
@@ -333,8 +336,8 @@ export function Models({
                 m={m}
                 series={tok[m.name]}
                 busy={busy === m.name}
-                confirming={confirming === m.name}
-                onConfirm={() => setConfirming(m.name)}
+                confirming={confirming?.name === m.name ? confirming : null}
+                onConfirm={() => askStop(m)}
                 onCancel={() => setConfirming(null)}
                 onAct={act}
                 onTest={test}

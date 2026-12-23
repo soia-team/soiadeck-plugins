@@ -1,4 +1,5 @@
 import {
+  ActionConfirmDialog,
   Banner,
   Button,
   Card,
@@ -10,8 +11,10 @@ import {
   Stack,
   StatGrid,
   StatTile,
+  Text,
   VStack,
 } from "@soiadeck/ui-system-ts";
+import { serviceNotice } from "../../lib/shared-service";
 import { useLocale } from "@soiadeck/i18n-ts";
 import { TrustRemoteCodeDialog } from "../../components/TrustRemoteCodeDialog";
 import { ModelDetailChartsCard } from "./ModelDetailChartsCard";
@@ -261,6 +264,32 @@ export function ModelDetail({
             />
           </Stack>
 
+          {vm.sharedConfirm && (
+            <ActionConfirmDialog
+              isOpen
+              onOpenChange={(open) => {
+                if (!open) vm.setSharedConfirm(null);
+              }}
+              tone="danger"
+              title={vm.t(
+                vm.sharedConfirm.kind === "stop"
+                  ? "local-llm.model-detail.action.confirm-stop"
+                  : "local-llm.model-detail.action.start",
+              )}
+              cancelLabel={vm.t("local-llm.model-detail.action.cancel")}
+              confirmLabel={vm.t(
+                vm.sharedConfirm.kind === "stop"
+                  ? "local-llm.model-detail.action.confirm-stop"
+                  : "local-llm.model-detail.action.start",
+              )}
+              onConfirm={() => void vm.act(vm.sharedConfirm!.kind, vm.sharedConfirm!.others)}
+              data-testid="model-detail-shared-confirm"
+            >
+              <Text>
+                {serviceNotice(vm.t, vm.sharedConfirm.kind, vm.detail?.service, vm.sharedConfirm.others)}
+              </Text>
+            </ActionConfirmDialog>
+          )}
           {vm.trustConfirmOpen && (
             <TrustRemoteCodeDialog
               model={vm.detail}

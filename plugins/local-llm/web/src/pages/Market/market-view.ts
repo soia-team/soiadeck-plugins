@@ -139,7 +139,7 @@ export function deriveMarketView({
     const key = TASK_LABEL_KEYS[opt.slug as keyof typeof TASK_LABEL_KEYS];
     return {
       ...opt,
-      label: key ? t(key) : opt.label,
+      label: key ? t(key) : opt.slug,
     };
   });
 

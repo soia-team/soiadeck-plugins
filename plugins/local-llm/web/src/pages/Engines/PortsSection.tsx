@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { ApiError } from "@soiadeck/client-sdk-ts";
 import { ErrorCodeNotice } from "@soiadeck/error-view-ts";
 import {
@@ -429,7 +429,6 @@ function PortsLoadedBand({ data, error, services }: { data: SettingsResponse; er
   const [baseVersion, setBaseVersion] = useState<number | null>(() => data.ports.version);
   const [snapshotDegraded, setSnapshotDegraded] = useState(() => !!data.ports.degraded);
   const [drafts, setDrafts] = useState<Record<string, string>>(() => initDrafts(data.ports.roles));
-  const commandRef = useRef<{ key: string; signature: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; reload?: boolean } | null>(null);
 
@@ -453,7 +452,6 @@ function PortsLoadedBand({ data, error, services }: { data: SettingsResponse; er
       setBaseVersion(current.ports.version);
       setSnapshotDegraded(!!current.ports.degraded);
       setDrafts(initDrafts(current.ports.roles));
-      commandRef.current = null;
       setMsg(null);
       refreshSettings();
     } catch (e) {
@@ -466,28 +464,21 @@ function PortsLoadedBand({ data, error, services }: { data: SettingsResponse; er
   async function save() {
     const body: Record<string, number> = {};
     for (const r of pending) body[r.role] = parsed.get(r.role)!;
-    const signature = JSON.stringify(body);
-    setBusy(true);
+      setBusy(true);
     setMsg(null);
     try {
       if (snapshotDegraded || baseVersion === null) throw new ApiError(t("local-llm.ports.unavailable"));
-      let command = commandRef.current;
-      if (!command || command.signature !== signature) {
-        command = { key: crypto.randomUUID(), signature };
-        commandRef.current = command;
-      }
-      await savePorts(body, baseVersion, command.key);
+      const outcome = await savePorts(body, baseVersion);
+      if (outcome.status === "cancelled") return;
       const current = await fetchSettingsPorts();
       setSnapshotRoles(current.ports.roles);
       setBaseVersion(current.ports.version);
       setSnapshotDegraded(!!current.ports.degraded);
       setDrafts(initDrafts(current.ports.roles));
-      commandRef.current = null;
       refreshSettings();
       setMsg({ ok: true, text: t("local-llm.ports.saved") });
     } catch (e) {
       if (e instanceof ApiError && e.code === "conflict.expected_version") {
-        commandRef.current = null;
         setMsg({ ok: false, text: t("local-llm.ports.conflict"), reload: true });
       } else {
         setMsg({ ok: false, text: (e as Error).message });
@@ -520,7 +511,6 @@ function PortsLoadedBand({ data, error, services }: { data: SettingsResponse; er
         hasInvalid={invalid.length > 0}
         msg={msg}
         onDraftChange={(role, value) => {
-          commandRef.current = null;
           setDrafts((prev) => ({ ...prev, [role]: value }));
         }}
         onSave={() => void save()}

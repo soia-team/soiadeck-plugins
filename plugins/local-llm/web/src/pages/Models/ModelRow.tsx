@@ -7,6 +7,7 @@ import { MODEL_STATE_COLOR, MODEL_STATE_DOT, MODEL_STATE_LABEL_KEY } from "../..
 import type { Model } from "../../types/dto";
 import { ModelDownloadProgressCell, ModelResidentSub, ModelRowActions, ModelRowLastTest } from "./ModelRowExtras";
 import { modelsStyles } from "./models.stylex";
+import { serviceNotice, type ServiceConfirm } from "../../lib/shared-service";
 
 const MODELS_FIT_KEY_BY_INSTALL_KEY = {
   "local-llm.install-dialog.fit.roomy": "local-llm.models.fit.roomy",
@@ -210,15 +211,17 @@ export function ModelRow({
   m: Model;
   series?: Array<{ ts: number; tok_s: number }>;
   busy: boolean;
-  confirming: boolean;
+  confirming: ServiceConfirm | null;
   onConfirm: () => void;
   onCancel: () => void;
-  onAct: (kind: "start" | "stop", config: string, name: string) => void;
+  onAct: (kind: "start" | "stop", config: string, name: string, acknowledged?: string[]) => void;
   onTest: (config: string, name: string) => void;
   onUninstall: () => void;
   onOpen: (sub: "detail" | "chat" | "logs", name: string) => void;
 }) {
   const { t } = usePluginMessages();
+  const confirmStop = confirming?.kind === "stop";
+  const notice = confirming ? serviceNotice(t, confirming.kind, m.service, confirming.others) : "";
   return (
     <Grid
       xstyle={
@@ -227,7 +230,7 @@ export function ModelRow({
           modelsStyles.rowHover,
           modelsStyles.rowBar,
           Boolean(m.running) && modelsStyles.rowBarOn,
-          confirming && modelsStyles.rowConfirm,
+          confirming !== null && modelsStyles.rowConfirm,
           modelsStyles.rowNarrow5,
           modelsStyles.rowNarrow3,
           modelsStyles.rowNarrow1,
@@ -272,7 +275,7 @@ export function ModelRow({
           onOpen={onOpen}
         />
       </HStack>
-      {confirming && m.config && m.running && !busy && (
+      {confirming && m.config && confirmStop === Boolean(m.running) && !busy && (
         <HStack xstyle={modelsStyles.confirmBar} data-testid="models-confirm-bar">
           <Text
             type="supporting"
@@ -280,7 +283,9 @@ export function ModelRow({
             xstyle={modelsStyles.confirmQuestion}
             data-testid="models-confirm-question"
           >
-            {t("local-llm.models.confirm.question", { name: m.name })}
+            {[confirmStop ? t("local-llm.models.confirm.question", { name: m.name }) : "", notice]
+              .filter(Boolean)
+              .join(" ")}
           </Text>
           <HStack xstyle={modelsStyles.confirmActions}>
             <Button
@@ -296,10 +301,10 @@ export function ModelRow({
               variant="destructive"
               size="sm"
               xstyle={[modelsStyles.actionButton, modelsStyles.dangerTone] as StyleXStyles}
-              onClick={() => onAct("stop", m.config!, m.name)}
-              data-testid="models-confirm-stop"
+              onClick={() => onAct(confirming.kind, m.config!, m.name, confirming.others)}
+              data-testid={confirmStop ? "models-confirm-stop" : "models-confirm-start"}
             >
-              {t("local-llm.models.action.confirm-stop")}
+              {t(confirmStop ? "local-llm.models.action.confirm-stop" : "local-llm.models.action.start")}
             </Button>
           </HStack>
         </HStack>

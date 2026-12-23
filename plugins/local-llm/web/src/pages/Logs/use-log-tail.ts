@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { freshKey, hostActionMessage } from "@soiadeck/client-sdk-ts/host-action";
 import type { LogHistogramSelection, LogLevel, LogViewerDensity } from "@soiadeck/ui-system-ts";
 import { fetchLogFile, fetchLogFileList, fetchModelLogs, tailLogInTerminal } from "./api";
 import type { LogMeta } from "./api";
@@ -18,6 +17,7 @@ import {
   toLogViewerLines,
 } from "./log-parser";
 import type { LogSearchOptions, LogTimeRange, LogViewMode, ParsedLogEntry, TFunction } from "./log-parser";
+import { failureText, sentence } from "../../lib/sentence";
 
 const TAIL_POLL_MS = 3000;
 const LIVE_SCROLL_SLACK_PX = 40;
@@ -49,6 +49,7 @@ function triggerSanitizedDownload(lines: readonly string[], activeName: string, 
 
 function useLogSourceFetching(model: string | undefined, follow: boolean, lines: number, onManualLoad: () => void) {
   const [files, setFiles] = useState<string[]>([]);
+  const [tailNames, setTailNames] = useState<ReadonlyMap<string, string | null>>(new Map());
   const [mineState, setMineState] = useState<{ model: string; files: string[] } | null>(null);
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
@@ -83,8 +84,9 @@ function useLogSourceFetching(model: string | undefined, follow: boolean, lines:
     fetchLogFileList()
       .then((s) => {
         if (!alive) return;
-        const nextFiles = s.logs ?? [];
+        const nextFiles = s.files.map((file) => file.name);
         setFiles(nextFiles);
+        setTailNames(new Map(s.files.map((file) => [file.name, file.tail_name])));
         if (!modelRef.current && nextFiles[0]) {
           setName((cur) => cur || nextFiles[0]);
         }
@@ -190,6 +192,7 @@ function useLogSourceFetching(model: string | undefined, follow: boolean, lines:
 
   return {
     files,
+    tailNames,
     mine,
     name: activeName,
     setName,
@@ -309,6 +312,7 @@ function useLogDerivedState(
 function useLogActions(params: {
   content: string;
   activeName: string;
+  tailName: string | null;
   mountedRef: { current: boolean };
   visibleEntries: readonly ParsedLogEntry[];
   visibleMatchIds: readonly number[];
@@ -330,6 +334,7 @@ function useLogActions(params: {
   const {
     content,
     activeName,
+    tailName,
     mountedRef,
     visibleEntries,
     visibleMatchIds,
@@ -427,13 +432,14 @@ function useLogActions(params: {
   }, [visibleEntries, activeName, t, setExportOpen, setTip]);
 
   const openInTerminal = useCallback(async () => {
+    if (!tailName) return;
     try {
-      await tailLogInTerminal(activeName, freshKey());
-      if (mountedRef.current) setTip(t("local-llm.logs.tip.terminal"));
+      const outcome = await tailLogInTerminal(tailName);
+      if (outcome.status === "done" && mountedRef.current) setTip(t("local-llm.logs.tip.terminal"));
     } catch (e) {
-      if (mountedRef.current) setTip(hostActionMessage(e, (e as Error).message) ?? "");
+      if (mountedRef.current) setTip(failureText(e, t));
     }
-  }, [activeName, mountedRef, t, setTip]);
+  }, [tailName, mountedRef, t, setTip]);
 
   return {
     toggleLevel,
@@ -543,6 +549,7 @@ export function useLogTail(model: string | undefined, t: TFunction) {
   const actions = useLogActions({
     content: src.content,
     activeName: src.name,
+    tailName: src.tailNames.get(src.name) ?? null,
     mountedRef: src.mountedRef,
     visibleEntries: derived.visibleEntries,
     visibleMatchIds,
@@ -564,11 +571,12 @@ export function useLogTail(model: string | undefined, t: TFunction) {
 
   return {
     files: src.files,
+    canOpenInTerminal: Boolean(src.tailNames.get(src.name)),
     mine: src.mine,
     name: src.name,
     setName: selectFile,
     content: src.content,
-    err: src.err,
+    err: src.err && sentence(t, src.err, null, src.err),
     loading: src.loading,
     appendedCount: src.appendedCount,
     path: sanitizeDisplayText(src.path),

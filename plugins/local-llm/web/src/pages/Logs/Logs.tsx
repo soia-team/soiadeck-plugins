@@ -155,7 +155,7 @@ function LogsPageHeader({
         >
           {t("local-llm.logs.action.download")}
         </Button>
-        <Button size="sm" variant="secondary" onClick={tail.openInTerminal} disabled={!tail.name}>
+        <Button size="sm" variant="secondary" onClick={tail.openInTerminal} disabled={!tail.canOpenInTerminal}>
           {t("local-llm.logs.action.terminal")}
         </Button>
         <Button

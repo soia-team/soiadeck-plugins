@@ -1,4 +1,5 @@
 import type { FitLabel } from "../../i18n/fit-labels";
+import type { ModelService } from "../../lib/shared-service";
 
 export type ModelState = "downloading" | "loading" | "referenced" | "running" | "stopped" | "unknown";
 
@@ -87,6 +88,7 @@ export interface Model {
   config_registered: string | null;
   runtime: ModelRuntime | null;
   runtime_generation?: string | null;
+  service?: ModelService | null;
   custom_code_detected?: boolean;
   trust_remote_code?: boolean;
   trust_remote_code_supported?: boolean;
@@ -284,7 +286,7 @@ export interface MarketTasksResponse {
 
 export interface MarketTaskOption {
   slug: string;
-  label: string;
+  label?: string;
   hot?: boolean;
 }
 
