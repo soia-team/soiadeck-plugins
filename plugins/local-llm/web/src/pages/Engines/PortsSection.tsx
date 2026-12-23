@@ -126,10 +126,10 @@ const PORTS_TABLE_COLUMNS = [
   tokenProportional(1.15, { minWidth: `calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-10"]})` }),
   tokenProportional(1, { minWidth: `calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-9"]})` }),
   tokenPixel(`calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-6"]})`),
-  tokenProportional(1.6, {
-    minWidth: `calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-6"]})`,
-  }),
 ] as const;
+
+/** The platform's value of `state` for a port something is listening on. */
+const PORT_IN_USE = "占用";
 
 function PortsTableCard({
   occupants,
@@ -226,15 +226,12 @@ function PortsTableCard({
                 sort={sort}
                 onToggle={(k) => setSort((s) => nextSort(s, k))}
               />
-              <TableHeaderCell scope="col" xstyle={styles.headerEnd}>
-                {t("local-llm.ports.table.process")}
-              </TableHeaderCell>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
               const lockEnv = lockedByPort.get(row.port);
-              const listening = row.pids.length > 0;
+              const listening = row.state === PORT_IN_USE;
               const ownerLabel = localizePortOwner(row.purpose, row.owner, t);
               const purposeLabel = localizePortPurpose(row.purpose, row.owner, t);
               const stateLabel = localizePortState(listening, t);
@@ -280,20 +277,6 @@ function PortsTableCard({
                     <Badge tier="chip" variant={listening ? "green" : "neutral"}>
                       {stateLabel}
                     </Badge>
-                  </TableCell>
-                  <TableCell align="end" xstyle={styles.processCell}>
-                    <Text
-                      as="span"
-                      type="supporting"
-                      family="mono"
-                      color="secondary"
-                      maxLines={1}
-                      hasTruncateTooltip
-                      justify="end"
-                      title={row.process}
-                    >
-                      {row.process}
-                    </Text>
                   </TableCell>
                 </TableRow>
               );
@@ -399,7 +382,7 @@ function PortsRolesCard({
                       label={roleLabel}
                       value={drafts[r.role] ?? String(r.value)}
                       disabled={locked || busy}
-                      title={locked ? t("local-llm.ports.locked", { env: r.env_var }) : undefined}
+                      title={locked && r.env_var ? t("local-llm.ports.locked", { env: r.env_var }) : undefined}
                       onChange={(e) => onDraftChange(r.role, e.target.value)}
                     />
                   </StackItem>

@@ -13,10 +13,6 @@ export const portsStyles = stylex.create({
   headerCellCompact: {
     paddingInline: spacingVars["--spacing-2"],
   },
-  headerEnd: {
-    textAlign: "end",
-    paddingInline: spacingVars["--spacing-2"],
-  },
   dotColHeader: {
     paddingInlineEnd: spacingVars["--spacing-1"],
   },
@@ -30,11 +26,6 @@ export const portsStyles = stylex.create({
   },
   phoneAutoCell: {
     paddingInline: spacingVars["--spacing-2"],
-  },
-  processCell: {
-    paddingInline: spacingVars["--spacing-2"],
-    minWidth: 0,
-    maxWidth: "100%",
   },
   phonePurposeCell: {
     paddingInline: spacingVars["--spacing-2"],
