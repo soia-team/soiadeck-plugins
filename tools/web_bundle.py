@@ -1,0 +1,60 @@
+"""Shared facts about a plugin's UI build: file names, the host lock and the source digest."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import re
+
+WEB_ENTRY = "web/dist/index.js"
+WEB_DIST_FILES = ("THIRD_PARTY_LICENSES.txt", "index.css", "index.js")
+BUILD_INFO = "build-info.json"
+LOCK_NAME = "host-sdk.lock.json"
+LOCK_SCHEMA = "soiadeck.plugin-host-sdk-lock/v1"
+
+
+def read_lock(plugin_dir: Path) -> str:
+    """Return the host commit this plugin's UI is built against."""
+    path = plugin_dir / "web" / LOCK_NAME
+    if not path.is_file():
+        raise ValueError(f"Missing web/{LOCK_NAME}")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    commit = document.get("host_commit")
+    if document.get("schema") != LOCK_SCHEMA or not re.fullmatch(r"[0-9a-f]{40}", str(commit)):
+        raise ValueError(f"Invalid web/{LOCK_NAME}")
+    return str(commit)
+
+
+def source_digest(plugin_dir: Path) -> str:
+    """Digest of everything in this repository that decides the bytes of web/dist."""
+    source = plugin_dir / "web" / "src"
+    generated = source / "i18n" / "generated"
+    files = [path for path in source.rglob("*") if path.is_file() and not path.is_relative_to(generated)]
+    files = [path for path in files if path.name != ".DS_Store"]
+    files.append(plugin_dir / "web" / LOCK_NAME)
+    hasher = hashlib.sha256()
+    for path in sorted(files, key=lambda item: item.relative_to(plugin_dir).as_posix()):
+        relative = path.relative_to(plugin_dir).as_posix()
+        hasher.update(f"{relative}:{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode("utf-8"))
+    return f"sha256:{hasher.hexdigest()}"
+
+
+def dist_digests(plugin_dir: Path) -> dict[str, str]:
+    dist = plugin_dir / "web" / "dist"
+    missing = [name for name in WEB_DIST_FILES if not (dist / name).is_file()]
+    if missing:
+        raise ValueError(f"web/dist is incomplete, run tools/build_web.py: {', '.join(missing)}")
+    return {name: hashlib.sha256((dist / name).read_bytes()).hexdigest() for name in WEB_DIST_FILES}
+
+
+def check_build(plugin_dir: Path) -> None:
+    """Refuse a web/dist that was not built from the current sources."""
+    info_path = plugin_dir / "web" / "dist" / BUILD_INFO
+    if not info_path.is_file():
+        raise ValueError(f"web/dist/{BUILD_INFO} is missing, run tools/build_web.py")
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    if info.get("source_digest") != source_digest(plugin_dir):
+        raise ValueError("web/dist is stale: web sources changed after the build")
+    if info.get("files") != dist_digests(plugin_dir):
+        raise ValueError("web/dist was modified after the build")
