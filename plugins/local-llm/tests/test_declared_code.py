@@ -115,21 +115,43 @@ class DeclaredCode(ModelCase):
             with self.subTest(text[:20]):
                 file.write_text(text)
                 self.start_refused(plugin, "Alpha", UNREADABLE)
+        file.write_text('{"model_type": "qwen3"}')
+        file.chmod(0)
+        self.start_refused(plugin, "Alpha", UNREADABLE)
         file.unlink()
         file.symlink_to("nowhere.json")
         self.start_refused(plugin, "Alpha", UNREADABLE)
         self.refused(self.confirm(plugin, "Alpha"), 409, UNREADABLE)
 
     def test_without_a_configuration_file_there_is_no_declaration(self):
-        (self.machine.add_model("Alpha") / "config.json").unlink()
-        weights = self.machine.add_model("Beta") / "model.safetensors"
+        for name in ("Alpha", "Beta"):
+            (self.machine.add_model(name) / "config.json").unlink()
+        folder = self.machine.models / "Beta"
+        weights = folder / "model.safetensors"
+        programs = self.machine.home / "mlx-env/bin"
+        (programs / "llama-server").write_text((programs / "mlx_lm.server").read_text())
+        (programs / "llama-server").chmod(0o755)
         plugin = self.begin()
         port = self.rows(plugin)["Beta"]["port"]
-        self.edit_configuration("Beta", path=str(weights), cmd=f"mlx_lm.server --model {weights} --port {port}")
-        for name in ("Beta", "Alpha"):
-            done = plugin.finished(plugin.post("/models/start", {"config": name}))
-            self.assertEqual(done["state"], "succeeded", done)
-        self.assertIn(str(weights), self.seen("Beta")["argv"])
+        # A configuration may name the folder or the weights; this engine itself is always given the file.
+        for path in (folder, weights):
+            with self.subTest(path.name):
+                command = f"llama-server --model {weights} --port {port}"
+                self.edit_configuration("Beta", engine="llama.cpp", path=str(path), cmd=command)
+                self.starts(plugin, "Beta")
+                self.assertIn(str(weights), self.seen("Beta")["argv"])
+        self.starts(plugin, "Alpha")
+
+    def test_models_that_declare_nothing_start_without_a_confirmation(self):
+        self.machine.add_model("Plain")
+        self.model("Null", None)
+        mapped = self.machine.add_model("Mapped", {"auto_map": {"AutoModel": "modeling.Model"}})
+        (mapped / "modeling.py").write_text(CODE)
+        plugin = self.begin()
+        for name in ("Plain", "Null", "Mapped"):
+            with self.subTest(name):
+                self.starts(plugin, name)
+                self.assertNotIn("--trust-remote-code", self.seen(name)["argv"])
 
     def test_a_draft_model_counts_too(self):
         for name in ("Alpha-7B", "Alpha-7B-draft"):
@@ -139,6 +161,9 @@ class DeclaredCode(ModelCase):
         self.assertEqual(self.rows(plugin)["Alpha-7B"]["engine"], "dflash")
         (draft / "own.py").write_text(CODE)
         (draft / "config.json").write_text(json.dumps({"model_type": "qwen3", "model_file": "own.py"}))
+        self.start_refused(plugin, "Alpha-7B", NOT_AUTHORIZED, "Alpha-7B-draft")
+        # The same when only the command names that model.
+        self.edit_configuration("Alpha-7B", cmd=f"mlx_lm.server --port 1 --model={draft}")
         self.start_refused(plugin, "Alpha-7B", NOT_AUTHORIZED, "Alpha-7B-draft")
         self.edit_configuration("Alpha-7B", cmd="dflash serve --model somebody/else --port 1")
         self.start_refused(plugin, "Alpha-7B", "security.trust_remote_code_model_not_local", "somebody/else")
