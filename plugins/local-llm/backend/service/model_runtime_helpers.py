@@ -323,7 +323,8 @@ def runtime_cache_needs_probe(snapshot, assets, rt) -> bool:
         pid = row.get("pid")
         if pid is not None:
             proc = proc_by_pid.get(pid)
-            if proc is None:
+            # A shared engine loads and drops models without its process changing.
+            if proc is None or proc.get("engine") == "omlx":
                 return True
             asset_keys = set(model_path_keys(asset.get("path")))
             proc_keys = set(model_path_keys(proc.get("model")))
