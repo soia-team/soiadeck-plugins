@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..adapters.persistence.backups import list_backups
 from ..adapters.platform_control import PlatformUnavailableError
 from ..composition import Services
 from ..domain.trust_remote_code import is_valid_single_model_name
@@ -11,6 +12,7 @@ from ..dto.market_detail_request import MarketDetailRequest
 from ..dto.market_search_request import MarketSearchRequest
 from ..errors import ApiError
 from ..service.directory_probe import probe_directories
+from ..service.log_service import check_since, list_logs, read_log
 from ..view_models.market_task_options import task_options
 from .query import Query
 
@@ -127,7 +129,49 @@ def market_tasks_list(_app: Services, _query: Query) -> dict:
     return task_options()
 
 
+def operation(app: Services, operation_id: str) -> dict:
+    row = app.operations.get(operation_id)
+    if row is None:
+        raise _not_found("operation", operation_id)
+    return row
+
+
+def operations(app: Services, query: Query) -> dict:
+    limit = query.integer("limit", 20, low=1, high=100)
+    rows = app.operations.recent(active=query.flag("active"), limit=limit)
+    return {"operations": rows, "count": len(rows)}
+
+
+def chat_capabilities(app: Services, query: Query) -> dict:
+    return app.chat.capabilities(query.required("model"))
+
+
+def logs(_app: Services, query: Query) -> dict:
+    return list_logs(query.text("model"))
+
+
+def log_content(_app: Services, query: Query) -> dict:
+    return read_log(
+        name=query.text("name", limit=1024),
+        model=query.text("model"),
+        lines=query.integer("lines", 200, low=1, high=1000),
+        level=query.choice("level", ("", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"), ""),
+        since=check_since(query.text("since", limit=40)),
+        grep=query.text("grep", limit=256),
+        cursor=query.text("cursor", limit=256),
+    )
+
+
+def backups(app: Services, _query: Query) -> dict:
+    return {"backups": list_backups(app.context.data_dir / "backups")}
+
+
 GET_ROUTES: dict[str, Handler] = {
+    f"{PREFIX}/operations": operations,
+    f"{PREFIX}/chat/caps": chat_capabilities,
+    f"{PREFIX}/logs": logs,
+    f"{PREFIX}/logs/content": log_content,
+    f"{PREFIX}/backups": backups,
     f"{PREFIX}/models": models,
     f"{PREFIX}/models/detail": model_detail,
     f"{PREFIX}/models/trust-remote-code/audit": trust_audit,

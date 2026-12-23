@@ -14,14 +14,24 @@ from urllib.parse import urlsplit
 
 from ..composition import Services
 from ..errors import ApiError
+from ..service.chat_service import Answer
+from .commands import COMMANDS, execute
 from .query import Query
-from .routes import GET_ROUTES, INTERNAL_GET_ROUTES, INTERNAL_POST_ROUTES
+from .routes import (
+    GET_ROUTES,
+    INTERNAL_GET_ROUTES,
+    INTERNAL_POST_ROUTES,
+    PREFIX,
+    operation,
+)
 
 _LOG = logging.getLogger("local_llm.http")
 _READ_TIMEOUT_S = 15
 _MAX_INTERNAL_BODY = 256 * 1024
 _MAX_TARGET = 40 * 1024
 _MAX_CONCURRENT = 32
+_OPERATION_ID = re.compile(r"op_[0-9a-f]{32}\Z")
+_KEY = re.compile(r"[\x21-\x7e]{1,255}\Z")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._:~-]{1,128}\Z")
 
 
@@ -68,6 +78,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             elif self.server.slots.acquire(blocking=False):
                 try:
                     status, body = self._dispatch(method, path, target.query)
+                    if isinstance(body, Answer):
+                        self._stream(body)
+                        return
                 finally:
                     self.server.slots.release()
             else:
@@ -92,12 +105,47 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
         self._reply(status, body)
 
-    def _dispatch(self, method: str, path: str, raw_query: str) -> tuple[int, dict]:
+    def _stream(self, answer: Answer) -> None:
+        """Pass bytes on as they come; a reader who leaves ends the model's answer too."""
+        chunks = answer.chunks()
+        # Started before anything can fail: closing an unstarted generator would skip its cleanup.
+        first = next(chunks)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(first)
+            self.wfile.flush()
+            for chunk in chunks:
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            chunks.close()
+            self.close_connection = True
+
+    def _dispatch(self, method: str, path: str, raw_query: str) -> tuple[int, dict | Answer]:
         services = self.server.services
         if method == "POST":
             action = INTERNAL_POST_ROUTES.get(path)
             if action is not None:
-                return action(services, self._body())
+                return action(services, self._body(_MAX_INTERNAL_BODY))
+            route = path.removeprefix(PREFIX)
+            command = COMMANDS.get(route) if route != path else None
+            if command is not None:
+                key = self._idempotency_key() if command.keyed else ""
+                if raw_query:
+                    raise ApiError("request.invalid_body", "Parameters belong in the request body")
+                answer = execute(services, command, route, self._body(command.body_limit), key)
+                if not isinstance(answer, Answer):
+                    return answer
+                return 200, answer if answer.stream else answer.document()
+        elif path.startswith(f"{PREFIX}/operations/"):
+            operation_id = path.removeprefix(f"{PREFIX}/operations/")
+            if _OPERATION_ID.match(operation_id):
+                return 200, operation(services, operation_id)
         else:
             handler = GET_ROUTES.get(path) or INTERNAL_GET_ROUTES.get(path)
             if handler is not None:
@@ -109,13 +157,19 @@ class _RequestHandler(BaseHTTPRequestHandler):
         expected = self.server.proxy_token
         return bool(expected) and len(values) == 1 and hmac.compare_digest(values[0].encode(), expected)
 
-    def _body(self) -> dict:
+    def _idempotency_key(self) -> str:
+        values = self.headers.get_all("Idempotency-Key") or []
+        if len(values) != 1 or not _KEY.match(values[0]):
+            raise ApiError("request.invalid_header", "One valid Idempotency-Key is required", field="Idempotency-Key")
+        return values[0]
+
+    def _body(self, limit: int) -> dict:
         lengths = self.headers.get_all("Content-Length") or []
         if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not lengths[0].isdigit():
             raise ApiError("request.invalid_body", "One Content-Length header is required")
         size = int(lengths[0])
-        if size > _MAX_INTERNAL_BODY:
-            raise ApiError("request.invalid_body", "The request body is too large", max_bytes=_MAX_INTERNAL_BODY)
+        if size > limit:
+            raise ApiError("request.invalid_body", "The request body is too large", max_bytes=limit)
         try:
             document = json.loads(self.rfile.read(size) or b"{}")
         except ValueError as exc:

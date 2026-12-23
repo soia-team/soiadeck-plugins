@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
-import shlex
 import sys
 import time
 
 from ..domain.terminal_text import clean_terminal_text
+from ..errors import ApiError
 from ..messages import Message, say
 from ..read_models.engine_row import (
     accel_rows,
@@ -16,7 +15,9 @@ from ..read_models.engine_row import (
     is_mlx_only_engine,
     venv_row,
 )
+from ..redaction import redact
 from ..runtime_context import current, expand_user
+from .operations import OperationFailed
 from .refresh_gate import RefreshGate
 
 _LOG = logging.getLogger("local_llm.runtime.engine_service")
@@ -211,74 +212,68 @@ class EngineService:
             "can_proceed": not blockers,
         }
 
-    def op(self, name, action):
-        code, plan = self.plan(name, action)
-        if code != 200:
-            return code, plan
-        if plan["blockers"]:
-            return 400, {
-                "error": "provider.engine.operation_blocked",
-                "blockers": plan["blockers"],
-            }
-        rc, out = self._runner.run_rc(
-            ["bash", "-lc", plan["command"]], timeout=self._catalog.op_timeout
-        )
+    def check(self, name, action) -> dict:
+        """Return the plan, or refuse when it cannot be carried out."""
+        status, plan = self.plan(name, action)
+        if status != 200:
+            code = "request.invalid_body" if plan["error"] == "provider.engine.unknown" else "conflict.capability_unavailable"
+            raise ApiError(code, "The engine cannot take this action", reason=plan["error"], allowed=plan.get("allowed"))
+        if plan["blocker_items"]:
+            raise ApiError(
+                "conflict.capability_unavailable",
+                "Something has to be done first",
+                reason="provider.engine.operation_blocked",
+                blockers=plan["blocker_items"],
+            )
+        return plan
+
+    def run(self, name, action) -> dict:
+        plan = self.check(name, action)
+        if plan["manager"] == "brew":
+            argv = ["brew", action, plan["package"]]
+        else:
+            pip = os.path.join(plan["venv"], "bin", "pip")
+            argv = [pip, action, *(["-y"] if action == "uninstall" else []), plan["package"]]
+        code, out = self._runner.run_rc(argv, timeout=self._catalog.op_timeout)
         self._probe.invalidate_versions()
         self._hw.invalidate()
-        ok = rc == 0
         now = {e["name"]: e for e in self._probe.engines()}.get(name) or {}
-        body = {
+        installed = bool(now.get("installed"))
+        result = {
             "name": name,
             "action": action,
             "command": plan["command"],
-            "returncode": rc,
-            "ok": ok,
-            "installed": bool(now.get("installed")),
-            "version": self._probe.version(name) if now.get("installed") else None,
-            "output": clean_terminal_text(out)[-4000:],
+            "returncode": code,
+            "ok": code == 0,
+            "installed": installed,
+            "version": self._probe.version(name) if installed else None,
+            "output": redact(clean_terminal_text(out)[-4000:]),
         }
-        if not ok:
-            body["error"] = "provider.engine.operation_failed"
-            return 400, body
-        return 200, body
+        if code != 0:
+            raise OperationFailed("provider.engine.operation_failed", result=result)
+        return result
 
-    def create_venv(self, path):
-        path = (path or "").strip() or self._probe.mlx_venv()
-        real = os.path.realpath(expand_user(path))
+    def check_venv(self, path) -> str:
+        real = os.path.realpath(expand_user((path or "").strip() or self._probe.mlx_venv()))
         home = os.path.realpath(self._paths.home())
-        if not (real == home or real.startswith(home + os.sep)):
-            # A path can itself contain a credential. Keep a correlation digest
-            # in logs, while excluding the original path from logs and response.
-            _LOG.warning(
-                "Rejected venv path outside home (path_digest=%s, length=%d)",
-                hashlib.sha256(real.encode("utf-8")).hexdigest()[:12],
-                len(real),
-            )
-            # Preserve the legacy string error shape and HTTP status. The SDK
-            # resolves this exact registered code to its localized safe text.
-            return 400, {"error": "request.invalid_body"}
-        if os.path.isdir(os.path.join(real, "bin")) and os.path.isfile(
-            os.path.join(real, "bin", "pip")
-        ):
-            return 200, {
-                "path": real,
-                "created": False,
-                **say("note", "venv_exists"),
-            }
-        rc, out = self._runner.run_rc(
-            [
-                "bash",
-                "-lc",
-                f"{shlex.quote(sys.executable)} -m venv {shlex.quote(real)}",
-            ],
-            timeout=300,
-        )
-        ok = rc == 0 and os.path.isfile(os.path.join(real, "bin", "pip"))
-        return (200 if ok else 400), {
+        if not real.startswith(home + os.sep):
+            raise ApiError("request.invalid_body", "Choose a place inside your home directory", field="path")
+        return real
+
+    def create_venv(self, path) -> dict:
+        real = self.check_venv(path)
+        pip = os.path.join(real, "bin", "pip")
+        if os.path.isfile(pip):
+            return {"path": real, "created": False, "returncode": 0, **say("note", "venv_exists"), "output": ""}
+        code, out = self._runner.run_rc([sys.executable, "-m", "venv", real], timeout=300)
+        created = code == 0 and os.path.isfile(pip)
+        result = {
             "path": real,
-            "created": ok,
-            "returncode": rc,
-            "error": None if ok else "provider.engine.venv_create_failed",
-            **say("note", "venv_created" if ok else None),
-            "output": clean_terminal_text(out)[-2000:],
+            "created": created,
+            "returncode": code,
+            **say("note", "venv_created" if created else None),
+            "output": redact(clean_terminal_text(out)[-2000:]),
         }
+        if not created:
+            raise OperationFailed("provider.engine.venv_create_failed", result=result)
+        return result

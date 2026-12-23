@@ -6,6 +6,7 @@ import tempfile
 import time
 import urllib.request
 
+from ..host.process_control import end_child
 from ..runtime_context import current
 
 MARKET_CHUNK = 1 << 16
@@ -21,11 +22,10 @@ def _stat_sig(path):
 
 
 class DownloaderAdapter:
-    def __init__(self, process_control, stall=MARKET_STALL):
-        self._proc = process_control
+    def __init__(self, stall=MARKET_STALL):
         self._stall = stall
 
-    def urllib_get(self, url, dest, task, want):
+    def urllib_get(self, url, dest, stopping, want):
         have = os.path.getsize(dest) if os.path.exists(dest) else 0
         if want is not None and have == want:
             return True
@@ -41,9 +41,10 @@ class DownloaderAdapter:
                 mode = "ab"
             else:
                 have = 0
-            with open(dest, mode) as fh:
+            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_APPEND if mode == "ab" else os.O_TRUNC), 0o644)
+            with os.fdopen(fd, mode) as fh:
                 while True:
-                    if task["cancel"]:
+                    if stopping.is_set():
                         return False
                     chunk = r.read(MARKET_CHUNK)
                     if not chunk:
@@ -51,8 +52,7 @@ class DownloaderAdapter:
                     fh.write(chunk)
         return True
 
-    def aria2c(self, url, destdir, name, task, want):
-        del want
+    def aria2c(self, url, destdir, name, stopping):
         sub = os.path.dirname(name)
         out = os.path.basename(name)
         d = os.path.join(destdir, sub) if sub else destdir
@@ -94,23 +94,15 @@ class DownloaderAdapter:
 
             last_sig, stall_since = _activity(), time.time()
             while p.poll() is None:
-                if task["cancel"]:
-                    self._proc.terminate_group(p.pid)
-                    try:
-                        p.wait(timeout=5)
-                    except Exception:  # noqa: BLE001
-                        pass
+                if stopping.is_set():
+                    end_child(p)
                     return False
                 time.sleep(0.3)
                 now, cur_sig = time.time(), _activity()
                 if cur_sig != last_sig:
                     last_sig, stall_since = cur_sig, now
                 elif now - stall_since > self._stall:
-                    self._proc.terminate_group(p.pid)
-                    try:
-                        p.wait(timeout=5)
-                    except Exception:  # noqa: BLE001
-                        pass
+                    end_child(p)
                     raise RuntimeError(
                         f"aria2c stalled for {self._stall}s without write activity"
                     )

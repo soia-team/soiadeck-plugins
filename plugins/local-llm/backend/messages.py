@@ -119,7 +119,6 @@ MESSAGES: dict[str, str] = {
     "provider.market.file_list_failed": "The file list could not be fetched",
     "provider.market.empty_repository": "The repository has no files",
     "provider.market.insufficient_space": "{needed} is needed, {free} is free",
-    "provider.market.download_in_progress": "This model is already being downloaded",
     "provider.market.download_failed": "The download failed: {detail}",
     "provider.market.download_verify_failed": "The downloaded files do not match the source: {detail}",
     "source.hf": "Hugging Face",
@@ -145,6 +144,7 @@ MESSAGES: dict[str, str] = {
     "uninstall.roots_unknown": "The model directories cannot be determined",
     "uninstall.symlink": "{name} is a symbolic link",
     "uninstall.not_directory": "{name} is not a directory",
+    "uninstall.not_model": "{name} does not look like a model",
     "uninstall.path_unknown": "The state of {name} cannot be read",
     "uninstall.out_of_bounds": "{name} resolves to a place outside the model directories",
     "uninstall.nested_container": "{name} holds several models; remove them one by one",
@@ -152,6 +152,16 @@ MESSAGES: dict[str, str] = {
     "uninstall.ambiguous": "{name} exists in more than one model directory",
     "uninstall.changed": "The directory changed while it was being checked",
     "uninstall.delete_failed": "The directory could not be deleted: {detail}",
+    # outcomes of long tasks
+    "operation.cancelled": "Cancelled",
+    "operation.interrupted": "The plugin stopped before this finished",
+    "operation.failed": "The task failed: {detail}",
+    "provider.model.start_failed": "The model did not start; see its log",
+    "provider.model.start_timeout": "The model is still loading after three minutes; see its log",
+    "provider.model.stop_failed": "{name} is still running (process {pid})",
+    "provider.model.not_owned": "Process {pid} on port {port} was not started by this plugin, so it was left alone",
+    "provider.engine.operation_failed": "The package manager reported an error",
+    "provider.engine.venv_create_failed": "The Python environment could not be created",
 }
 
 

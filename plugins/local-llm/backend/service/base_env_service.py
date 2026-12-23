@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import glob
 import os
-import shlex
 import sys
 import time
 
@@ -79,7 +78,7 @@ class BaseEnvService:
                 venv_ok = rc == 0
             if tools.get("python3", {}).get("installed"):
                 rc, _out = self._runner.run_rc(
-                    ["bash", "-lc", f"{shlex.quote(sys.executable)} -c 'import venv'"],
+                    [sys.executable, "-c", "import venv"],
                     timeout=20,
                 )
                 can_make_venv = rc == 0

@@ -27,10 +27,20 @@ _PARENT_POLL_S = 2.0
 class Lifecycle:
     """Holds the write lock while active; the lock file is freed by the system if we die."""
 
-    def __init__(self, lock_path: Path, gate: WriteGate, *, prepare: Callable[[], None]):
+    def __init__(
+        self,
+        lock_path: Path,
+        gate: WriteGate,
+        *,
+        prepare: Callable[[], None],
+        on_active: Callable[[], None],
+        on_release: Callable[[], None],
+    ):
         self._lock_path = lock_path
         self._gate = gate
         self._prepare = prepare
+        self._on_active = on_active
+        self._on_release = on_release
         self._state = threading.Lock()
         self._handle: IO[str] | None = None
         self._worker: threading.Thread | None = None
@@ -72,14 +82,15 @@ class Lifecycle:
         if handle is None:
             _LOG.info("write lock is held by another process")
             return
+        self._gate.open()
         try:
             self._prepare()
         except Exception as exc:  # noqa: BLE001 the plugin still serves and reports the storage error
-            _LOG.error("storage preparation failed: %s", type(exc).__name__)
+            _LOG.exception("preparation failed: %s", type(exc).__name__)
         with self._state:
             self._handle = handle
             self.role = ACTIVE
-            self._gate.open()
+        threading.Thread(target=self._on_active, name="local-llm-resume", daemon=True).start()
         _LOG.info("active: epoch=%d duration_ms=%d", self.epoch, int((time.monotonic() - started) * 1000))
 
     def _lock(self) -> IO[str] | None:
@@ -99,6 +110,7 @@ class Lifecycle:
         with self._state:
             if self._worker is not None and self._worker.is_alive():
                 return 503, {"retryable": True}
+            self._on_release()
             if not self._gate.close(timeout_s=_WRITE_DRAIN_S):
                 _LOG.warning("a write is still running, not released: epoch=%d", epoch)
                 self._gate.open()

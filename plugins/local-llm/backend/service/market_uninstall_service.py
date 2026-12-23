@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
-import shutil
 
+from ..adapters import safe_paths
+from ..errors import ApiError
 from ..messages import Message, fields, say
 from ..read_models.local_install import blocked_row, local_row
+from .operations import OperationFailed
 
 UNINSTALL_BLOCKED_CODE = "provider.model.uninstall_blocked"
 
@@ -110,6 +112,36 @@ class MarketUninstallService:
             human_size=self._hw.human_size,
         )
 
+    def check(self, name) -> None:
+        """Refuse at once what is known not to be removable."""
+        target, code, reason = self._dirs.local_target(name)
+        if target is not None:
+            row = self.local_info(name) or {}
+            if row.get("state") == "stopped":
+                return
+            reason = Message(row.get("blocked_reason_code") or "uninstall.unknown", **(row.get("blocked_reason_args") or {}))
+            state, path = row.get("state") or "unknown", target["path"]
+        elif code in ("invalid_name", "not_found"):
+            raise ApiError("request.invalid_body", str(reason), field="name", reason=reason.code)
+        else:
+            state, path = "unknown", None
+        raise ApiError(
+            "conflict.capability_unavailable",
+            str(reason),
+            reason=UNINSTALL_BLOCKED_CODE,
+            state=state,
+            path=path,
+            blocked_by=reason.code,
+        )
+
+    def run(self, name) -> dict:
+        status, body = self.uninstall(name)
+        if status == 200:
+            return body
+        code = body.get("code") or body.get("error_code")
+        details = {"state": body.get("state"), "path": body.get("path"), "blocked_by": body.get("reason_code")}
+        raise OperationFailed(code, **details, **(body.get("error_args") or {}))
+
     def uninstall(self, name):
         target, target_code, target_reason = self._dirs.local_target(name)
         if not target:
@@ -175,7 +207,8 @@ class MarketUninstallService:
                     detail=drift_reason,
                 )
             try:
-                shutil.rmtree(path)
+                # Checked once more right before deleting: inside a model directory, no link on the way.
+                safe_paths.remove_directory(target["root"], os.path.basename(path))
             except OSError as e:
                 return 400, {**say("error", "uninstall.delete_failed", detail=type(e).__name__), "path": path}
         self._cache.clear()

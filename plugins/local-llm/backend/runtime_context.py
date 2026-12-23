@@ -26,6 +26,7 @@ class RuntimeContext:
         self.plugin_version = environ.get("PLUGIN_VERSION", "0.0.0")
         self.data_dir = Path(environ.get("PLUGIN_DATA_DIR") or ".").resolve()
         self.config_dir = Path(environ.get("PLUGIN_CONFIG_DIR") or self.data_dir).resolve()
+        self.logs_dir = Path(environ.get("PLUGIN_LOGS_DIR") or self.data_dir / "logs").resolve()
         self.protected_ports = frozenset(
             int(item) for item in (environ.get("PLUGIN_PROTECTED_PORTS") or "").split(",") if item.strip().isdigit()
         )

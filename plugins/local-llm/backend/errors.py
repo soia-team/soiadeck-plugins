@@ -7,6 +7,15 @@ from typing import Any
 _STATUS = {
     "request.invalid_query": 400,
     "request.invalid_body": 400,
+    "request.invalid_header": 400,
+    "request.invalid_content_type": 400,
+    "conflict.idempotency": 409,
+    "conflict.operation_in_progress": 409,
+    "conflict.replay_unavailable": 409,
+    "conflict.runtime_generation": 409,
+    "conflict.target_finalized": 409,
+    "provider.upstream_error": 502,
+    "provider.upstream_unreachable": 502,
     "resource.not_found": 404,
     "conflict.capability_unavailable": 409,
     "storage.control_unavailable": 503,
@@ -14,7 +23,7 @@ _STATUS = {
     "permission.capability_denied": 403,
     "internal.error": 500,
 }
-_RETRYABLE = frozenset({"storage.control_unavailable", "dependency.provider_unhealthy"})
+_RETRYABLE = frozenset({"conflict.operation_in_progress", "storage.control_unavailable", "dependency.provider_unhealthy"})
 
 
 class ApiError(Exception):

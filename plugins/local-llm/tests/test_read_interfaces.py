@@ -34,9 +34,10 @@ class ReadInterfaces(unittest.TestCase):
         for interface in MANIFEST["interfaces"]:
             if interface["path"].endswith(("/market/search", "/market/model")):
                 continue
-            status, body = request(plugin.port, "GET", interface["path"])
-            self.assertNotEqual((status, body.get("error", {}) and body["error"]["code"]), (404, "resource.not_found"))
-            self.assertIn(status, (200, 400, 503), interface["path"])
+            path = interface["path"].replace("{operation_id}", "op_" + "0" * 32)
+            status, body = request(plugin.port, interface["method"], path, {} if interface["method"] == "POST" else None)
+            self.assertNotEqual((body.get("error") or {}).get("details", {}).get("resource"), "route", path)
+            self.assertIn(status, (404,) if "{" in interface["path"] else (200, 400, 503), path)
 
     def test_models_come_from_the_users_directory_not_the_plugins_own_home(self):
         self.machine.add_model("Alpha 7B")

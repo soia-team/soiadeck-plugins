@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "proxy-credential-for-tests"
@@ -31,8 +32,10 @@ def free_port() -> int:
     return port if 25000 <= port <= 65000 else free_port()
 
 
-def request(port: int, method: str, path: str, body: dict | None = None, *, token: str | None = TOKEN):
+def request(port: int, method: str, path: str, body: dict | None = None, *, token: str | None = TOKEN, key: str | None = None):
     headers = {"X-Request-Id": "req-1"}
+    if key is not None:
+        headers["Idempotency-Key"] = key
     if token is not None:
         headers["X-SoiaDeck-Proxy-Token"] = token
     data = json.dumps(body).encode() if body is not None else None
@@ -46,7 +49,7 @@ def request(port: int, method: str, path: str, body: dict | None = None, *, toke
 
 
 class FakeServer:
-    """A loopback JSON server; *routes* maps a path without its query to a document."""
+    """A loopback server; *routes* maps a path without its query to a document or a handler."""
 
     def __init__(self, routes: dict[str, object]):
         self.seen: list[str] = []
@@ -58,9 +61,13 @@ class FakeServer:
 
             def _answer(self):
                 size = int(self.headers.get("Content-Length") or 0)
-                self.rfile.read(size)
+                body = self.rfile.read(size)
                 outer.seen.append(self.path)
                 document = routes.get(self.path.split("?")[0])
+                if callable(document):
+                    document = document(self, body)
+                    if document is None:
+                        return
                 raw = json.dumps(document if document is not None else {"error": "none"}).encode()
                 self.send_response(200 if document is not None else 404)
                 self.send_header("Content-Length", str(len(raw)))
@@ -106,6 +113,7 @@ class Machine:
         self.command("lsof", 'cat "$HERE/lsof.txt"')
         self.processes([])
         self.children: list[Plugin] = []
+        self.outsiders: list[subprocess.Popen] = []
 
     @property
     def database(self) -> Path:
@@ -130,6 +138,49 @@ class Machine:
             lines += [f"p{pid}", "f3", f"n127.0.0.1:{port}", "TST=LISTEN"]
         (self.commands / "lsof.txt").write_text("\n".join(lines) + "\n")
 
+    def use_real_processes(self) -> None:
+        """Show the plugin real processes, but only those started from this temporary directory.
+
+        Anything else on the computer, such as a model its user is running, stays invisible,
+        so no test can list, ask or stop it.
+        """
+        mine = f"/bin/ps axww -o pid=,command= | /usr/bin/grep -F '{self.root}/' | /usr/bin/grep -v grep"
+        self.command("ps", f'case "$*" in "axo pid=,command=") {mine} ;; *) exec /bin/ps "$@";; esac')
+        self.command(
+            "lsof",
+            f"pids=$({mine} | /usr/bin/awk '{{print $1}}' | /usr/bin/paste -sd, -)\n"
+            "echo p1; echo f1; echo n127.0.0.1:1; echo TST=LISTEN\n"
+            '[ -z "$pids" ] || "$(PATH=/usr/sbin:/usr/bin command -v lsof)" -a -p "$pids" -nP -iTCP -FpnT\ntrue',
+        )
+
+    def install_engine(self) -> Path:
+        """Put a stand-in inference server into the user's Python environment."""
+        folder = self.home / "mlx-env/bin"
+        folder.mkdir(parents=True, exist_ok=True)
+        program = folder / "mlx_lm.server"
+        source = (Path(__file__).resolve().parent / "fake_model_server.py").read_text()
+        program.write_text(f"#!{sys.executable}\n{source}")
+        program.chmod(0o755)
+        return program
+
+    def launch(self, *arguments: str) -> int:
+        """Start the stand-in server from outside the plugin, as another program would."""
+        process = subprocess.Popen(
+            [str(self.install_engine()), *arguments],
+            env={"PATH": "/usr/bin:/bin", "HOME": str(self.home)},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.outsiders.append(process)
+        return process.pid
+
+    def model_processes(self) -> list[int]:
+        """Every live stand-in server that belongs to this directory."""
+        listing = subprocess.run(["/bin/ps", "axww", "-o", "pid=,command="], capture_output=True, text=True).stdout
+        return [int(line.split()[0]) for line in listing.splitlines() if f"{self.home}/mlx-env/bin/mlx_lm.server" in line]
+
     def add_model(self, name: str, config: dict | None = None, *, file: str = "model.safetensors") -> Path:
         folder = self.models / name
         folder.mkdir(parents=True)
@@ -148,6 +199,10 @@ class Machine:
     def close(self) -> None:
         for child in self.children:
             child.stop()
+        for pid in self.model_processes():
+            os.kill(pid, 9)
+        for process in self.outsiders:
+            process.wait()
         shutil.rmtree(self.root, ignore_errors=True)
 
 
@@ -162,6 +217,7 @@ class Plugin:
             "PLUGIN_VERSION": version,
             "PLUGIN_DATA_DIR": str(machine.plugin / "data"),
             "PLUGIN_CONFIG_DIR": str(machine.plugin / "config"),
+            "PLUGIN_LOGS_DIR": str(machine.plugin / "logs"),
             "PLUGIN_BIND_PORT": "0",
             "PLUGIN_PORT_FILE": str(port_file),
             "PLUGIN_PROXY_TOKEN": TOKEN,
@@ -188,6 +244,27 @@ class Plugin:
 
     def get(self, path: str):
         return request(self.port, "GET", PREFIX + path)
+
+    def post(self, path: str, body: dict | None = None, *, key: str | None = ""):
+        """Send a command under a fresh key; None leaves the key out."""
+        key = f"key-{uuid.uuid4().hex}" if key == "" else key
+        return request(self.port, "POST", PREFIX + path, body or {}, key=key)
+
+    def finished(self, answer: tuple[int, dict], timeout: float = 40.0) -> dict:
+        """Wait for the task a command started and return its final record."""
+        status, body = answer
+        assert status == 202, body
+        return self.settled(body["operation_id"], timeout)
+
+    def settled(self, operation_id: str, timeout: float = 40.0) -> dict:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status, row = self.get(f"/operations/{operation_id}")
+            assert status == 200, row
+            if row["state"] not in ("queued", "running"):
+                return row
+            time.sleep(0.05)
+        raise AssertionError(f"operation did not end: {row}")
 
     def internal(self, path: str, body: dict | None = None):
         return request(self.port, "POST" if body is not None else "GET", f"/_internal/{path}", body)

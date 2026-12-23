@@ -33,6 +33,10 @@ def _write_index(folder: Path, document: dict) -> None:
     os.replace(staged, folder / _INDEX)
 
 
+def list_backups(folder: Path) -> list[dict]:
+    return _read_index(folder)["backups"]
+
+
 def backup_before_first_write(database: Path, folder: Path, *, version: str) -> bool:
     """Copy the database once per plugin version; return False when a needed copy failed."""
     if not database.is_file():

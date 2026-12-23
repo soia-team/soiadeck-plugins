@@ -6,12 +6,12 @@ import json
 import logging
 import os
 import re
-import shlex
 import socket
 import tempfile
 import urllib.request
 from pathlib import Path
 
+from ..domain.launch_command import default_text
 from ..domain.trust_remote_code import digests_match
 from ..ports.model_code_digest import ModelCodeDigestError
 from ..runtime_context import current, expand_user
@@ -370,6 +370,22 @@ def _load_trusted_remote_code_paths() -> frozenset[str]:
     return frozenset(allowed)
 
 
+def _configuration(model: dict, port: int, engine: str, *, trust_remote_code: bool = False) -> dict:
+    entry = {
+        "config": config_name(model["name"]),
+        "port": port,
+        "engine": engine,
+        "path": model["path"],
+        "draft": (model.get("draft") or "") if engine == "dflash" else "",
+        "size_gb": model["size_gb"],
+        "supports_thinking": model["supports_thinking"],
+        "trust_remote_code": trust_remote_code,
+    }
+    if engine == "omlx":
+        entry["model_id"] = os.path.basename(model["path"])
+    return {**entry, "cmd": default_text(entry)}
+
+
 def build_configs(
     models: list[dict],
     existing_ports: dict | None = None,
@@ -410,69 +426,19 @@ def build_configs(
     configs = []
     for m in mains:
         port = _live_port(live, m) or _existing_port(existing_ports, m) or alloc_port()
-        template_args = '{"enable_thinking":false}' if m["supports_thinking"] else ""
-        if m["draft"]:
-            engine = "dflash"
-            trc_enabled = False
-            cmd = (
-                f"dflash serve --model {m['path']} --draft-model {m['draft']}"
-                + (f" --chat-template-args '{template_args}'" if template_args else "")
-                + f" --host 127.0.0.1 --port {port}"
-            )
-        else:
-            engine = "mlx_lm"
-            trc_enabled = _canonical_model_path(m["path"]) in trusted_paths
-            cmd = (
-                f"mlx_lm.server --model {m['path']} --port {port}"
-                + (f" --chat-template-args '{template_args}'" if template_args else "")
-                + (" --trust-remote-code" if trc_enabled else "")
-                + " --decode-concurrency 8"
-            )
-        configs.append(
-            {
-                "config": config_name(m["name"]),
-                "port": port,
-                "engine": engine,
-                "path": m["path"],
-                "draft": m["draft"] or "",
-                "size_gb": m["size_gb"],
-                "supports_thinking": m["supports_thinking"],
-                "trust_remote_code": trc_enabled,
-                "cmd": cmd,
-            }
-        )
+        engine = "dflash" if m["draft"] else "mlx_lm"
+        trusted = engine == "mlx_lm" and _canonical_model_path(m["path"]) in trusted_paths
+        configs.append(_configuration(m, port, engine, trust_remote_code=trusted))
 
-    for parent, group in omlx_groups.items():
-        group_port = None
-        for m in group:
-            group_port = _live_port(live, m)
-            if group_port:
-                break
+    for group in omlx_groups.values():
+        group_port = next((port for m in group if (port := _live_port(live, m))), None)
         if group_port is None:
-            for m in group:
-                group_port = _existing_port(existing_ports, m)
-                if group_port:
-                    break
+            group_port = next((port for m in group if (port := _existing_port(existing_ports, m))), None)
         if group_port is None:
             group_port = alloc_port()
         for m in group:
-            # Preserve an independent live port if a sibling runs in its own oMLX process.
-            m_port = _live_port(live, m) or group_port
-            cmd = f"omlx serve --model-dir {shlex.quote(parent)} --port {m_port} --headless"
-            configs.append(
-                {
-                    "config": config_name(m["name"]),
-                    "port": m_port,
-                    "engine": "omlx",
-                    "model_id": os.path.basename(m["path"]),
-                    "path": m["path"],
-                    "draft": "",
-                    "size_gb": m["size_gb"],
-                    "supports_thinking": m["supports_thinking"],
-                    "trust_remote_code": False,
-                    "cmd": cmd,
-                }
-            )
+            # A sibling may still run in a server of its own; keep that port.
+            configs.append(_configuration(m, _live_port(live, m) or group_port, "omlx"))
 
     skipped = [
         {"name": m["name"], "role": m["role"], "size_gb": m["size_gb"]}

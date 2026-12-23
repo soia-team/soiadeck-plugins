@@ -6,6 +6,11 @@ import logging
 import threading
 
 from ..adapters.platform_control import PlatformUnavailableError
+from ..adapters.process_ledger import (
+    LedgerDamagedError,
+    ProcessTableError,
+    process_group,
+)
 from .port_sharing import describe_ports
 from .refresh_gate import RefreshGate
 
@@ -14,7 +19,8 @@ _DETAIL_AUDIT_ROWS = 5
 
 
 class CatalogService:
-    def __init__(self, *, runtime, usage, snapshot, store, serve, platform, service_rows):
+    def __init__(self, *, runtime, usage, snapshot, store, serve, platform, service_rows, ledger):
+        self._ledger = ledger
         self._runtime = runtime
         self._usage = usage
         self._snapshot = snapshot
@@ -35,7 +41,40 @@ class CatalogService:
         blocks = self._ports(document["models"])
         for row in document["models"]:
             row["service"] = blocks[row["name"]]
+        document["unowned_models"] = self._unowned(document["models"])
         return document
+
+    def _unowned(self, rows: list[dict]) -> list[dict]:
+        """Running models the plugin will not stop, because it cannot prove it started them."""
+        running = [row for row in rows if row.get("running")]
+        if not running:
+            return []
+        try:
+            groups = {entry.pid for entry in self._ledger.verified()}
+        except (LedgerDamagedError, ProcessTableError):
+            groups = set()
+        return [
+            {"name": row["name"], "pid": row["running"]["pid"], "port": row["running"].get("port")}
+            for row in running
+            if process_group(row["running"]["pid"]) not in groups
+        ]
+
+    def live_rows(self) -> list[dict]:
+        """Look at the processes now, then return every model with who shares its port."""
+        runtime = self._runtime.refresh_runtime()
+        rows = self._runtime.api_models(refresh=False)["models"]
+        blocks = self._ports(rows)
+        for row in rows:
+            row["service"] = blocks[row["name"]]
+            row["process_started_at"] = (runtime.get(row["name"]) or {}).get("started_at")
+        return rows
+
+    def after_action(self) -> int | None:
+        """Refresh stored state after a start or stop; return when it was taken."""
+        self._list_gate.invalidate()
+        stamps = [row["updated_at"] for row in self._runtime.refresh_runtime().values() if row.get("updated_at")]
+        self._usage.sample()
+        return max(stamps, default=None)
 
     def detail(self, name: str, *, refresh: bool) -> dict | None:
         detail = None

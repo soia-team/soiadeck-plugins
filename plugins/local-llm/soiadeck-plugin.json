@@ -333,6 +333,526 @@
         "request.invalid_query"
       ],
       "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.operations",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/operations",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.operations:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.operations-item",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/operations/{operation_id}",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.operations-item:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "resource.not_found"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.chat-caps",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/chat/caps",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.chat-caps:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "resource.not_found"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.logs",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/logs",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.logs:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.logs-content",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/logs/content",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.logs-content:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "resource.not_found"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.backups",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/backups",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.backups:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-start",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/models/start",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-start:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-stop",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/models/stop",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-stop:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-stop-all",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/models/stop-all",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-stop-all:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.runtime_generation",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-test",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/models/test",
+      "operation_class": "command",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.models-test:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-trust-remote-code",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/models/trust-remote-code",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-trust-remote-code:execute"
+      ],
+      "body_limit": 4096,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "resource.not_found",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines-install",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/engines/install",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.engines-install:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines-uninstall",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/engines/uninstall",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.engines-uninstall:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines-venv",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/engines/venv",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.engines-venv:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-install",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/market/install",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.market-install:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-uninstall",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/market/uninstall",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.market-uninstall:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "immutable_target",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-cancel",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/market/cancel",
+      "operation_class": "command",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.market-cancel:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "immutable_target",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress",
+        "resource.not_found",
+        "conflict.target_finalized"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.chat",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/chat",
+      "operation_class": "command",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-command",
+      "data_classification": "user_content",
+      "required_capabilities": [
+        "local-llm.chat:execute"
+      ],
+      "body_limit": 2097152,
+      "idempotency": "client_message_id",
+      "content_types": [
+        "application/json"
+      ],
+      "may_stream": true,
+      "consistency_guard": "runtime_generation",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.replay_unavailable",
+        "conflict.runtime_generation",
+        "provider.upstream_error",
+        "provider.upstream_unreachable",
+        "provider.stream_truncated"
+      ],
+      "ingress": "local"
     }
   ],
   "settings_schema": {

@@ -105,8 +105,10 @@ class ModelDirService:
                 return _refused("path_unknown", name)
             if not os.path.isabs(real) or os.path.dirname(real) != root:
                 return _refused("out_of_bounds", name)
-            if self._nested_container(real):
+            if self._nested_container(real) or name == "gguf":
                 return _refused("nested_container", name)
+            if not self._paths.is_model_dir(real) and not self._has_model_files(real):
+                return _refused("not_model", name)
             matches.append(
                 {
                     "path": real,
@@ -129,6 +131,15 @@ class ModelDirService:
             return bool(self._paths.models_under(path))
         except OSError:
             return False
+
+    @staticmethod
+    def _has_model_files(path):
+        """An interrupted or damaged model still counts; an ordinary folder does not."""
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return False
+        return "config.json" in names or any(item.endswith((".aria2", ".safetensors", ".gguf")) for item in names)
 
     def local_dir(self, name):
         target, _code, _reason = self.local_target(name)
