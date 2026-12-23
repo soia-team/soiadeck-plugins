@@ -8,6 +8,7 @@ import {
   type ListRowTone,
 } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
+import { linkLegend } from "./labels";
 import { fmtBytes } from "./net-format";
 import { networkStyles as styles } from "./network.stylex";
 import type { NetAppRow, NetAppsResponse } from "./types";
@@ -63,7 +64,7 @@ export function NetAppsList({
     <Card padded={false} contentXstyle={styles.flushList} data-testid="net-apps-card">
       {apps.apps.map((a) => {
         const [bin, bout] = linkBytes(a);
-        const legend = apps.legend[a.link];
+        const legend = linkLegend(t, a.link, apps.legend);
         const key = appKey(a);
         return (
           <ListRow
@@ -76,7 +77,7 @@ export function NetAppsList({
             tone={LINK_TONE[a.link]}
             variant="monitor"
             title={a.app}
-            descTag={{ label: legend?.label ?? a.link, tone: LINK_TONE[a.link], title: legend?.desc }}
+            descTag={{ label: legend.label, tone: LINK_TONE[a.link], title: legend.desc }}
             desc={[a.product, a.ifaces.join(sep)].filter(Boolean).join(" · ")}
             trailing={
               <HStack xstyle={styles.cells}>

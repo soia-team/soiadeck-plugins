@@ -21,6 +21,7 @@ import {
 import { colorVars } from "@soiadeck/ui-system-ts/tokens.stylex";
 import { usePluginMessages } from "../../i18n";
 import { NetErrorRow } from "./NetErrorRow";
+import { targetName } from "./labels";
 import { clock } from "./net-format";
 import { networkStyles as styles } from "./network.stylex";
 import type { NetworkData } from "./use-network-data";
@@ -86,7 +87,7 @@ export function NetProbeSection({
                   label={target.ok ? t("local-network.network.probe.ok") : t("local-network.network.probe.unreachable")}
                 />
                 <Text as="span" type="supporting" weight="medium" minWidthZero title={target.error ?? target.url}>
-                  {target.name}
+                  {targetName(t, target)}
                 </Text>
               </HStack>
               <HStack align="end" gap={1}>

@@ -13,6 +13,7 @@ import {
   probeNetwork,
   readCachedProbe,
 } from "./api";
+import { targetName } from "./labels";
 import type { NetAppHistory, NetAppsResponse, NetworkHistoryResponse, ProbeResponse } from "./types";
 
 export type Translate = ReturnType<typeof usePluginMessages>["t"];
@@ -191,10 +192,10 @@ function useNetworkProbe(t: Translate) {
           const bad = r.targets.filter((target) => !target.ok);
           setProbeMsg(
             t("local-network.network.probe.result_ok", { ok: ok.length, total: r.targets.length }) +
-              (ok.length ? ` · ${ok.map((target) => `${target.name} ${target.ms}ms`).join(" · ")}` : "") +
+              (ok.length ? ` · ${ok.map((target) => `${targetName(t, target)} ${target.ms}ms`).join(" · ")}` : "") +
               (bad.length
                 ? ` · ${t("local-network.network.probe.result_bad", {
-                    names: bad.map((target) => target.name).join(t("local-network.network.list_sep")),
+                    names: bad.map((target) => targetName(t, target)).join(t("local-network.network.list_sep")),
                   })}`
                 : ""),
           );

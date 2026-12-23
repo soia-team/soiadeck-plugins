@@ -13,6 +13,7 @@ import {
 import { usePluginMessages } from "../../i18n";
 import { linkBytes } from "./NetAppsList";
 import { fmtBytes, splitBytes } from "./net-format";
+import { linkLegend } from "./labels";
 import { networkStyles as styles } from "./network.stylex";
 import type { NetAppRow, NetAppsResponse } from "./types";
 
@@ -63,7 +64,7 @@ export function NetAppPanel({
   const sep = t("local-network.network.list_sep");
   const [bin, bout] = linkBytes(app);
   const wan = apps.totals?.wan;
-  const legend = apps.legend[app.link];
+  const legend = linkLegend(t, app.link, apps.legend);
   const pct = (v: number, total: number | undefined) => (total && total > 0 ? Math.min(100, (v / total) * 100) : 0);
   const regionSum = Math.max(1, app.cn_total + app.ov_total + app.region_unknown);
   const regionPct = (v: number) => `${Math.round((v / regionSum) * 100)}%`;
@@ -74,7 +75,7 @@ export function NetAppPanel({
     <MonitorFrame.Panel
       icon={<IconTile icon={app.link === "wan" ? "globe" : "plug"} size="lg" status={LINK_STATUS[app.link]} />}
       title={app.app}
-      sub={[legend?.label, app.product, app.ifaces.join(sep)].filter(Boolean).join(" · ")}
+      sub={[legend.label, app.product, app.ifaces.join(sep)].filter(Boolean).join(" · ")}
       closeLabel={t("local-network.network.panel.close")}
       onClose={onClose}
       foot={

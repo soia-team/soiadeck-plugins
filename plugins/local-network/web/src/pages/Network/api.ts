@@ -1,4 +1,4 @@
-import { ApiError, resolveErrorCode } from "@soiadeck/client-sdk-ts";
+import { ApiError } from "@soiadeck/client-sdk-ts";
 import { cacheLoad, pluginCache } from "../../cache/host.js";
 import type { NetAppHistory, NetAppsResponse, NetworkHistoryResponse, ProbeResponse } from "./types";
 
@@ -13,8 +13,7 @@ export function asNetworkError(error: unknown): unknown {
     return new ApiError(message, undefined, code, undefined, { message_key: messageKey });
   }
   if (typeof error !== "string") return error;
-  const entry = resolveErrorCode(error);
-  return entry.message_key?.startsWith("local-network.error.") ? new ApiError(error, 200, error) : new Error(error);
+  return error.startsWith("local-network.") ? new ApiError(error, 200, error) : new Error(error);
 }
 
 export const fetchNetworkApps = async (refresh = false): Promise<NetAppsResponse> => {

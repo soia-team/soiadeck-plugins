@@ -1,15 +1,8 @@
 import { ActionConfirmDialog, KeyValueList, Text } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
+import { PROBE_TARGETS } from "./labels";
 import { networkStyles as styles } from "./network.stylex";
 
-const PLAN_TARGETS = [
-  { nameKey: "local-network.network.probe.target_baidu", url: "https://www.baidu.com", abroad: false },
-  { nameKey: "local-network.network.probe.target_aliyun", url: "https://www.aliyun.com", abroad: false },
-  { nameKey: "local-network.network.probe.target_cloudflare", url: "https://1.1.1.1", abroad: true },
-  { nameKey: "local-network.network.probe.target_github", url: "https://api.github.com", abroad: true },
-  { nameKey: "local-network.network.probe.target_anthropic", url: "https://api.anthropic.com", abroad: true },
-  { nameKey: "local-network.network.probe.target_google", url: "https://www.google.com", abroad: true },
-] as const;
 
 const KB_PER_TARGET = 2;
 
@@ -25,8 +18,8 @@ export function NetProbePlanDialog({
   onConfirm: () => void;
 }) {
   const { t } = usePluginMessages();
-  const count = PLAN_TARGETS.length;
-  const abroadCount = PLAN_TARGETS.filter((item) => item.abroad).length;
+  const count = PROBE_TARGETS.length;
+  const abroadCount = PROBE_TARGETS.filter((item) => item.abroad).length;
 
   return (
     <ActionConfirmDialog
@@ -76,7 +69,7 @@ export function NetProbePlanDialog({
       <KeyValueList
         data-testid="net-probe-plan-targets"
         isLastDividerHidden
-        items={PLAN_TARGETS.map((item) => ({
+        items={PROBE_TARGETS.map((item) => ({
           key: item.url,
           label: t(item.nameKey),
           value: item.url,
