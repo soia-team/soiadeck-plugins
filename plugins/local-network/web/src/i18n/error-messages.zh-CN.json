@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "locale": "zh-CN",
+  "messages": {
+    "local-network.error.app_history_unavailable": "无法读取跨天应用流量历史，其他网络数据仍可查看。",
+    "local-network.error.apps_collection_failed": "按应用流量采集失败，请稍后重试。",
+    "local-network.error.apps_module_unavailable": "按应用流量模块暂不可用。",
+    "local-network.error.apps_sampling_pending": "按应用流量还没有采样数据，点右上角「刷新」获取。",
+    "local-network.error.counters_unavailable": "无法读取网卡流量计数。",
+    "local-network.error.history_unavailable": "无法读取网络历史曲线，实时数据仍可查看。",
+    "local-network.error.interface_unavailable": "无法找到默认路由网卡。",
+    "local-network.error.probe_failed": "测试失败。这次连通性测试没完成；稍后再测。",
+    "local-network.error.sampling_failed": "网络采样失败，请稍后重试。",
+    "local-network.error.sampling_pending": "还没有采样数据，点右上角「刷新」获取当前网络状态。"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "locale": "ja-JP",
+  "messages": {
+    "local-network.error.app_history_unavailable": "日跨ぎのアプリ別トラフィック履歴を読み取れません。他のネットワークデータは引き続き表示できます。",
+    "local-network.error.apps_collection_failed": "アプリ別トラフィックの収集に失敗しました。しばらくしてから再試行してください。",
+    "local-network.error.apps_module_unavailable": "アプリ別トラフィックモジュールは現在利用できません。",
+    "local-network.error.apps_sampling_pending": "アプリ別トラフィックはまだサンプリングされていません。右上の「更新」をクリックして取得してください。",
+    "local-network.error.counters_unavailable": "ネットワークインターフェースのトラフィックカウンターを読み取れません。",
+    "local-network.error.history_unavailable": "ネットワーク履歴曲線を読み取れません。リアルタイムデータは引き続き表示できます。",
+    "local-network.error.interface_unavailable": "デフォルトルートのネットワークインターフェースが見つかりません。",
+    "local-network.error.probe_failed": "テストに失敗しました。今回の接続テストは完了していません。しばらくしてから再テストしてください。",
+    "local-network.error.sampling_failed": "ネットワークサンプリングに失敗しました。しばらくしてから再試行してください。",
+    "local-network.error.sampling_pending": "ネットワークのサンプルはまだありません。右上の「更新」をクリックして取得してください。"
+  }
+}

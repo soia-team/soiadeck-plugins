@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "locale": "en-US",
+  "messages": {
+    "local-network.error.app_history_unavailable": "Application traffic history is unavailable. Other network data remains available.",
+    "local-network.error.apps_collection_failed": "Application traffic collection failed. Try again shortly.",
+    "local-network.error.apps_module_unavailable": "The application traffic module is unavailable.",
+    "local-network.error.apps_sampling_pending": "No per-app traffic sampled yet. Click Refresh in the top-right corner to sample.",
+    "local-network.error.counters_unavailable": "Network interface traffic counters could not be read.",
+    "local-network.error.history_unavailable": "Network history is unavailable. Live data remains available.",
+    "local-network.error.interface_unavailable": "The default network interface could not be found.",
+    "local-network.error.probe_failed": "Test didn't finish. Try the connectivity test again later.",
+    "local-network.error.sampling_failed": "Network sampling failed. Try again shortly.",
+    "local-network.error.sampling_pending": "No network samples yet. Click Refresh in the top-right corner to sample now."
+  }
+}
