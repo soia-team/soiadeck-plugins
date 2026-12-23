@@ -219,6 +219,7 @@
     "local-network.network.rate.note": "kbps sind Kilobit pro Sekunde, nicht KB/s. Erst durch 8 teilen ergibt den Wert, den der Downloader anzeigt.",
     "local-network.network.rate.note_history": "Die Spitze ist das Maximum über alle Minuten-Buckets in diesem Zeitraum.",
     "local-network.network.rate.note_live": "Spitzen und Mittelwerte stammen aus den {count} Messwerten der letzten {minutes} Minuten im Arbeitsspeicher.",
+    "local-network.network.rate.since": "Daten ab {time}.",
     "local-network.network.rate.title_history": "Durchsatz · vergangene {range}",
     "local-network.network.rate.title_live": "Durchsatz · letzte {range}",
     "local-network.network.refresh.busy": "Wird aktualisiert…",

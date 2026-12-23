@@ -117,7 +117,7 @@ class LocalNetworkPluginTest(unittest.TestCase):
             self.assertTrue(apps["db"])
 
             hist = svc.history_network(hours=24)
-            self.assertEqual(hist["count"], 2)
+            self.assertEqual(hist["samples"], 2)
 
             app_hist = svc.apps_history(days=7)
             self.assertTrue(app_hist["db"])

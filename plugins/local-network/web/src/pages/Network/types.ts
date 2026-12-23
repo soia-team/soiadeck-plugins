@@ -5,6 +5,8 @@ export interface NetworkHistPoint {
 export interface NetworkHistoryResponse {
   hours: number;
   bucket_seconds: number;
+  from_ts: number;
+  oldest_ts: number | null;
   points: NetworkHistPoint[];
   samples: number;
   peak_down_kbps: number | null;
@@ -14,7 +16,7 @@ export interface NetworkHistoryResponse {
   probe_total: number;
   probe_fail_total: number;
   probe_failures: Array<{
-    ts: number; target: string; ms: number | null;
+    ts: number; target: string; url: string; ms: number | null;
     http_status: number | null; error: string | null;
   }>;
   interfaces: Array<{ iface: string; samples: number; first_ts: number; last_ts: number }>;

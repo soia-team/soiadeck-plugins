@@ -158,7 +158,7 @@ export function NetProbeSection({
                         {clock(f.ts)}
                       </Text>
                     </TableCell>
-                    <TableCell>{f.target}</TableCell>
+                    <TableCell>{targetName(t, { name: f.target, url: f.url })}</TableCell>
                     <TableCell>
                       <Text as="span" type="code">
                         {f.http_status ?? "—"}

@@ -202,10 +202,12 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    service.start_sampling()
     try:
         server.serve_forever()
     finally:
         server.server_close()
+        service.close()
     return 0
 
 

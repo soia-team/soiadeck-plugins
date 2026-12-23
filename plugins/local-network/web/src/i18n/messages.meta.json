@@ -163,6 +163,9 @@
       "minutes",
       "count"
     ],
+    "local-network.network.rate.since": [
+      "time"
+    ],
     "local-network.network.rate.title_history": [
       "range"
     ],

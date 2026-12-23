@@ -219,6 +219,7 @@
     "local-network.network.rate.note": "kbps = 千位元/秒，不是 KB/s。除以 8 才是下載器顯示的那個數。",
     "local-network.network.rate.note_history": "峰值取自資料庫裡該區間所有分鐘桶的最大值。",
     "local-network.network.rate.note_live": "峰值和平均取自記憶體裡最近 {minutes} 分鐘的 {count} 個取樣點。",
+    "local-network.network.rate.since": "資料從 {time} 開始。",
     "local-network.network.rate.title_history": "收發速率 · 近 {range}",
     "local-network.network.rate.title_live": "收發速率 · 最近 {range}",
     "local-network.network.refresh.busy": "重新整理中…",

@@ -19,7 +19,7 @@ import { RANGES, type NetworkData } from "./use-network-data";
 const VERDICT_TONE = { ok: "ok", warn: "warn", bad: "danger", na: "neutral" } as const;
 
 export function NetChartsSection({ data }: { data: NetworkData }) {
-  const { t } = usePluginMessages();
+  const { t, locale } = usePluginMessages();
   const { n, isLive, hist, histErr, loadingHist, range, hours, liveMin, liveSeries, liveAgg, apps } = data;
   const rangeLabel = t(RANGES[range][0]);
   const ticks = isLive
@@ -45,6 +45,18 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
       {fmtRate(isLive ? liveAgg.up.avg : hist?.avg_up_kbps)}
     </>
   );
+  // Collection that began inside the selected range is stated, never drawn as zero.
+  const startedLate =
+    hist?.oldest_ts != null && hist.oldest_ts - hist.from_ts > Math.max(hist.bucket_seconds * 2, 300)
+      ? t("local-network.network.rate.since", {
+          time: new Date(hist.oldest_ts * 1000).toLocaleString(locale, {
+            month: "numeric",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        })
+      : null;
   const emptyChart = (
     <AreaChart
       series={[]}
@@ -184,6 +196,7 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
             {isLive
               ? ` ${t("local-network.network.rate.note_live", { minutes: liveMin, count: liveSeries.length })}`
               : ` ${t("local-network.network.rate.note_history")}`}
+            {!isLive && startedLate ? ` ${startedLate}` : ""}
           </Text>
         </Card>
       </MonitorFrame.Section>

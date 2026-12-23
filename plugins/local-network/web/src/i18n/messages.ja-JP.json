@@ -219,6 +219,7 @@
     "local-network.network.rate.note": "kbps はキロビット/秒で、KB/s ではありません。8 で割るとダウンローダー表示の値になります。",
     "local-network.network.rate.note_history": "ピークは、この範囲の全分バケットの最大値。",
     "local-network.network.rate.note_live": "ピークと平均は、メモリ内の直近 {minutes} 分間の {count} サンプルから算出。",
+    "local-network.network.rate.since": "データは {time} からです。",
     "local-network.network.rate.title_history": "スループット · 過去 {range}",
     "local-network.network.rate.title_live": "スループット · 直近 {range}",
     "local-network.network.refresh.busy": "更新中…",

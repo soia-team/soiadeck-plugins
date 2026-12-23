@@ -219,6 +219,7 @@
     "local-network.network.rate.note": "kbps is kilobits per second, not KB/s. Divide by 8 to get the number your downloader shows.",
     "local-network.network.rate.note_history": "The peak is the maximum across every minute bucket in this range.",
     "local-network.network.rate.note_live": "Peaks and averages come from the {count} samples covering the last {minutes} minutes in memory.",
+    "local-network.network.rate.since": "Data starts at {time}.",
     "local-network.network.rate.title_history": "Throughput · past {range}",
     "local-network.network.rate.title_live": "Throughput · last {range}",
     "local-network.network.refresh.busy": "Refreshing…",
