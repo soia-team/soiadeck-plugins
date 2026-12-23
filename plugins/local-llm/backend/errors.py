@@ -49,3 +49,12 @@ class ApiError(Exception):
                 "causes": [],
             },
         }
+
+
+def credential_unavailable(exc: Exception) -> ApiError:
+    return ApiError(
+        "storage.control_unavailable",
+        "The gateway token cannot be used",
+        reason="provider.gateway.credentials_unavailable",
+        detail=str(exc),
+    )

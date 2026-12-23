@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..adapters.gateway_credential import CredentialUnavailableError
 from ..adapters.persistence.backups import list_backups
 from ..adapters.platform_control import PlatformUnavailableError
 from ..composition import Services
 from ..domain.trust_remote_code import is_valid_single_model_name
 from ..dto.market_detail_request import MarketDetailRequest
 from ..dto.market_search_request import MarketSearchRequest
-from ..errors import ApiError
+from ..errors import ApiError, credential_unavailable
+from ..redaction import redact
 from ..service.directory_probe import probe_directories
 from ..service.log_service import check_since, list_logs, read_log
 from ..view_models.market_task_options import task_options
@@ -162,6 +164,14 @@ def log_content(_app: Services, query: Query) -> dict:
     )
 
 
+def gateway_token(app: Services, _query: Query) -> dict:
+    """Describe the token; the token itself is only in the answer of the reveal command."""
+    try:
+        return {**app.gateway_credential.describe(), "path_display": redact(app.gateway_credential.path)}
+    except CredentialUnavailableError as exc:
+        raise credential_unavailable(exc) from exc
+
+
 def backups(app: Services, _query: Query) -> dict:
     return {"backups": list_backups(app.context.data_dir / "backups")}
 
@@ -172,6 +182,7 @@ GET_ROUTES: dict[str, Handler] = {
     f"{PREFIX}/logs": logs,
     f"{PREFIX}/logs/content": log_content,
     f"{PREFIX}/backups": backups,
+    f"{PREFIX}/gateway/token": gateway_token,
     f"{PREFIX}/models": models,
     f"{PREFIX}/models/detail": model_detail,
     f"{PREFIX}/models/trust-remote-code/audit": trust_audit,

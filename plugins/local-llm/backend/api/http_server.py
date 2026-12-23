@@ -184,6 +184,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
             if status == 503:
                 self.send_header("Retry-After", "2")
             self.end_headers()

@@ -6,9 +6,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ..adapters.gateway_credential import CredentialUnavailableError
 from ..composition import Services
 from ..dto.market_install_request import MarketInstallRequest
-from ..errors import ApiError
+from ..errors import ApiError, credential_unavailable
 from ..service.chat_service import Answer
 from ..service.operations import request_digest
 
@@ -139,6 +140,29 @@ def market_cancel(request: Request):
     )
 
 
+def token_reveal(request: Request) -> tuple[int, dict]:
+    """The only answer that carries the token; it is neither stored nor logged."""
+    credential = request.app.gateway_credential
+    try:
+        return 200, {"token": credential.read(), "updated_at": credential.describe()["updated_at"]}
+    except CredentialUnavailableError as exc:
+        raise credential_unavailable(exc) from exc
+
+
+def token_rotate(request: Request) -> tuple[int, dict]:
+    credential = request.app.gateway_credential
+
+    def run() -> dict:
+        try:
+            return {"updated_at": credential.rotate()}
+        except (CredentialUnavailableError, OSError) as exc:
+            raise credential_unavailable(exc) from exc
+
+    return request.app.operations.immediate(
+        "gateway_token_rotate", None, key=request.key, digest=request.digest, run=run
+    )
+
+
 def chat(request: Request) -> Answer:
     return request.app.chat.open(request.body)
 
@@ -162,6 +186,8 @@ COMMANDS: dict[str, Command] = {
     "/market/install": Command(market_install),
     "/market/uninstall": Command(market_uninstall),
     "/market/cancel": Command(market_cancel),
+    "/gateway/token/reveal": Command(token_reveal, body_limit=4096, keyed=False),
+    "/gateway/token/rotate": Command(token_rotate, body_limit=4096),
     "/chat": Command(chat, keyed=False),
 }
 

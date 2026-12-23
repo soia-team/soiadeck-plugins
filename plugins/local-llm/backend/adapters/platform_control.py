@@ -11,7 +11,16 @@ import urllib.request
 _LOG = logging.getLogger("local_llm.platform")
 _TIMEOUT_S = 2.0
 _MAX_BYTES = 1024 * 1024
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The credential goes to the host's own address and nowhere else."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 class PlatformUnavailableError(RuntimeError):

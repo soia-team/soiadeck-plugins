@@ -8,6 +8,7 @@ from .adapters.discover_config_generator import DiscoverConfigGeneratorAdapter
 from .adapters.downloader import DownloaderAdapter
 from .adapters.engine_catalog import EngineCatalogAdapter
 from .adapters.engine_probe import EngineProbeAdapter
+from .adapters.gateway_credential import CredentialUnavailableError, GatewayCredential
 from .adapters.gguf_reader import GgufReaderAdapter
 from .adapters.hf_client import HuggingFaceClientAdapter
 from .adapters.local_inference_http import LocalInferenceHttpAdapter
@@ -96,6 +97,7 @@ class Services:
         self.store = install_store(context.data_dir / DATABASE_NAME)
         self.store.bind_machine_key(storage_machine_key)
         self.store.open_for_read()
+        self.gateway_credential = GatewayCredential(context.data_dir, GATE)
         self.ledger = ProcessLedger(context.data_dir / "owned-processes.json", GATE)
         self.operations_store = OperationsStore(context.data_dir / "operations.db", GATE)
         self.operations = Operations(self.operations_store, after_each=self._maintain)
@@ -166,6 +168,10 @@ class Services:
             self.operations_store.prepare()
         except OperationsUnavailableError as exc:
             _LOG.error("task record cannot be used: %s", exc)
+        try:
+            self.gateway_credential.ensure()
+        except (CredentialUnavailableError, OSError) as exc:
+            _LOG.error("gateway token cannot be used: %s", type(exc).__name__)
         if not self.ledger.repair():
             self._tidy_ledger()
         if not backup_before_first_write(

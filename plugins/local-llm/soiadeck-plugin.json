@@ -853,6 +853,86 @@
         "provider.stream_truncated"
       ],
       "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-token",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/gateway/token",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-token:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "storage.control_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-token-reveal",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/token/reveal",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-token-reveal:execute"
+      ],
+      "body_limit": 4096,
+      "idempotency": "natural",
+      "content_types": [
+        "application/json"
+      ],
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.gateway-token-rotate",
+      "method": "POST",
+      "path": "/api/plugins/local-llm/gateway/token/rotate",
+      "operation_class": "host_action",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-host-action",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.gateway-token-rotate:execute"
+      ],
+      "body_limit": 4096,
+      "idempotency": "key_required",
+      "content_types": [
+        "application/json"
+      ],
+      "consistency_guard": "operation_id",
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "storage.control_unavailable",
+        "request.invalid_content_type",
+        "request.invalid_body",
+        "request.invalid_header",
+        "conflict.idempotency",
+        "conflict.operation_in_progress"
+      ],
+      "ingress": "local"
     }
   ],
   "settings_schema": {
