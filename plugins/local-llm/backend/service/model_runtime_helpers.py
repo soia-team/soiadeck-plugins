@@ -320,6 +320,8 @@ def runtime_cache_needs_probe(snapshot, assets, rt) -> bool:
     omlx_ports = _running_omlx_ports(snapshot, procs)
     for name, asset in assets.items():
         row = rt.get(name) or {}
+        if row.get("state") == "unknown":
+            return True
         pid = row.get("pid")
         if pid is not None:
             proc = proc_by_pid.get(pid)
@@ -378,6 +380,8 @@ def model_state(downloading, running, listening):
         return "downloading"
     if not running:
         return "stopped"
+    if running.get("unclear"):
+        return "unknown"
     if listening is False:
         return "loading"
     if running.get("role") == "draft":

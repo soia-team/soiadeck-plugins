@@ -62,7 +62,7 @@ class OmlxState(unittest.TestCase):
 
         def sampled() -> bool:
             rows.update(self.rows(self.plugin.get("/models")[1]))
-            return all(row["state"] != "unknown" for row in rows.values())
+            return all(row["state_updated_at"] is not None for row in rows.values())
 
         self.assertTrue(wait_until(sampled, 30))
         return rows
@@ -104,12 +104,28 @@ class OmlxState(unittest.TestCase):
         # Reads reuse one probe for a short while.
         self.assertTrue(wait_until(lambda: self.rows(self.plugin.get("/models")[1])["A-omlx"]["state"] == "stopped"))
 
-    def test_a_bare_model_list_says_nothing_about_what_runs(self):
+    def test_a_bare_model_list_leaves_every_model_unclear(self):
         self.listing()
         rows = self.scan()
-        self.assertEqual(self.states(rows), dict.fromkeys(NAMES, "stopped"))
+        self.assertEqual(self.states(rows), dict.fromkeys(NAMES, "unknown"))
         self.assertEqual([rows[n]["service"]["shared"] for n in NAMES], [None] * 3)
         self.assertEqual([rows[n]["resident_bytes"] for n in NAMES], [None] * 3)
+        self.assertEqual([rows[n]["running"] for n in NAMES], [None] * 3)
+
+    def test_a_status_that_stops_answering_does_not_stop_a_loaded_model(self):
+        self.status(loaded=("A-omlx",))
+        self.scan()
+        del self.routes["/v1/models/status"]
+        asked = self.server.seen.count("/v1/models/status")
+        rows = {}
+
+        def asked_again() -> bool:
+            rows.update(self.rows(self.plugin.get("/models")[1]))
+            return self.server.seen.count("/v1/models/status") > asked
+
+        self.assertTrue(wait_until(asked_again))
+        rows.update(self.rows(self.plugin.get("/models")[1]))
+        self.assertEqual(self.states(rows), {"A-omlx": "running", "B-omlx": "unknown", "C-omlx": "unknown"})
 
     def test_another_engine_keeps_its_state_and_name(self):
         own = self.machine.add_model("Gamma")
