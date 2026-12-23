@@ -75,10 +75,42 @@ class OmlxState(unittest.TestCase):
     def states(self, rows: dict) -> dict:
         return {name: rows[name]["state"] for name in NAMES}
 
+    def shared(self, rows: dict) -> dict:
+        """(shared_process, idle model names) of every model in the directory."""
+        return {
+            name: (rows[name]["service"]["shared_process"], [m["name"] for m in rows[name]["service"]["idle_models"]])
+            for name in NAMES
+        }
+
+    def test_stopping_the_only_loaded_model_names_the_idle_ones(self):
+        self.status(loaded=("A-omlx",))
+        rows = self.scan()
+        self.assertEqual(
+            self.shared(rows),
+            {
+                "A-omlx": (True, ["B-omlx", "C-omlx"]),
+                "B-omlx": (True, ["C-omlx"]),
+                "C-omlx": (True, ["B-omlx"]),
+            },
+        )
+        self.assertEqual(
+            rows["A-omlx"]["service"]["idle_models"][0],
+            {"name": "B-omlx", "config": "B-omlx", "state": "stopped"},
+        )
+        self.assertEqual((rows["A-omlx"]["service"]["shared"], rows["B-omlx"]["service"]["shared"]), (False, True))
+
+    def test_loaded_models_are_not_listed_as_idle(self):
+        self.status(loaded=("A-omlx", "B-omlx"))
+        self.assertEqual(
+            self.shared(self.scan()),
+            {"A-omlx": (True, ["C-omlx"]), "B-omlx": (True, ["C-omlx"]), "C-omlx": (True, [])},
+        )
+
     def test_a_server_with_nothing_loaded_runs_no_model(self):
         self.status()
         rows = self.scan()
         self.assertEqual(self.states(rows), dict.fromkeys(NAMES, "stopped"))
+        self.assertEqual(self.shared(rows)["A-omlx"], (True, ["B-omlx", "C-omlx"]))
         self.assertEqual([rows[n]["resident_bytes"] for n in NAMES], [None] * 3)
         self.assertEqual(self.plugin.internal("health")[1]["active_work"], [])
 
@@ -111,6 +143,7 @@ class OmlxState(unittest.TestCase):
         self.assertEqual([rows[n]["service"]["shared"] for n in NAMES], [None] * 3)
         self.assertEqual([rows[n]["resident_bytes"] for n in NAMES], [None] * 3)
         self.assertEqual([rows[n]["running"] for n in NAMES], [None] * 3)
+        self.assertEqual(self.shared(rows), dict.fromkeys(NAMES, (None, [])))
 
     def test_a_status_that_stops_answering_does_not_stop_a_loaded_model(self):
         self.status(loaded=("A-omlx",))
@@ -126,6 +159,8 @@ class OmlxState(unittest.TestCase):
         self.assertTrue(wait_until(asked_again))
         rows.update(self.rows(self.plugin.get("/models")[1]))
         self.assertEqual(self.states(rows), {"A-omlx": "running", "B-omlx": "unknown", "C-omlx": "unknown"})
+        self.assertEqual(self.shared(rows)["A-omlx"], (True, ["B-omlx", "C-omlx"]))
+        self.assertEqual(rows["A-omlx"]["service"]["idle_models"][0]["state"], "unknown")
 
     def test_another_engine_keeps_its_state_and_name(self):
         own = self.machine.add_model("Gamma")
@@ -146,6 +181,9 @@ class OmlxState(unittest.TestCase):
         rows = self.probed()
         self.assertEqual((rows["Gamma"]["state"], rows["Gamma"]["engine_current"]), ("running", "mlx_lm"))
         self.assertEqual((rows["Delta"]["state"], rows["Delta"]["engine"]), ("stopped", "mlx_lm"))
+        for name in ("Gamma", "Delta"):
+            service = rows[name]["service"]
+            self.assertEqual((service["shared_process"], service["idle_models"]), (False, []))
 
     def test_a_foreign_server_on_a_shared_port_is_not_read_as_omlx(self):
         self.listing()

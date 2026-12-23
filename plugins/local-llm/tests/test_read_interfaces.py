@@ -110,7 +110,14 @@ class ReadInterfaces(unittest.TestCase):
         self.assertRegex(rows["Alpha"]["runtime_generation"], r"^rg1_[0-9a-f]{16}$")
         self.assertEqual(
             rows["Alpha"]["service"],
-            {"port": server.port, "shared": False, "other_models": [], "unknown_process": False},
+            {
+                "port": server.port,
+                "shared": False,
+                "other_models": [],
+                "unknown_process": False,
+                "shared_process": False,
+                "idle_models": [],
+            },
         )
         with sqlite3.connect(self.machine.database) as db:
             sessions = db.execute("SELECT model, pid, started_at FROM t_llm_sessions").fetchall()
@@ -267,6 +274,7 @@ class PortSharing(unittest.TestCase):
         self.assertEqual((silent["c"]["shared"], silent["c"]["unknown_process"]), (None, False))
         blind = self.describe([c], {}, error="lsof failed")
         self.assertIsNone(blind["c"]["shared"])
+        self.assertEqual((blind["c"]["shared_process"], blind["c"]["idle_models"]), (None, []))
 
 
 if __name__ == "__main__":
