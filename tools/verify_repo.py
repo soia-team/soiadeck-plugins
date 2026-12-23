@@ -68,6 +68,10 @@ REQUIRED_MANIFEST_FIELDS = {
 STDLIB_MODULES = frozenset(getattr(sys, "stdlib_module_names", set()))
 CAPABILITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$")
 STABLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$")
+# The first interface version that loads a plugin's own UI. An older platform installs such
+# a package without complaint and then cannot open its pages.
+WEB_MIN_HOST_API = (0, 20, 0)
+LOWER_BOUND_PATTERN = re.compile(r">=\s*(\d+)\.(\d+)\.(\d+)")
 
 
 def _iter_repo_files(repo_root: Path) -> list[Path]:
@@ -244,6 +248,13 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
                             errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
 
 
+def _check_web_host_api(label: str, host_api: object, errors: list[str]) -> None:
+    bounds = LOWER_BOUND_PATTERN.findall(host_api) if isinstance(host_api, str) else []
+    if not any(tuple(map(int, bound)) >= WEB_MIN_HOST_API for bound in bounds):
+        minimum = ".".join(map(str, WEB_MIN_HOST_API))
+        errors.append(f"{label} declares a UI, so host_api must require >={minimum}, got {host_api!r}")
+
+
 def _check_web(repo_root: Path, plugin_dir: Path, manifest: dict, errors: list[str]) -> None:
     label = f"plugins/{plugin_dir.name}"
     tracked = subprocess.run(
@@ -262,6 +273,7 @@ def _check_web(repo_root: Path, plugin_dir: Path, manifest: dict, errors: list[s
     protocol = manifest.get("web_protocol")
     if not isinstance(protocol, int) or isinstance(protocol, bool) or protocol < 1:
         errors.append(f"{label} must declare web_protocol as a positive integer")
+    _check_web_host_api(label, manifest.get("host_api"), errors)
     if not (plugin_dir / "web" / "src" / "index.ts").is_file():
         errors.append(f"{label} declares a UI but has no web/src/index.ts")
     try:
@@ -429,6 +441,19 @@ def run_self_test() -> None:
         _check_backend_ast(bad_shell_py, "plugins/sample/backend/bad_shell.py", bad_shell_errors)
         if not any("Forbidden subprocess shell=True" in msg for msg in bad_shell_errors):
             raise AssertionError(f"Expected shell=True to be rejected, got: {bad_shell_errors}")
+
+    for host_api, accepted in (
+        (">=0.20.0 <1.0.0", True),
+        (">=1.0.0, <2.0.0", True),
+        (">=0.19.0 <1.0.0", False),
+        (">=0.0.1 <1.0.0", False),
+        ("<1.0.0", False),
+        (None, False),
+    ):
+        range_errors: list[str] = []
+        _check_web_host_api("plugins/sample", host_api, range_errors)
+        if (not range_errors) != accepted:
+            raise AssertionError(f"Unexpected UI host_api result for {host_api!r}: {range_errors}")
 
     print("VERIFY_REPO_SELF_TEST: OK")
 
