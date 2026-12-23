@@ -15,9 +15,10 @@ import sys
 import tempfile
 
 from build_package import _collect_plugin_files, canonical_manifest_digest, compute_package_digest
+from web_bundle import WEB_ENTRY, read_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".claim-brief"}
+SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", "node_modules", ".claim-brief"}
 FORBIDDEN_BINARY_SUFFIXES = (".zip", ".key", ".pem", ".priv", ".p8")
 PRIVATE_KEY_MARKERS = (
     "-----BEGIN " + "PRIVATE KEY-----",
@@ -245,6 +246,32 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
                             errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
 
 
+def _check_web(repo_root: Path, plugin_dir: Path, manifest: dict, errors: list[str]) -> None:
+    label = f"plugins/{plugin_dir.name}"
+    tracked = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files", "--", f"{label}/web/dist", f"{label}/web/src/i18n/generated"],
+        capture_output=True,
+        text=True,
+    )
+    if tracked.stdout.strip():
+        errors.append(f"{label} build output must not be committed")
+    entrypoints = manifest.get("entrypoints")
+    entry = entrypoints.get("web") if isinstance(entrypoints, dict) else None
+    if not entry:
+        return
+    if entry != WEB_ENTRY:
+        errors.append(f"{label} entrypoints.web must be {WEB_ENTRY}")
+    protocol = manifest.get("web_protocol")
+    if not isinstance(protocol, int) or isinstance(protocol, bool) or protocol < 1:
+        errors.append(f"{label} must declare web_protocol as a positive integer")
+    if not (plugin_dir / "web" / "src" / "index.ts").is_file():
+        errors.append(f"{label} declares a UI but has no web/src/index.ts")
+    try:
+        read_lock(plugin_dir)
+    except (ValueError, AttributeError) as exc:
+        errors.append(f"{label} {exc}")
+
+
 def _check_plugins(repo_root: Path, errors: list[str]) -> int:
     plugins_dir = repo_root / "plugins"
     if not plugins_dir.is_dir():
@@ -302,6 +329,7 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
                         errors.append(
                             f"plugins/{plugin_dir.name} interface[{idx}] omits conflict.idempotency for idempotency={eff_idem!r}"
                         )
+        _check_web(repo_root, plugin_dir, manifest, errors)
         backend_dir = plugin_dir / "backend"
         if backend_dir.is_dir():
             for py_file in sorted(backend_dir.rglob("*.py")):

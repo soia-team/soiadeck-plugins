@@ -85,6 +85,8 @@ python3 tools/sign_release.py --self-test
 git diff --check
 
 # 5. 打包单个插件（产出 gitignored 的 dist/<plugin_id>-<version>.zip 与 .to-sign.json）
+# 带界面的插件先构建界面（需要装好依赖、停在 web/host-sdk.lock.json 所记提交的 SoiaDeck 检出）
+python3 tools/build_web.py --plugin plugins/<plugin_id> --host-repo <SoiaDeck 检出>
 python3 tools/build_package.py --plugin plugins/<plugin_id> --output-dir dist
 ```
 

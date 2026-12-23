@@ -94,6 +94,7 @@
       "items": {"$ref": "#/$defs/interface_declaration"}
     },
     "settings_schema": {"$ref": "#/$defs/settings_schema_object"},
+    "web_protocol": {"type": "integer", "minimum": 1, "maximum": 1000},
     "entrypoints": {"$ref": "#/$defs/entrypoints"},
     "children": {
       "type": "array",
@@ -283,6 +284,143 @@
         "web": {"type": "string", "pattern": "^(?:[A-Za-z0-9_./-]+)?$"}
       }
     },
+    "page_slug": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "export_name": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$"
+    },
+    "page_contribution": {
+      "type": "object",
+      "required": [
+        "contribution_id",
+        "contribution_type",
+        "resource_id",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contribution_id": {
+          "$ref": "#/$defs/stable_id"
+        },
+        "contribution_type": {
+          "const": "route"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/stable_id"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "page_id",
+            "space",
+            "component_export"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "page_id": {
+              "$ref": "#/$defs/page_slug"
+            },
+            "space": {
+              "enum": [
+                "desk",
+                "works"
+              ]
+            },
+            "component_export": {
+              "$ref": "#/$defs/export_name"
+            },
+            "sub_routes": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "required": [
+                  "sub_id",
+                  "component_export"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "sub_id": {
+                    "$ref": "#/$defs/page_slug"
+                  },
+                  "component_export": {
+                    "$ref": "#/$defs/export_name"
+                  },
+                  "arg_name": {
+                    "$ref": "#/$defs/page_slug"
+                  }
+                }
+              },
+              "maxItems": 32
+            }
+          }
+        }
+      }
+    },
+    "menu_contribution": {
+      "type": "object",
+      "required": [
+        "contribution_id",
+        "contribution_type",
+        "resource_id",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contribution_id": {
+          "$ref": "#/$defs/stable_id"
+        },
+        "contribution_type": {
+          "const": "navigation"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/stable_id"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "menu_id",
+            "space",
+            "label_key",
+            "icon",
+            "sort_order",
+            "page_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "menu_id": {
+              "$ref": "#/$defs/stable_id"
+            },
+            "space": {
+              "enum": [
+                "desk",
+                "works"
+              ]
+            },
+            "label_key": {
+              "$ref": "#/$defs/message_key"
+            },
+            "icon": {
+              "$ref": "#/$defs/page_slug"
+            },
+            "sort_order": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "page_id": {
+              "$ref": "#/$defs/page_slug"
+            },
+            "sub_id": {
+              "$ref": "#/$defs/page_slug"
+            }
+          }
+        }
+      }
+    },
     "contribution": {
       "anyOf": [
         {
@@ -308,7 +446,9 @@
             "resource_id": {"$ref": "#/$defs/stable_id"}
           }
         },
-        {"$ref": "#/$defs/composer_action"}
+        {"$ref": "#/$defs/composer_action"},
+        {"$ref": "#/$defs/page_contribution"},
+        {"$ref": "#/$defs/menu_contribution"}
       ]
     },
     "composer_action": {
