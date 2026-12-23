@@ -151,7 +151,7 @@ export function MarketFilters(props: {
   fmt: "all" | "mlx" | "gguf";
   setFmt: (v: "all" | "mlx" | "gguf") => void;
   taskOpts: MarketTaskOption[];
-  shownTasks: MarketTaskOption[];
+  shownTasks: Array<MarketTaskOption & { label: string }>;
   tasks: string[];
   toggleTask: (slug: string) => void;
   hiddenTaskCount: number;
