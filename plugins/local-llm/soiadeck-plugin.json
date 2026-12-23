@@ -1,0 +1,378 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "local-llm",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.0.1 <1.0.0",
+  "display_name_key": "plugins.local_llm.title",
+  "description_key": "plugins.local_llm.description",
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 256,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "model.catalog:read",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [
+    {
+      "capability_id": "platform.local-models:context",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "platform.model-gateway:control",
+      "contract_version": 1
+    }
+  ],
+  "requires": [],
+  "provides": [
+    {
+      "capability_id": "model.catalog:read",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "local-llm.models",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/models",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.models:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-detail",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/models/detail",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-detail:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "resource.not_found"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.models-trust-remote-code-audit",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/models/trust-remote-code/audit",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.models-trust-remote-code-audit:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "storage.control_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.services",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/services",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.services:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.history-model",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/history/model",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.history-model:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "storage.control_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.history-models",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/history/models",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.history-models:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/engines",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.engines:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines-base",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/engines/base",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.engines-base:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.engines-plan",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/engines/plan",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.engines-plan:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query",
+        "conflict.capability_unavailable"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-machine",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/market/machine",
+      "operation_class": "query",
+      "authentication": "local_credential",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_sensitive",
+      "required_capabilities": [
+        "local-llm.market-machine:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-search",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/market/search",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.market-search:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-model",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/market/model",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.market-model:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-tasks",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/market/tasks",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.market-tasks:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "local-llm.market-tasks-list",
+      "method": "GET",
+      "path": "/api/plugins/local-llm/market/tasks-list",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "local-llm.market-tasks-list:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "request.invalid_query"
+      ],
+      "ingress": "local"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "local-llm.health",
+      "contribution_type": "health_card",
+      "resource_id": "local-llm.health"
+    }
+  ],
+  "storage": {
+    "namespace": "local-llm",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": [
+      "model-artifact"
+    ]
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

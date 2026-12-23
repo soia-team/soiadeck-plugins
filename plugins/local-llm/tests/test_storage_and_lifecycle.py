@@ -1,0 +1,153 @@
+"""Who may write, what happens to existing data, and what children are allowed to see."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from backend.adapters.persistence.llm_store.core import catalog_checksum, create_database  # noqa: E402
+from backend.adapters.persistence.llm_store.schema import SCHEMA_CHECKSUM  # noqa: E402
+from harness import CONTROL_TOKEN, Machine, PLUGIN_ROOT, TOKEN, process_alive, wait_until  # noqa: E402
+
+
+class StorageAndLifecycle(unittest.TestCase):
+    def setUp(self):
+        self.machine = Machine()
+        self.addCleanup(self.machine.close)
+
+    def backups(self) -> list[dict]:
+        return json.loads((self.machine.plugin / "data/backups/index.json").read_text())["backups"]
+
+    def test_standby_reads_but_writes_nothing(self):
+        self.machine.add_model("Alpha")
+        plugin = self.machine.start(active=False)
+        health = plugin.internal("health")[1]
+        self.assertEqual((health["lifecycle"], health["lifecycle_role"]), (1, "standby"))
+        self.assertEqual([row["name"] for row in plugin.get("/models")[1]["models"]], ["Alpha"])
+        self.assertFalse(self.machine.database.exists())
+        self.assertFalse((self.machine.plugin / "config/models.json").exists())
+
+        self.assertEqual(plugin.lifecycle("take_over", 3), (200, {"role": "active", "epoch": 3}))
+        self.assertEqual(plugin.lifecycle("take_over", 3), (200, {"role": "active", "epoch": 3}))
+        self.assertEqual(plugin.lifecycle("take_over", 2)[0], 409)
+        with sqlite3.connect(self.machine.database) as db:
+            self.assertEqual(catalog_checksum(db), SCHEMA_CHECKSUM)
+        db.close()
+        self.assertEqual(self.machine.database.stat().st_mode & 0o777, 0o600)
+
+    def test_only_one_process_is_active_and_release_hands_over(self):
+        first = self.machine.start()
+        second = self.machine.start(active=False)
+        status, body = second.lifecycle("take_over", 2)
+        self.assertEqual((status, body["retryable"], second.internal("health")[1]["lifecycle_role"]), (503, True, "standby"))
+        self.assertEqual(first.lifecycle("release", 3), (200, {"role": "released", "epoch": 3}))
+        self.assertEqual(second.lifecycle("take_over", 4)[0], 200)
+        self.assertEqual(first.lifecycle("resume", 5)[0], 503)
+        self.machine.add_model("Late")
+        self.assertEqual([row["name"] for row in first.get("/models")[1]["models"]], ["Late"])
+        self.assertFalse((self.machine.plugin / "config/models.json").exists())
+        second.stop()
+        self.assertEqual(first.lifecycle("resume", 6), (200, {"role": "active", "epoch": 6}))
+
+    def test_existing_data_is_adopted_and_backed_up_once_per_version(self):
+        create_database(self.machine.database, app_version="earlier", now=1)
+        with sqlite3.connect(self.machine.database) as db:
+            db.execute("INSERT INTO t_llm_tests(tested_at, model, is_ok, tok_s) VALUES (?, 'A', 1, 9)", (time.time(),))
+            before = db.execute("SELECT * FROM t_llm_schema_migrations").fetchall()
+        db.close()
+        for version, reasons in (
+            ("0.1.0", ["first_takeover"]),
+            ("0.1.0", ["first_takeover"]),
+            ("0.1.1", ["before_update", "first_takeover"]),
+            ("0.1.2", ["before_update", "before_update"]),
+        ):
+            plugin = self.machine.start(version=version)
+            self.assertEqual(plugin.get("/history/model?model=A")[1]["test_stats"]["count"], 1)
+            plugin.stop()
+            self.assertEqual([row["reason"] for row in self.backups()], reasons)
+        files = {path.stem for path in (self.machine.plugin / "data/backups").glob("*.db")}
+        self.assertEqual(files, {row["backup_id"] for row in self.backups()})
+        with sqlite3.connect(self.machine.database) as db:
+            self.assertEqual(db.execute("SELECT * FROM t_llm_schema_migrations").fetchall(), before)
+            self.assertEqual(catalog_checksum(db), SCHEMA_CHECKSUM)
+        db.close()
+
+    def test_a_database_it_cannot_use_is_left_alone_and_reported(self):
+        create_database(self.machine.database, app_version="earlier", now=1)
+        with sqlite3.connect(self.machine.database) as db:
+            db.execute("PRAGMA user_version = 5")
+            db.execute("PRAGMA journal_mode = DELETE")
+        db.close()
+        old = self.machine.database.read_bytes()
+        self.machine.add_model("Alpha")
+        plugin = self.machine.start()
+        self.assertEqual(plugin.internal("health")[1]["storage_error"], "schema_too_old")
+        status, body = plugin.get("/history/model?model=A")
+        self.assertEqual((status, body["error"]["code"]), (503, "storage.control_unavailable"))
+        listing = plugin.rescanned_models()
+        self.assertEqual(([row["name"] for row in listing["models"]], listing["db_available"]), (["Alpha"], False))
+        plugin.stop()
+        self.assertEqual(self.machine.database.read_bytes(), old)
+
+        self.machine.database.write_bytes(b"not a database" * 100)
+        damaged = self.machine.database.read_bytes()
+        plugin = self.machine.start(version="0.1.1")
+        self.assertEqual(plugin.internal("health")[1]["storage_error"], "backup_failed")
+        self.assertEqual(self.machine.database.read_bytes(), damaged)
+
+    def test_children_see_the_users_home_and_no_credential(self):
+        self.machine.context["env"] = {"HTTPS_PROXY": "http://user:pass@127.0.0.1:9"}
+        plugin = self.machine.start(PLUGIN_SECRETS_FILE="/secret/place", SOIADECK_NOTIFY_TOKEN="notify-credential")
+        plugin.rescanned_models()
+        seen = (self.machine.commands / "env.log").read_text()
+        self.assertIn(f"HOME={self.machine.home}\n", seen)
+        for hidden in (TOKEN, CONTROL_TOKEN, "PLUGIN_", "SOIADECK_"):
+            self.assertNotIn(hidden, seen)
+        log = plugin.log.read_text()
+        for hidden in (TOKEN, CONTROL_TOKEN, "user:pass"):
+            self.assertNotIn(hidden, log)
+
+    def test_nothing_runs_while_nobody_asks(self):
+        plugin = self.machine.start()
+        plugin.rescanned_models()
+        time.sleep(0.5)
+        before = self.machine.calls()
+        self.assertGreater(before, 0)
+        for _ in range(5):
+            plugin.internal("health")
+            time.sleep(0.6)
+        self.assertEqual(self.machine.calls(), before)
+
+    def test_it_exits_when_the_host_disappears(self):
+        launcher = (
+            "import subprocess, sys, os\n"
+            "p = subprocess.Popen([sys.executable, sys.argv[1]], start_new_session=True, stdout=subprocess.PIPE)\n"
+            "p.stdout.readline(); print(p.pid, flush=True); os._exit(0)\n"
+        )
+        env = {
+            "PATH": f"{self.machine.commands}:/usr/bin:/bin",
+            "PLUGIN_DATA_DIR": str(self.machine.plugin / "data"),
+            "PLUGIN_PROXY_TOKEN": TOKEN,
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        out = subprocess.run(
+            [sys.executable, "-c", launcher, str(PLUGIN_ROOT / "backend/main.py")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        pid = int(out.stdout.split()[0])
+        self.assertTrue(wait_until(lambda: not process_alive(pid), 10), out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
