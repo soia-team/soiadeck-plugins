@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from ..adapters.platform_control import PlatformControl, PlatformUnavailableError
+from ..adapters.serve_trust_guard import declaration_refusal
 from ..domain.trust_remote_code import (
     canonical_model_digest,
     is_valid_single_model_name,
@@ -49,6 +50,10 @@ class TrustService:
                 reason=target["unsupported_reason"],
                 engine=target["engine"],
             )
+        refusal = declaration_refusal(target["canonical_path"]) if enabled else None
+        if refusal is not None:
+            self._record("deny_unsupported", name, "denied", "conflict.capability_unavailable", target["canonical_path"])
+            raise ApiError("conflict.capability_unavailable", str(refusal["error"]), reason=refusal["code"], model=name)
         return target
 
     def apply(self, target: dict, *, enabled: bool, key: str) -> dict:

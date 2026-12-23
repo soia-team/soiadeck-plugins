@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import socket
 import subprocess
@@ -26,11 +27,16 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def free_port() -> int:
-    """Pick a base whose next ports are likely free and never one the host reserves."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    return port if 25000 <= port <= 65000 else free_port()
+    """Pick a base whose next ports are free too, below the range the system hands out by itself."""
+    while True:
+        port = random.randrange(25000, 45000)
+        try:
+            for offset in range(4):
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", port + offset))
+        except OSError:
+            continue
+        return port
 
 
 def request(port: int, method: str, path: str, body: dict | None = None, *, token: str | None = TOKEN, key: str | None = None):
@@ -334,6 +340,9 @@ class ModelCase(unittest.TestCase):
         self.machine.context["models_dirs"] = [str(self.machine.models)]
         self.machine.use_real_processes()
         self.machine.install_engine()
+        engine = self.machine.home / "mlx-env/bin/dflash"
+        engine.write_text((engine.parent / "mlx_lm.server").read_text())
+        engine.chmod(0o755)
         self.ledger = self.machine.plugin / "data/owned-processes.json"
 
     def ready(self, *names: str, **behaviour):

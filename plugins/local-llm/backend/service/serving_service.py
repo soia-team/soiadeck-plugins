@@ -149,6 +149,7 @@ class ServingService:
                 "conflict.capability_unavailable",
                 rejection["error"],
                 reason=rejection["code"],
+                model=rejection["model"],
                 requires_reconfirmation=True,
             )
         # Resolved before anything is stopped.

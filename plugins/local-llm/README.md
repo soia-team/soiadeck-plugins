@@ -11,6 +11,7 @@ Official SoiaDeck subprocess plugin for the models on this computer. It covers t
 - Trust decisions are recorded by the host through `platform.model-gateway:control` before they take effect; the plugin never opens a host database
 - Only processes confirmed by the process ledger are ever signalled: same user, own process group, and the recorded start time. A port held by anything else is refused, and a running model the plugin cannot prove it started is listed in `unowned_models` and left alone
 - Programs are started from argument lists, never through a shell. An edited launch command that needs a shell is refused, and permission to run a model's own code is judged by the final arguments
+- A model whose `config.json` names a `model_file` counts as running its own code even without a flag, because some `mlx-lm` releases import that file unasked. This covers the draft model and every model in the directory a shared engine serves. An unreadable `config.json`, or a file the content digest cannot cover, is refused
 - Downloads and deletions stay below a configured model directory; every path level is checked and links are not followed
 - Logs are limited to the model log directory and the plugin's own, and are redacted before they are returned
 - Nothing is sampled or probed in the background. Usage is recorded when a page asks for fresh state

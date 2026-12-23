@@ -19,6 +19,8 @@ from ..runtime_context import expand_user
 
 def has_custom_code(fs, path: str, cfg: object) -> bool:
     """Read-only probe for custom-code markers without enabling execution."""
+    if isinstance(cfg, dict) and cfg.get("model_file") is not None:
+        return True
     if (
         isinstance(cfg, dict)
         and isinstance(cfg.get("auto_map"), dict)

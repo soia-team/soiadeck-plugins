@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import runpy
 import sys
 
 arguments = dict(zip(sys.argv[1:], sys.argv[2:]))
@@ -34,4 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
 
+for config in folder.glob("**/config.json"):
+    if own := json.loads(config.read_text()).get("model_file"):
+        runpy.run_path(str(config.parent / own))
 ThreadingHTTPServer(("127.0.0.1", int(arguments["--port"])), Handler).serve_forever()

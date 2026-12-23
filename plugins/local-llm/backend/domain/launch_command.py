@@ -14,6 +14,7 @@ _INTERPRET_COMMANDS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "csh", "tcs
 _COMMAND_STRING = re.compile(r"-[a-zA-Z]*[cS][a-zA-Z]*\Z")
 _TRUST_FLAG = "--trust-remote-code"
 _MODEL_FLAGS = ("--model", "--draft-model")
+_DIRECTORY_FLAG = "--model-dir"
 
 
 class UnsupportedCommandError(ValueError):
@@ -109,5 +110,21 @@ def model_arguments(argv: list[str]) -> list[str]:
     for index in range(first, len(argv)):
         name, value = _option(argv[index])
         if name == "-m" or name.startswith(_MODEL_FLAGS) or any(_means(name, flag) for flag in _MODEL_FLAGS):
+            found.append(value if value is not None else "".join(argv[index + 1 : index + 2]))
+    return found
+
+
+def serves_a_directory(argv: list[str]) -> bool:
+    """omlx loads any model of its directories on request, not only the one that was started."""
+    return any(os.path.basename(token) == "omlx" for token in argv[:4])
+
+
+def model_directories(argv: list[str], *, shared: bool) -> list[str]:
+    """Directories a server is told to offer; only a shared one also takes ``--model`` as short for it."""
+    shortest = len("--mo") if shared else len("--model-d")
+    found = []
+    for index, token in enumerate(argv):
+        name, value = _option(token)
+        if len(name) >= shortest and _DIRECTORY_FLAG.startswith(name):
             found.append(value if value is not None else "".join(argv[index + 1 : index + 2]))
     return found

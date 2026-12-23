@@ -1,57 +1,105 @@
-"""Refuse a launch that would run a model's own code without a matching permission."""
+"""Refuse to run a model's own code without a permission for exactly that content."""
 
 from __future__ import annotations
 
 import os
 
-from ..domain.launch_command import model_arguments, runs_model_code
+from ..domain.launch_command import (
+    model_arguments,
+    model_directories,
+    runs_model_code,
+    serves_a_directory,
+)
 from ..domain.trust_remote_code import digests_match, is_valid_code_digest
 from ..ports.model_code_digest import ModelCodeDigestError
 from ..runtime_context import expand_user
+from .declared_code import (
+    CodeFileNotAllowedError,
+    ConfigUnreadableError,
+    declared_code_file,
+    models_below,
+)
 from .model_code_digest import compute_model_code_digest
 from .persistence.model_repository import get_trust_remote_code_map
 
+_PREFIX = "security.trust_remote_code_"
+_MESSAGES = {
+    "unverified": "It cannot be determined which models this command may load",
+    "not_authorized": "This model may not run its own code until it is confirmed",
+    "path_mismatch": "The command names a model other than the confirmed one",
+    "digest_missing": "The permission has no content digest",
+    "digest_unreadable": "The model's files cannot be checked",
+    "digest_mismatch": "The model's files changed after they were confirmed",
+    "config_unreadable": "config.json cannot be read, so it is unknown whether the model runs its own code",
+    "file_not_allowed": "The model names a code file that cannot be checked, so it may not run",
+    "model_not_local": "The command names a model that is not on this computer",
+}
 
-def _rejection(code: str, message: str) -> dict[str, object]:
-    return {"error": message, "code": code, "requires_reconfirmation": True}
+
+def _refusal(kind: str, model: str) -> dict[str, object]:
+    return {
+        "error": _MESSAGES[kind],
+        "code": _PREFIX + kind,
+        "model": os.path.basename(model.rstrip("/")) if os.path.isabs(model) else model,
+        "requires_reconfirmation": True,
+    }
+
+
+def declaration_refusal(path: str) -> dict[str, object] | None:
+    """A model whose declaration is unclear, or names an unchecked file, cannot be confirmed either."""
+    try:
+        declared_code_file(path)
+    except ConfigUnreadableError:
+        return _refusal("config_unreadable", path)
+    except CodeFileNotAllowedError:
+        return _refusal("file_not_allowed", path)
+    return None
 
 
 class ServeTrustGuardAdapter:
-    def verify_start_allowed(self, entry: dict, argv: list[str]) -> dict[str, object] | None:
-        """Judge the arguments that will be executed, not the text they were written as."""
-        trusting = entry.get("trust_remote_code") is True or runs_model_code(argv)
-        try:
-            trusted = get_trust_remote_code_map() or {}
-        except Exception:  # noqa: BLE001 fail closed when the store is unavailable
-            if not trusting:
-                return None
-            return _rejection("security.trust_remote_code_unverified", "The permission record cannot be read")
-
-        path = expand_user(str(entry["path"]))
-        canonical = os.path.realpath(path)
-        permission = trusted.get(canonical)
+    def verify_model(self, path: str, *, flagged: bool = False) -> dict[str, object] | None:
+        """Whether this model may be loaded: every place that loads or switches models asks here."""
+        unclear = declaration_refusal(path)
+        if unclear is not None:
+            return unclear
+        # The store answers with an empty map when it cannot be read, which permits nothing.
+        permission = (get_trust_remote_code_map() or {}).get(os.path.realpath(path))
         allowed = isinstance(permission, dict) and permission.get("enabled") is True
-        if not trusting and not allowed:
-            return None
         if not allowed:
-            return _rejection(
-                "security.trust_remote_code_not_authorized", "This model may not run its own code until it is confirmed"
-            )
-        if trusting:
-            named = model_arguments(argv)
-            if not named or any(os.path.realpath(item) != canonical for item in named):
-                return _rejection(
-                    "security.trust_remote_code_path_mismatch", "The command names a model other than the confirmed one"
-                )
+            return _refusal("not_authorized", path) if flagged or declared_code_file(path) is not None else None
         expected = permission.get("code_digest")
         if not is_valid_code_digest(expected):
-            return _rejection("security.trust_remote_code_digest_missing", "The permission has no content digest")
+            return _refusal("digest_missing", path)
         try:
             live = compute_model_code_digest(path)
         except (ModelCodeDigestError, OSError):
-            return _rejection("security.trust_remote_code_digest_unreadable", "The model's files cannot be checked")
-        if not digests_match(expected, live):
-            return _rejection(
-                "security.trust_remote_code_digest_mismatch", "The model's files changed after they were confirmed"
-            )
+            return _refusal("digest_unreadable", path)
+        return None if digests_match(expected, live) else _refusal("digest_mismatch", path)
+
+    def verify_start_allowed(self, entry: dict, argv: list[str]) -> dict[str, object] | None:
+        """Judge the arguments that will be executed, and every model they could make the program load."""
+        path = expand_user(str(entry["path"]))
+        flagged = entry.get("trust_remote_code") is True or runs_model_code(argv)
+        refusal = self.verify_model(path, flagged=flagged)
+        if refusal is not None:
+            return refusal
+        shared = entry.get("engine") == "omlx" or serves_a_directory(argv)
+        directories = model_directories(argv, shared=shared)
+        if shared and not directories:
+            return _refusal("unverified", path)
+        named = [] if shared else model_arguments(argv)
+        canonical = os.path.realpath(path)
+        if flagged and (not named or any(os.path.realpath(item) != canonical for item in named)):
+            return _refusal("path_mismatch", path)
+        try:
+            others = named + [model for folder in directories for model in models_below(folder)]
+        except ConfigUnreadableError:
+            return _refusal("unverified", path)
+        for other in others:
+            if not os.path.isdir(other):
+                return _refusal("model_not_local", other)
+            if os.path.realpath(other) != canonical:
+                refusal = self.verify_model(other)
+                if refusal is not None:
+                    return refusal
         return None

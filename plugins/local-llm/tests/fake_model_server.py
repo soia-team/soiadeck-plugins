@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import runpy
 import sys
 import time
 
@@ -13,6 +14,10 @@ folder = Path(model)
 behaviour = json.loads((folder / "behaviour.json").read_text()) if (folder / "behaviour.json").exists() else {}
 (folder / "seen.json").write_text(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ), "pid": os.getpid()}))
 print("loading, api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789", flush=True)
+# Like the affected releases of the real server: a model's own file runs whether or not it was allowed.
+for place in filter(None, (model, arguments.get("--draft-model"))):
+    if own := json.loads((Path(place) / "config.json").read_text()).get("model_file"):
+        runpy.run_path(str(Path(place) / own))
 if behaviour.get("exit"):
     print("ERROR the weights cannot be read", flush=True)
     sys.exit(3)

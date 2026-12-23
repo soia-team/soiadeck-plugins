@@ -9,6 +9,7 @@ from pathlib import Path
 from ..domain.trust_remote_code import CODE_DIGEST_PREFIX
 from ..ports.model_code_digest import ModelCodeDigestError
 from ..runtime_context import expand_user
+from .declared_code import declared_code_file
 
 _CODE_FILE_SUFFIXES = (".py", ".pyw", ".json", ".jinja")
 _READ_CHUNK_SIZE = 65536
@@ -93,6 +94,9 @@ def compute_model_code_digest(model_path: str) -> str:
         raise ModelCodeDigestError("missing_model_dir")
 
     files = _collect_digested_files(root)
+    declared = declared_code_file(str(root)) if os.path.lexists(root / "config.json") else None
+    if declared is not None and declared not in {rel for rel, _path in files}:
+        raise ModelCodeDigestError("model_file_not_covered")
     manifest = hashlib.sha256()
     for rel_posix, full_path in files:
         size, file_hex = _hash_regular_file(full_path)

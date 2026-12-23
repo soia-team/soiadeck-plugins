@@ -1,0 +1,159 @@
+"""A model that names its own Python file is treated as running it, whatever the command says.
+
+The stand-in servers run that file without asking, as some releases of the real one do, and the
+file leaves a mark; a refusal therefore has to come before anything is started.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harness import FakeServer, ModelCase  # noqa: E402
+
+CODE = 'from pathlib import Path\n(Path(__file__).resolve().parent / "ran.txt").write_text("ran")\n'
+NOT_AUTHORIZED = "security.trust_remote_code_not_authorized"
+NOT_ALLOWED = "security.trust_remote_code_file_not_allowed"
+UNREADABLE = "security.trust_remote_code_config_unreadable"
+
+
+class DeclaredCode(ModelCase):
+    def model(self, name: str, file: object = "own.py", *, write: str | None = "own.py", **config) -> Path:
+        folder = self.machine.add_model(name, {"model_file": file, **config})
+        if write is not None:
+            (folder / write).parent.mkdir(parents=True, exist_ok=True)
+            (folder / write).write_text(CODE)
+        return folder
+
+    def begin(self):
+        host = FakeServer({"/control/audit": {"audit_seq": 1}})
+        self.addCleanup(host.close)
+        plugin = self.machine.start(PLUGIN_MODEL_GATEWAY_CONTROL_URL=f"{host.url}/control/")
+        plugin.rescanned_models()
+        return plugin
+
+    def marks(self) -> list[Path]:
+        return list(self.machine.root.rglob("ran.txt"))
+
+    def start_refused(self, plugin, config: str, reason: str, model: str | None = None) -> None:
+        details = self.refused(plugin.post("/models/start", {"config": config}), 409, reason)
+        self.assertEqual(details["model"], model or config)
+        self.assertEqual((self.machine.model_processes(), self.marks()), ([], []))
+
+    def confirm(self, plugin, name: str) -> tuple[int, dict]:
+        return plugin.post("/models/trust-remote-code", {"name": name, "enabled": True, "high_risk_confirmed": True})
+
+    def test_it_starts_only_while_the_confirmed_content_is_unchanged(self):
+        folder = self.model("Alpha", "code/own.py", write="code/own.py")
+        plugin = self.begin()
+        rows = self.rows(plugin)
+        self.assertTrue(rows["Alpha"]["custom_code_detected"])
+        self.assertTrue(plugin.get("/models/detail?name=Alpha")[1]["custom_code_detected"])
+        self.start_refused(plugin, "Alpha", NOT_AUTHORIZED)
+        for command in ("mlx_lm.server --model {} --port {}", "mlx_lm.server --port {1} --model={0}"):
+            self.edit_configuration("Alpha", cmd=command.format(folder, rows["Alpha"]["port"]))
+            self.start_refused(plugin, "Alpha", NOT_AUTHORIZED)
+
+        self.assertEqual(self.confirm(plugin, "Alpha")[0], 200)
+        done = plugin.finished(plugin.post("/models/start", {"config": "Alpha"}))
+        self.assertEqual(done["state"], "succeeded", done)
+        self.assertEqual(self.marks(), [folder / "code/ran.txt"])
+        fleet = plugin.rescanned_models()["fleet_runtime_generation"]
+        plugin.finished(plugin.post("/models/stop-all", {"runtime_generation": fleet}))
+        (folder / "code/ran.txt").unlink()
+
+        (folder / "code/own.py").write_text(CODE + "# changed\n")
+        self.start_refused(plugin, "Alpha", "security.trust_remote_code_digest_mismatch")
+        self.assertEqual(self.confirm(plugin, "Alpha")[0], 200)
+        self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "Alpha"}))["state"], "succeeded")
+
+    def test_a_file_the_digest_cannot_cover_is_never_accepted(self):
+        outside = self.machine.root / "outside.py"
+        outside.write_text(CODE)
+        cases = {
+            "Suffix": "own.txt",
+            "Bytecode": "own.pyc",
+            "Upper": "own.PY",
+            "Absolute": str(outside),
+            "Parent": "../Suffix/own.py",
+            "Inner": "code/../own.py",
+            "Backslash": "code\\own.py",
+            "Missing": "missing.py",
+            "Folder": "code",
+            "Empty": "",
+            "Number": 7,
+            "List": ["own.py"],
+        }
+        for name, value in cases.items():
+            folder = self.model(name, value)
+            (folder / "code").mkdir()
+            for file in ("own.txt", "own.pyc", "code/own.py"):
+                (folder / file).write_text(CODE)
+        for name, target in (("Link", outside), ("LinkInside", self.machine.models / "LinkInside/real.py")):
+            folder = self.model(name, write="real.py")
+            os.symlink(target, folder / "own.py")
+        folder = self.model("LinkedFolder", "code/own.py", write=None)
+        os.symlink(self.machine.models / "Folder/code", folder / "code")
+        plugin = self.begin()
+        for name in (*cases, "Link", "LinkInside", "LinkedFolder"):
+            with self.subTest(name):
+                self.start_refused(plugin, name, NOT_ALLOWED)
+                self.refused(self.confirm(plugin, name), 409, NOT_ALLOWED)
+                self.start_refused(plugin, name, NOT_ALLOWED)
+
+    def test_a_configuration_that_cannot_be_read_counts_as_unknown(self):
+        self.model("Alpha")
+        plugin = self.begin()
+        file = self.machine.models / "Alpha/config.json"
+        for text in ("{", "[]", "null", "", '{"model_file": "own.py"', "[" * 100000):
+            with self.subTest(text[:20]):
+                file.write_text(text)
+                self.start_refused(plugin, "Alpha", UNREADABLE)
+        file.unlink()
+        self.start_refused(plugin, "Alpha", UNREADABLE)
+        self.refused(self.confirm(plugin, "Alpha"), 409, UNREADABLE)
+
+    def test_a_draft_model_counts_too(self):
+        for name in ("Alpha-7B", "Alpha-7B-draft"):
+            self.machine.add_model(name)
+        draft = self.machine.models / "Alpha-7B-draft"
+        plugin = self.begin()
+        self.assertEqual(self.rows(plugin)["Alpha-7B"]["engine"], "dflash")
+        (draft / "own.py").write_text(CODE)
+        (draft / "config.json").write_text(json.dumps({"model_type": "qwen3", "model_file": "own.py"}))
+        self.start_refused(plugin, "Alpha-7B", NOT_AUTHORIZED, "Alpha-7B-draft")
+        self.edit_configuration("Alpha-7B", cmd="dflash serve --model somebody/else --port 1")
+        self.start_refused(plugin, "Alpha-7B", "security.trust_remote_code_model_not_local", "somebody/else")
+        (draft / "config.json").write_text(json.dumps({"model_type": "qwen3", "model_file": None}))
+        self.edit_configuration("Alpha-7B", cmd="")
+        self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "Alpha-7B"}))["state"], "succeeded")
+
+    def test_every_model_a_shared_engine_could_load_counts(self):
+        self.machine.install_shared_engine()
+        self.machine.add_model("A-omlx")
+        other = self.model("Other")
+        nested = self.machine.add_model("group/Deep")
+        (self.machine.models / "engine.json").write_text('{"loaded": []}')
+        plugin = self.begin()
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Other")
+        self.assertEqual(self.confirm(plugin, "Other")[0], 200)
+        (nested / "own.py").write_text(CODE)
+        (nested / "config.json").write_text('{"model_file": "own.py"}')
+        self.start_refused(plugin, "A-omlx", NOT_AUTHORIZED, "Deep")
+        (nested / "config.json").write_text("{")
+        self.start_refused(plugin, "A-omlx", UNREADABLE, "Deep")
+        (nested / "config.json").write_text("{}")
+        self.edit_configuration("A-omlx", cmd="omlx serve --port 1")
+        self.start_refused(plugin, "A-omlx", "security.trust_remote_code_unverified")
+        self.edit_configuration("A-omlx", cmd="")
+        done = plugin.finished(plugin.post("/models/start", {"config": "A-omlx"}))
+        self.assertEqual((done["state"], self.marks()), ("succeeded", [other / "ran.txt"]), done)
+
+
+if __name__ == "__main__":
+    unittest.main()
