@@ -35,8 +35,8 @@ class StorageAndLifecycle(unittest.TestCase):
         self.assertFalse(self.machine.database.exists())
         self.assertFalse((self.machine.plugin / "config/models.json").exists())
 
-        self.assertEqual(plugin.lifecycle("take_over", 3), (200, {"role": "active", "epoch": 3}))
-        self.assertEqual(plugin.lifecycle("take_over", 3), (200, {"role": "active", "epoch": 3}))
+        self.assertEqual(plugin.activate("take_over", 3), (200, {"role": "active", "epoch": 3}))
+        self.assertEqual(plugin.activate("take_over", 3), (200, {"role": "active", "epoch": 3}))
         self.assertEqual(plugin.lifecycle("take_over", 2)[0], 409)
         with sqlite3.connect(self.machine.database) as db:
             self.assertEqual(catalog_checksum(db), SCHEMA_CHECKSUM)
@@ -49,13 +49,13 @@ class StorageAndLifecycle(unittest.TestCase):
         status, body = second.lifecycle("take_over", 2)
         self.assertEqual((status, body["retryable"], second.internal("health")[1]["lifecycle_role"]), (503, True, "standby"))
         self.assertEqual(first.lifecycle("release", 3), (200, {"role": "released", "epoch": 3}))
-        self.assertEqual(second.lifecycle("take_over", 4)[0], 200)
+        self.assertEqual(second.activate("take_over", 4)[0], 200)
         self.assertEqual(first.lifecycle("resume", 5)[0], 503)
         self.machine.add_model("Late")
         self.assertEqual([row["name"] for row in first.get("/models")[1]["models"]], ["Late"])
         self.assertFalse((self.machine.plugin / "config/models.json").exists())
         second.stop()
-        self.assertEqual(first.lifecycle("resume", 6), (200, {"role": "active", "epoch": 6}))
+        self.assertEqual(first.activate("resume", 6), (200, {"role": "active", "epoch": 6}))
 
     def test_existing_data_is_adopted_and_backed_up_once_per_version(self):
         create_database(self.machine.database, app_version="earlier", now=1)
@@ -118,7 +118,14 @@ class StorageAndLifecycle(unittest.TestCase):
     def test_nothing_runs_while_nobody_asks(self):
         plugin = self.machine.start()
         plugin.rescanned_models()
-        time.sleep(0.5)
+        counts = [-1]
+
+        def settled() -> bool:
+            counts.append(self.machine.calls())
+            time.sleep(0.5)
+            return counts[-1] == counts[-2] == self.machine.calls()
+
+        self.assertTrue(wait_until(settled))
         before = self.machine.calls()
         self.assertGreater(before, 0)
         for _ in range(5):

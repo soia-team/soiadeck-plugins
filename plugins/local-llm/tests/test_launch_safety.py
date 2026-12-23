@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backend.adapters.process_ledger import ROLE_MODEL, ProcessLedger  # noqa: E402
 from backend.adapters.write_gate import WriteGate  # noqa: E402
+from backend.host.runtime_lock import ModelChange, RuntimeLock, RuntimeLockTimeout  # noqa: E402
 from backend.runtime_context import RuntimeContext, install  # noqa: E402
 from backend.service.operations import OperationFailed, Task  # noqa: E402
 from backend.service.serving_service import ServingService  # noqa: E402
@@ -96,6 +97,20 @@ class Ledger(unittest.TestCase):
             if child.poll() is None:
                 child.kill()
                 child.wait()
+
+
+class Lock(unittest.TestCase):
+    def test_requests_share_it_and_a_change_waits_for_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lock = RuntimeLock(Path(folder))
+            change = lock.changing()
+            with mock.patch.object(ModelChange, "_TIMEOUT_S", 0.1):
+                with lock.sending(), lock.sending(), self.assertRaises(RuntimeLockTimeout), change:
+                    self.fail("a model changed under a request")
+                with change, change, self.assertRaises(RuntimeLockTimeout), lock.sending(timeout_s=0.1):
+                    self.fail("a request was sent during a change")
+                with lock.sending(timeout_s=0.1), lock.sending(timeout_s=0.1):
+                    pass
 
 
 class UntrustedLedger(ModelCase):

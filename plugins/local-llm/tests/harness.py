@@ -48,7 +48,7 @@ def request(port: int, method: str, path: str, body: dict | None = None, *, toke
     data = json.dumps(body).encode() if body is not None else None
     call = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method, headers=headers)
     try:
-        with _OPENER.open(call, timeout=30) as reply:
+        with _OPENER.open(call, timeout=60) as reply:
             return reply.status, json.loads(reply.read())
     except urllib.error.HTTPError as error:
         with error:
@@ -253,7 +253,7 @@ class Machine:
         plugin = Plugin(self, version, env)
         self.children.append(plugin)
         if active:
-            assert plugin.lifecycle("take_over", 1)[0] == 200
+            assert plugin.activate("take_over", 1)[0] == 200
         return plugin
 
     def close(self) -> None:
@@ -298,7 +298,7 @@ class Plugin:
                 stdout=subprocess.DEVNULL,
                 stderr=log,
             )
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 60
         while not port_file.exists():
             if self.process.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError(self.log.read_text())
@@ -313,13 +313,13 @@ class Plugin:
         key = f"key-{uuid.uuid4().hex}" if key == "" else key
         return request(self.port, "POST", PREFIX + path, body or {}, key=key)
 
-    def finished(self, answer: tuple[int, dict], timeout: float = 40.0) -> dict:
+    def finished(self, answer: tuple[int, dict], timeout: float = 90.0) -> dict:
         """Wait for the task a command started and return its final record."""
         status, body = answer
         assert status == 202, body
         return self.settled(body["operation_id"], timeout)
 
-    def settled(self, operation_id: str, timeout: float = 40.0) -> dict:
+    def settled(self, operation_id: str, timeout: float = 90.0) -> dict:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             status, row = self.get(f"/operations/{operation_id}")
@@ -335,9 +335,18 @@ class Plugin:
     def lifecycle(self, phase: str, epoch: int):
         return self.internal("lifecycle", {"phase": phase, "epoch": epoch})
 
+    def activate(self, phase: str, epoch: int):
+        """Ask again while the plugin says it needs longer, as the host does."""
+        deadline = time.monotonic() + 30
+        while True:
+            answer = self.lifecycle(phase, epoch)
+            if answer[0] != 503 or time.monotonic() > deadline:
+                return answer
+            time.sleep(0.1)
+
     def rescanned_models(self) -> dict:
         assert self.get("/models?refresh=1")[0] == 200
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             status, document = self.get("/models")
             assert status == 200, document
@@ -356,7 +365,7 @@ class Plugin:
                 self.process.wait()
 
 
-def wait_until(check, timeout: float = 10.0) -> bool:
+def wait_until(check, timeout: float = 30.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if check():

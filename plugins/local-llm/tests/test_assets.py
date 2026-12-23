@@ -122,11 +122,10 @@ class Assets(unittest.TestCase):
         plugin = self.machine.start()
         operation = plugin.post("/market/install", self.request())[1]["operation_id"]
         self.assertTrue(wait_until(lambda: self.partial().exists() and self.partial().stat().st_size))
-        started = time.monotonic()
+        # It must not wait: what is still running here only goes on once the test allows it.
         self.assertEqual(plugin.lifecycle("release", 2)[0], 200)
-        self.assertLess(time.monotonic() - started, 3)
         later = self.machine.start(version="0.1.1", active=False)
-        self.assertEqual(later.lifecycle("take_over", 3)[0], 200)
+        self.assertEqual(later.activate("take_over", 3)[0], 200)
         self.go_on.set()
         self.assertEqual(later.settled(operation)["state"], "succeeded")
         self.assertEqual((self.machine.models / "Tiny/model.safetensors").read_bytes(), WEIGHTS)

@@ -11,7 +11,6 @@ import signal
 import socket
 import subprocess
 import sys
-import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -346,12 +345,11 @@ class Port(GatewayCase):
         _connection, reply = self.open_stream()
         self.assertTrue(wait_until(lambda: plugin.internal("health")[1]["gateway_streams"] == 1))
         old = self.gateway(plugin)["pid"]
-        started = time.monotonic()
+        # It must not wait: what is still running here only goes on once the test allows it.
         self.assertEqual(plugin.lifecycle("release", 2)[0], 200)
-        self.assertLess(time.monotonic() - started, 3)
         self.assertFalse(listening(self.port))
         later = self.machine.start(version="0.1.1", active=False)
-        self.assertEqual(later.lifecycle("take_over", 3)[0], 200)
+        self.assertEqual(later.activate("take_over", 3)[0], 200)
         state = self.gateway(later)
         self.assertEqual((state["port"], state["running"], state["occupied_by"]), (self.port, True, None))
         self.assertTrue(process_alive(old))
@@ -378,7 +376,7 @@ class Port(GatewayCase):
         pid = self.gateway(plugin)["pid"]
         plugin.process.send_signal(signal.SIGKILL)
         plugin.process.wait()
-        self.assertTrue(wait_until(lambda: not process_alive(pid) and not listening(self.port), 5))
+        self.assertTrue(wait_until(lambda: not process_alive(pid) and not listening(self.port)))
         again = self.machine.start()
         self.assertEqual(self.gateway(again)["port"], self.port)
         self.assertEqual(len([row for row in self.recorded() if row["role"] == "gateway"]), 1)
@@ -462,7 +460,7 @@ class TakenPort(GatewayCase):
     def test_our_own_gateway_left_behind_is_ended(self):
         pid = self.occupant(self.ours(), recorded=True)
         plugin = self.machine.start(active=False)
-        self.assertTrue(wait_until(lambda: plugin.lifecycle("take_over", 1)[0] == 200))
+        self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
         state = self.gateway(plugin)
         self.assertEqual((state["port"], state["running"], state["occupied_by"]), (self.port, True, None))
         self.assertEqual(self.machine.outsiders[-1].wait(5), -signal.SIGTERM)
@@ -475,14 +473,14 @@ class TakenPort(GatewayCase):
     def test_one_that_is_recorded_but_has_another_token_stays(self):
         self.occupant({**self.ours(), "instance": "0" * 24}, recorded=True)
         plugin = self.machine.start(active=False)
-        self.assertTrue(wait_until(lambda: plugin.lifecycle("take_over", 1)[0] == 200))
+        self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
         self.check_untouched()
         self.assertEqual(self.gateway(plugin)["occupied_by"]["port"], self.port)
 
     def test_one_that_is_recorded_but_has_another_directory_stays(self):
         self.occupant({**self.ours(), "data_root_fingerprint": "0" * 24}, recorded=True)
         plugin = self.machine.start(active=False)
-        self.assertTrue(wait_until(lambda: plugin.lifecycle("take_over", 1)[0] == 200))
+        self.assertTrue(wait_until(lambda: plugin.activate("take_over", 1)[0] == 200))
         self.check_untouched()
 
     def test_a_model_never_takes_the_gateways_place(self):

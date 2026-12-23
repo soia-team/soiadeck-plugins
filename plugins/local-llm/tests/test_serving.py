@@ -103,7 +103,7 @@ class Serving(ModelCase):
     # changing versions
 
     def test_models_outlive_the_plugin_and_a_start_is_picked_up_by_the_next_one(self):
-        plugin = self.ready("Alpha", delay=2)
+        plugin = self.ready("Alpha", loading=True)
         operation = plugin.post("/models/start", {"config": "Alpha"})[1]["operation_id"]
         self.assertTrue(wait_until(lambda: (self.machine.models / "Alpha/seen.log").exists()))
         busy = plugin.post("/models/start", {"config": "Alpha"})
@@ -114,7 +114,9 @@ class Serving(ModelCase):
         pid = self.seen("Alpha")["pid"]
         self.assertTrue(process_alive(pid))
         later = self.machine.start(version="0.1.1", active=False)
-        self.assertEqual(later.lifecycle("take_over", 3)[0], 200)
+        self.assertEqual(later.activate("take_over", 3)[0], 200)
+        self.assertEqual(later.get(f"/operations/{operation}")[1]["state"], "running")
+        (self.machine.models / "Alpha/ready").touch()
         done = later.settled(operation)
         self.assertEqual(done["state"], "succeeded", done)
         self.assertEqual(self.machine.model_processes(), [pid])
@@ -151,7 +153,7 @@ class Serving(ModelCase):
         self.refused(plugin.post("/models/start", {"config": "Alpha"}), 409, "ledger_damaged")
         self.assertEqual(self.machine.model_processes(), [])
         self.assertEqual(plugin.lifecycle("release", 2)[0], 200)
-        self.assertEqual(plugin.lifecycle("resume", 3)[0], 200)
+        self.assertEqual(plugin.activate("resume", 3)[0], 200)
         self.assertEqual(self.owned(), [])
         self.assertEqual(plugin.finished(plugin.post("/models/start", {"config": "Alpha"}))["state"], "succeeded")
 

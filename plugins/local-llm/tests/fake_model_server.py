@@ -21,7 +21,8 @@ for place in filter(None, (model, arguments.get("--draft-model"))):
 if behaviour.get("exit"):
     print("ERROR the weights cannot be read", flush=True)
     sys.exit(3)
-time.sleep(behaviour.get("delay", 0))
+while behaviour.get("loading") and not (folder / "ready").exists():
+    time.sleep(0.02)
 
 
 class Handler(BaseHTTPRequestHandler):

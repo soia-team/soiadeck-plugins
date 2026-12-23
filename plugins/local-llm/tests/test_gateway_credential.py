@@ -156,7 +156,7 @@ class TokenInterfaces(unittest.TestCase):
         self.assertEqual((status, body["error"]["details"]["reason"]), (503, "provider.gateway.credentials_unavailable"))
         self.assertEqual(plugin.post("/gateway/token/rotate")[0], 503)
         self.assertEqual(self.file.read_text(), FAKE)
-        self.assertEqual(plugin.lifecycle("take_over", 1)[0], 200)
+        self.assertEqual(plugin.activate("take_over", 1)[0], 200)
         self.assertNotEqual(self.file.read_text(), FAKE)
         self.assertEqual(os.stat(self.file).st_mode & 0o777, 0o600)
 

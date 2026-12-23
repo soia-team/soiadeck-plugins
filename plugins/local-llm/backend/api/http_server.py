@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from ..composition import Services
 from ..errors import ApiError
+from ..host.runtime_lock import RuntimeLockTimeout
 from ..service.chat_service import Answer
 from .commands import COMMANDS, execute
 from .query import Query
@@ -90,6 +91,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         except (TimeoutError, ConnectionError):
             self.close_connection = True
             return
+        except RuntimeLockTimeout:
+            error = ApiError("conflict.operation_in_progress", "Models are being started or stopped; try again")
+            status, body = error.status, error.body(request_id)
         except Exception as exc:  # noqa: BLE001 the caller gets a stable error, the log gets the type
             _LOG.exception("request failed: method=%s path=%s error=%s", method, path, type(exc).__name__)
             error = ApiError("internal.error", "The plugin could not finish this request")
