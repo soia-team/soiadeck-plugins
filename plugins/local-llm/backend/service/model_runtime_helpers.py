@@ -16,6 +16,7 @@ _LOG = logging.getLogger("local_llm.runtime")
 
 AUTO_CONFIG_ROLES = frozenset({"main", "needs_omlx"})
 _DIR_SCAN_LOG_INTERVAL_S = 300.0
+_OMLX_ROW_TTL_S = 5.0
 _MAX_ANSWER = 1 << 20
 _DIR_SCAN_LOG_LOCK = threading.Lock()
 _DIR_SCAN_LAST_LOG: dict[tuple[str, str, int | None], float] = {}
@@ -335,9 +336,17 @@ def runtime_cache_needs_probe(snapshot, assets, rt) -> bool:
             continue
         if set(model_path_keys(asset.get("path"))) & proc_path_keys:
             return True
-        if _valid_port(asset.get("port")) in omlx_ports:
+        # Only a running omlx knows which models it holds, regardless of registered port.
+        if omlx_ports and asset.get("format") != "GGUF" and _checked_long_ago(row):
             return True
     return False
+
+
+def _checked_long_ago(row) -> bool:
+    updated_at = row.get("updated_at")
+    if updated_at is None:
+        return True
+    return not 0 <= time.time() - updated_at < _OMLX_ROW_TTL_S
 
 
 def _valid_port(raw) -> int | None:

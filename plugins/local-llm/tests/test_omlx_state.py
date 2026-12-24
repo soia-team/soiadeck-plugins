@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from harness import FakeServer, Machine, wait_until  # noqa: E402
+from harness import FakeServer, Machine, free_port, wait_until  # noqa: E402
 
 # Above the largest real pid, so no system tool can answer for a stand-in process.
 OMLX_PID = 999001
@@ -191,6 +191,47 @@ class OmlxState(unittest.TestCase):
         rows = self.probed()
         self.assertNotIn("omlx", [rows[n]["engine_current"] for n in NAMES])
         self.assertNotIn("/v1/models/status", self.server.seen)
+
+    def test_a_bare_omlx_on_another_port_updates_cached_stopped_rows(self):
+        registered_port = free_port()
+        while registered_port == self.server.port:
+            registered_port = free_port()
+        self.machine.context["models_base_port"] = registered_port
+        self.machine.processes([])
+        self.plugin = self.machine.start()
+        before = self.rows(self.plugin.rescanned_models())
+        self.assertEqual(self.states(before), dict.fromkeys(NAMES, "stopped"))
+        self.assertNotIn(self.server.port, {before[n]["port"] for n in NAMES})
+
+        self.status(loaded=("A-omlx",), loading=("C-omlx",))
+        self.machine.processes([(OMLX_PID, "omlx-server", self.server.port)])
+        rows = {}
+
+        def updated() -> bool:
+            rows.update(self.rows(self.plugin.get("/models")[1]))
+            return self.states(rows) == {"A-omlx": "running", "B-omlx": "stopped", "C-omlx": "loading"}
+
+        self.assertTrue(wait_until(updated, 15), self.states(rows))
+        self.assertEqual(rows["A-omlx"]["running"]["pid"], OMLX_PID)
+        self.assertEqual(rows["A-omlx"]["running"]["port"], self.server.port)
+        self.assertNotEqual(rows["A-omlx"]["port"], self.server.port)
+        self.assertEqual(rows["C-omlx"]["running"]["pid"], OMLX_PID)
+        self.assertEqual(rows["C-omlx"]["running"]["port"], self.server.port)
+        self.assertIsNone(rows["B-omlx"]["running"])
+        self.assertNotEqual(rows["B-omlx"]["port"], self.server.port)
+
+        self.status()
+
+        def all_stopped() -> bool:
+            rows.update(self.rows(self.plugin.get("/models")[1]))
+            return self.states(rows) == dict.fromkeys(NAMES, "stopped")
+
+        self.assertTrue(wait_until(all_stopped, 15), self.states(rows))
+        asked = self.server.seen.count("/v1/models/status")
+        status_code, again = self.plugin.get("/models")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(again["source"], "db")
+        self.assertEqual(self.server.seen.count("/v1/models/status"), asked)
 
 
 if __name__ == "__main__":
