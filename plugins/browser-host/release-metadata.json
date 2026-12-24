@@ -5,13 +5,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-08T05:15:19Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip.soia-official-2026-interim-ed25519.sig",
       "size_bytes": 92571,
       "archive_sha256": "d77c30eafbc26b2fe284c8736269dfac8debef1d67451818fbb541d4bc4080d2",
       "package_digest": "sha256:b3f670b3ed1c8805de7db32cf20246929f53e6173651c451cc9a2d071d799b79",
       "manifest_digest": "sha256:7f358489d8fe3622b41f5d2f721d59a8689a16cf8270ea6d635d97614c9836d6",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-ed25519",
+      "key_id": "soia-official-2026-interim-ed25519",
       "channel": "official"
     },
     {
@@ -19,13 +19,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-08T03:10:04Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip.soia-official-2026-interim-ed25519.sig",
       "size_bytes": 86215,
       "archive_sha256": "e632e62b5fc79a080ffd1cf07fb1ec768e0944e448a299df9783e24a7ebf115c",
       "package_digest": "sha256:4c1d4d82e1736b0f07b7784493907207d15500b95ee53f248e022b8c298466ce",
       "manifest_digest": "sha256:eb0eedce226e9f62afd8f6ad7324ac1a7c7c60a05dc44a2d8f5ca9846af2a785",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-ed25519",
+      "key_id": "soia-official-2026-interim-ed25519",
       "channel": "official"
     },
     {
@@ -33,13 +33,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-07T18:23:45Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
       "size_bytes": 84249,
       "archive_sha256": "8cb818a53ed3854f1449188e58f3743ba5318c6534291377823029927aec7331",
       "package_digest": "sha256:bd408f311fba06ee02801b4ec416aab2eb376202cc1d0a125334803dc033ae07",
       "manifest_digest": "sha256:d98099b51a21e9576b7e7466f161c923871ca0cea1afa5db602028bf486bffd2",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-ed25519",
+      "key_id": "soia-official-2026-interim-ed25519",
       "channel": "official"
     },
     {
@@ -47,13 +47,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-07T16:21:51Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
       "size_bytes": 83810,
       "archive_sha256": "7117d37f29bfa7b30487edf0b84fbd92a6958a2b678da3d91123d6e1fddc9fd6",
       "package_digest": "sha256:92a7657ff06e4f4424006d29e30d672c6fc49b6e6a1b264604d382b85f7474b9",
       "manifest_digest": "sha256:807a1d42e8bb2e0c7397625075a7af99bc2f5cf465ad8ea9ca1661e129daac25",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-ed25519",
+      "key_id": "soia-official-2026-interim-ed25519",
       "channel": "official"
     }
   ]

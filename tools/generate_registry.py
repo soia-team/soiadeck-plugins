@@ -38,14 +38,13 @@ def build_plugins_catalog(repo_root: Path) -> list[dict[str, object]]:
             continue
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         release_meta_path = child / "release-metadata.json"
-        versions: list[dict[str, object]] = []
-        if release_meta_path.is_file():
-            release_meta = json.loads(release_meta_path.read_text(encoding="utf-8"))
-            raw_versions = release_meta.get("versions", [])
-            if isinstance(raw_versions, list):
-                versions = list(raw_versions)
-        if not versions:
+        release_meta = json.loads(release_meta_path.read_text(encoding="utf-8")) if release_meta_path.is_file() else {}
+        versions = release_meta.get("versions")
+        if not isinstance(versions, list):
             raise ValueError(f"Plugin '{child.name}' is missing release-metadata.json versions")
+        # An empty list keeps the source in the repository without offering it in the market.
+        if not versions:
+            continue
         entry: dict[str, object] = {
             "plugin_id": manifest["plugin_id"],
             "kind": manifest["kind"],
