@@ -51,6 +51,73 @@ class EngineSettings(ModelCase):
         self.assertEqual((again, (again / "settings.json").read_text()), (folders["A-omlx"], "A-omlx"))
         self.assertFalse((self.machine.home / ".omlx").exists())
 
+    def launched(self, config: str, free_gb: int) -> tuple[list[str], dict]:
+        """Start one while the disk claims this much free space; return its arguments and the result."""
+        (self.pretend / "free").write_text(str(free_gb << 30))
+        done = self.plugin.finished(self.plugin.post("/models/start", {"config": config}))
+        self.assertEqual(done["state"], "succeeded", done)
+        return json.loads((self.machine.models / "arguments.log").read_text()), done["result"]
+
+    def pretend_disk(self) -> None:
+        """Restart the plugin where the free space is whatever a file says, so nothing has to fill a disk."""
+        self.pretend = self.machine.root / "pretend"
+        self.pretend.mkdir()
+        (self.pretend / "sitecustomize.py").write_text(
+            "import shutil\nfrom pathlib import Path\nreal = shutil.disk_usage\n"
+            "shutil.disk_usage = lambda path: real(path)._replace(free=int(Path(__file__).with_name('free').read_text()))\n"
+        )
+        (self.pretend / "free").write_text(str(999 << 30))
+        self.plugin.stop()
+        self.plugin = self.machine.start(PYTHONPATH=str(self.pretend))
+        self.plugin.rescanned_models()
+
+    def test_its_disk_cache_has_a_limit_and_is_off_on_a_full_disk(self):
+        self.pretend_disk()
+        arguments, result = self.launched("A-omlx", 150)
+        folder = Path(arguments[arguments.index("--base-path") + 1]) / "cache"
+        self.assertEqual(arguments[-4:], ["--paged-ssd-cache-dir", str(folder), "--paged-ssd-cache-max-size", "40GB"])
+        self.assertEqual((result["disk_cache"]["enabled"], result["disk_cache"]["limit_gb"]), (True, 40))
+        self.assertIsNone(result["disk_cache"]["note"])
+
+        arguments, result = self.launched("A-omlx", 149)
+        self.assertEqual(arguments[-1], "--no-cache")
+        self.assertFalse([item for item in arguments if item.startswith("--paged")])
+        said = result["disk_cache"]
+        self.assertEqual((said["enabled"], said["note_code"]), (False, "cache.disk_low"))
+        self.assertEqual(said["note_args"], {"available": 149, "needed": 150})
+        log = self.plugin.log.read_text()
+        self.assertIn("disk cache off: config=A-omlx available_gb=149 needed_gb=150", log)
+
+        # What the cache itself holds does not count against it; the file is sparse and takes no space.
+        (folder / "0").mkdir(parents=True)
+        with open(folder / "0/block.safetensors", "wb") as block:
+            block.truncate(1 << 30)
+        self.assertNotIn("--no-cache", self.launched("A-omlx", 149)[0])
+
+    def test_a_command_that_decides_about_the_cache_is_left_alone(self):
+        self.pretend_disk()
+        port = self.rows(self.plugin)["A-omlx"]["port"]
+        base = f"omlx serve --model-dir {self.machine.models} --port {port}"
+        for own, free in (
+            ("--paged-ssd-cache-max-size 5GB", 1),
+            ("--paged-ssd-cache-max-size=5GB", 999),
+            ("--paged-ssd-cache-max 5GB", 1),
+            ("--no-cache", 999),
+        ):
+            with self.subTest(own):
+                self.edit_configuration("A-omlx", cmd=f"{base} {own}")
+                arguments, result = self.launched("A-omlx", free)
+                added = arguments[: arguments.index("--base-path")]
+                self.assertEqual([item for item in added if "cache" in item], [own.split()[0]])
+                self.assertEqual(arguments[arguments.index("--base-path") + 2 :], [])
+                self.assertIsNone(result["disk_cache"])
+        # A directory of their own is kept and only gets the limit.
+        elsewhere = self.machine.root / "their cache"
+        self.edit_configuration("A-omlx", cmd=f"{base} --paged-ssd-cache-dir '{elsewhere}'")
+        arguments, _result = self.launched("A-omlx", 1)
+        self.assertEqual(arguments.count("--paged-ssd-cache-dir"), 1)
+        self.assertEqual(arguments[-2:], ["--paged-ssd-cache-max-size", "40GB"])
+
     def test_a_command_cannot_point_somewhere_else(self):
         port = self.rows(self.plugin)["A-omlx"]["port"]
         base = f"omlx serve --model-dir {self.machine.models} --port {port}"

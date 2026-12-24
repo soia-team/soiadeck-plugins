@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ..adapters import engine_cache
 from ..adapters.process_ledger import (
     ROLE_MODEL,
     LedgerDamagedError,
@@ -188,7 +189,7 @@ class ServingService:
         # Resolved before anything is stopped.
         argv[0] = self._program(argv[0])
         settings = None
-        if entry.get("engine") == "omlx" or serves_a_directory(argv):
+        if _is_shared(entry, argv):
             settings = self._engine_settings(config)
             argv += ["--base-path", str(settings)]
         env = model_launcher.launch_environment(extra, program=argv[0], settings=settings)
@@ -270,7 +271,10 @@ class ServingService:
                         pid=occupant.pid,
                     )
             task.raise_if_stopping()
+            cache = None
             try:
+                if _is_shared(entry, argv):
+                    argv, cache = engine_cache.bounded(argv, Path(env["OMLX_BASE_PATH"]), config)
                 with self._ledger_readable():
                     owned, _log = model_launcher.start(self._ledger, entry, argv, env)
             except StillRunningError as exc:
@@ -281,7 +285,7 @@ class ServingService:
                 raise OperationFailed(
                     "provider.model.start_failed", result=self._result(1, _names(others)), detail=type(exc).__name__
                 ) from exc
-        return self._await_ready(task, entry, owned, _names(others))
+        return self._await_ready(task, entry, owned, _names(others), cache)
 
     def continue_start(self, task: Task) -> dict:
         """Wait on for a model an earlier plugin process launched."""
@@ -292,14 +296,16 @@ class ServingService:
             raise OperationFailed("operation.interrupted")
         return self._await_ready(task, entry, owned, [])
 
-    def _await_ready(self, task: Task, entry: dict, owned: OwnedProcess, stopped: list[str]) -> dict:
+    def _await_ready(
+        self, task: Task, entry: dict, owned: OwnedProcess, stopped: list[str], cache: dict | None = None
+    ) -> dict:
         outcome = model_launcher.wait_until_ready(owned, task.stopping)
         if outcome == "abandoned":
             raise OperationHandedOver
         output = "" if outcome == "ready" else model_launcher.log_tail(model_launcher.log_file_for(entry))
         if outcome == "exited":
             self._ledger.discard(owned)
-        result = self._result(0 if outcome == "ready" else 1, stopped, output=output)
+        result = {**self._result(0 if outcome == "ready" else 1, stopped, output=output), "disk_cache": cache}
         if outcome == "ready":
             return result
         code = "provider.model.start_timeout" if outcome == "timeout" else "provider.model.start_failed"
@@ -401,6 +407,10 @@ class ServingService:
         except Exception as exc:  # noqa: BLE001 the action itself already happened
             _LOG.warning("state refresh failed: %s", type(exc).__name__)
         return {"output": output, "returncode": code, **state, "stopped_models": stopped, "not_stopped": left or []}
+
+
+def _is_shared(entry: dict, argv: list[str]) -> bool:
+    return entry.get("engine") == "omlx" or serves_a_directory(argv)
 
 
 def _process_of(row: dict) -> dict:

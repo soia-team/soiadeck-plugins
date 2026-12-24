@@ -16,6 +16,9 @@ _COMMAND_STRING = re.compile(r"-[a-zA-Z]*[cS][a-zA-Z]*\Z")
 _TRUST_FLAG = "--trust-remote-code"
 _MODEL_FLAGS = ("--model", "--draft-model")
 _DIRECTORY_FLAG = "--model-dir"
+NO_CACHE, CACHE_DIRECTORY, CACHE_LIMIT = "--no-cache", "--paged-ssd-cache-dir", "--paged-ssd-cache-max-size"
+# With the fewest characters that omlx still takes for each of them.
+_CACHE_FLAGS = {NO_CACHE: len("--no-c"), CACHE_DIRECTORY: len(CACHE_DIRECTORY) - 2, CACHE_LIMIT: len(CACHE_LIMIT) - 7}
 
 
 class UnsupportedCommandError(ValueError):
@@ -129,6 +132,12 @@ def serves_a_directory(argv: list[str]) -> bool:
 def offers_hub_cache(argv: list[str]) -> bool:
     """omlx lets this option win over the environment, so it cannot be switched off there."""
     return any(len(name) >= 6 and "--hf-cache".startswith(name) for name, _value in map(_option, argv))
+
+
+def cache_options(argv: list[str]) -> set[str]:
+    """Which of omlx's disk cache options a command already uses, however they are shortened."""
+    names = [name for name, _value in map(_option, argv)]
+    return {flag for flag, shortest in _CACHE_FLAGS.items() if any(len(n) >= shortest and flag.startswith(n) for n in names)}
 
 
 def names_settings_directory(argv: list[str]) -> bool:

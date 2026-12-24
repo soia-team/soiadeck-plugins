@@ -168,6 +168,7 @@ MESSAGES: dict[str, str] = {
     "provider.gateway.port_unknown": "The host has not said which port the gateway should use",
     "already_running": "It is already running",
     "already_stopped": "It was not running",
+    "cache.disk_low": "The disk cache is off: {available} GB of disk space is available, and it needs {needed} GB",
     "gateway_port_changed": "Port {wanted} is used by another program, so port {port} is used instead",
     "gateway_token_file": "Requests need the gateway token; read it from the token file and keep it out of logs and shared settings",
     "router_stopped": "The gateway is not running",
