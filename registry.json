@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-23T17:02:28Z",
+  "generated_at": "2026-12-24T00:20:43Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -83,14 +83,14 @@
       "versions": [
         {
           "version": "0.1.0",
-          "host_api": ">=0.0.1 <1.0.0",
-          "released_at": "2026-12-23T17:02:28Z",
+          "host_api": ">=0.20.0 <1.0.0",
+          "released_at": "2026-12-24T00:20:32Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.0/local-llm-0.1.0.zip",
           "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.0/local-llm-0.1.0.zip.sig",
-          "size_bytes": 243269,
-          "archive_sha256": "b1bbb56c6433f0bc750f24297b9816748f4a871979fe074d8a276acfa75146fa",
-          "package_digest": "sha256:2d9a3a27b279fb0e0001e799c8d07bba2f5dffabd84afb0239eee47de5eace3a",
-          "manifest_digest": "sha256:09d8daadfd2ccb7a48fb6b73ad477bcc22ad11d74e92b85e5715f6351321b0ce",
+          "size_bytes": 1785239,
+          "archive_sha256": "a5b0d52a102734436820f63c2d185f073f7023596f961ca0dfbac830e0e3bc9b",
+          "package_digest": "sha256:789ba7c576ba46ac940aad9c4b11cc2b75396b2e20ac8c094171d58d1a5ff072",
+          "manifest_digest": "sha256:a1dff47e5b5c56e3bc3d7d4dce735546a7e962dd6f90862f8b2dabb69bda1791",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-ed25519",
           "channel": "official"
