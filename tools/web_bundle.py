@@ -10,6 +10,7 @@ import re
 WEB_ENTRY = "web/dist/index.js"
 WEB_DIST_FILES = ("THIRD_PARTY_LICENSES.txt", "index.css", "index.js")
 BUILD_INFO = "build-info.json"
+RELEASED_BUILD_INFO = "released-build-info.json"
 LOCK_NAME = "host-sdk.lock.json"
 LOCK_SCHEMA = "soiadeck.plugin-host-sdk-lock/v1"
 
@@ -58,3 +59,24 @@ def check_build(plugin_dir: Path) -> None:
         raise ValueError("web/dist is stale: web sources changed after the build")
     if info.get("files") != dist_digests(plugin_dir):
         raise ValueError("web/dist was modified after the build")
+
+
+def released_dist_digests(plugin_dir: Path) -> dict[str, str]:
+    """Digests of the released web/dist, read from the committed copy of its build info.
+
+    Build output is not committed, so a clean checkout checks a release against this copy. It
+    must still describe the current web sources.
+    """
+    path = plugin_dir / "web" / RELEASED_BUILD_INFO
+    if not path.is_file():
+        raise ValueError(f"web/{RELEASED_BUILD_INFO} is missing, copy web/dist/{BUILD_INFO} of the released build")
+    payload = path.read_bytes()
+    info = json.loads(payload)
+    files = info.get("files")
+    if not isinstance(files, dict) or set(files) != set(WEB_DIST_FILES):
+        raise ValueError(f"Invalid web/{RELEASED_BUILD_INFO}")
+    if info.get("source_digest") != source_digest(plugin_dir):
+        raise ValueError("web sources differ from the released build; raise the plugin version")
+    digests = {f"web/dist/{name}": str(digest) for name, digest in files.items()}
+    digests[f"web/dist/{BUILD_INFO}"] = hashlib.sha256(payload).hexdigest()
+    return digests

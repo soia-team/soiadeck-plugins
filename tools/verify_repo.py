@@ -14,8 +14,9 @@ import subprocess
 import sys
 import tempfile
 
-from build_package import _collect_plugin_files, canonical_manifest_digest, compute_package_digest
-from web_bundle import WEB_ENTRY, read_lock
+from build_package import _collect_plugin_files, _declares_web, canonical_manifest_digest, compute_package_digest
+from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, RELEASED_BUILD_INFO, WEB_DIST_FILES, WEB_ENTRY
+from web_bundle import read_lock, released_dist_digests, source_digest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", "node_modules", ".claim-brief"}
@@ -409,20 +410,21 @@ def _check_released_packages(repo_root: Path, errors: list[str]) -> None:
         if not releases:
             continue
         source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
-        source_digest: str | None = None
+        current_digest: str | None = None
         if any(release.get("version") == source_version for release in releases):
             try:
-                files = _collect_plugin_files(plugin_dir)
+                files = _collect_plugin_files(plugin_dir, include_web=False)
+                digests = {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
+                if _declares_web(plugin_dir):
+                    digests.update(released_dist_digests(plugin_dir))
             except ValueError as exc:
                 errors.append(f"{name}: {exc}")
                 continue
-            source_digest = compute_package_digest(
-                {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
-            )
+            current_digest = compute_package_digest(digests)
         manifests = _known_manifests(repo_root, manifest_path)
         for release in releases:
             version = release.get("version")
-            if version == source_version and release.get("package_digest") != source_digest:
+            if version == source_version and release.get("package_digest") != current_digest:
                 errors.append(
                     f"{name} {version}: source differs from the released package; "
                     "raise the plugin version and release a new package"
@@ -462,6 +464,27 @@ def _check_repo_hygiene(repo_root: Path, errors: list[str]) -> int:
             if pattern.search(text):
                 errors.append(f"Forbidden local user path in {rel}")
     return len(files)
+
+
+def _ui_release_findings(root: Path, manifest_path: Path, released_info: bytes | None = None) -> list[str]:
+    """Self-test helper: findings once the UI version on disk is listed as released."""
+    metadata_path = manifest_path.parent / "release-metadata.json"
+    saved = metadata_path.read_text(encoding="utf-8")
+    payload = manifest_path.read_bytes()
+    digests = {manifest_path.name: hashlib.sha256(payload).hexdigest()}
+    info_path = manifest_path.parent / "web" / RELEASED_BUILD_INFO
+    if released_info is None and info_path.is_file():
+        released_info = info_path.read_bytes()
+    if released_info is not None:
+        listed = json.loads(released_info)["files"]
+        digests.update({f"web/dist/{name}": digest for name, digest in listed.items()})
+        digests[f"web/dist/{BUILD_INFO}"] = hashlib.sha256(released_info).hexdigest()
+    release = {"version": json.loads(payload)["version"], "package_digest": compute_package_digest(digests)}
+    metadata_path.write_text(json.dumps({"versions": [release]}), encoding="utf-8")
+    errors: list[str] = []
+    _check_released_packages(root, errors)
+    metadata_path.write_text(saved, encoding="utf-8")
+    return [msg for msg in errors if "manifest_digest" not in msg]
 
 
 def _self_test_released_packages() -> None:
@@ -514,6 +537,28 @@ def _self_test_released_packages() -> None:
         )
         if findings():
             raise AssertionError(f"Expected an unreleased UI version without web/dist to pass, got: {findings()}")
+
+        web = manifest_path.parent / "web"
+        (web / "src").mkdir(parents=True)
+        page = web / "src" / "index.ts"
+        page.write_text("export {};\n", encoding="utf-8")
+        (web / LOCK_NAME).write_text(json.dumps({"schema": LOCK_SCHEMA, "host_commit": "0" * 40}), encoding="utf-8")
+        ui_errors = lambda: _ui_release_findings(root, manifest_path)  # noqa: E731
+        if not any(RELEASED_BUILD_INFO in msg for msg in ui_errors()):
+            raise AssertionError("Expected a released UI without its build info to be rejected")
+        info = {"source_digest": source_digest(manifest_path.parent), "files": {n: "0" * 64 for n in WEB_DIST_FILES}}
+        (web / RELEASED_BUILD_INFO).write_text(json.dumps(info), encoding="utf-8")
+        if ui_errors():
+            raise AssertionError(f"Expected a released UI to pass without web/dist, got: {ui_errors()}")
+        page.write_text("export const changed = 1;\n", encoding="utf-8")
+        if not any("web sources differ" in msg for msg in ui_errors()):
+            raise AssertionError("Expected changed UI sources of a released version to be rejected")
+        page.write_text("export {};\n", encoding="utf-8")
+        info["files"]["index.js"] = "1" * 64
+        released_info = (web / RELEASED_BUILD_INFO).read_bytes()
+        (web / RELEASED_BUILD_INFO).write_text(json.dumps(info), encoding="utf-8")
+        if not any("raise the plugin version" in msg for msg in _ui_release_findings(root, manifest_path, released_info)):
+            raise AssertionError("Expected build info that contradicts the released package to be rejected")
 
         publish(">=0.0.1 <1.0.0")
         if not any("the released package says" in msg for msg in findings()):

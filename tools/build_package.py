@@ -67,10 +67,10 @@ def _declares_web(plugin_dir: Path) -> bool:
     return True
 
 
-def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
+def _collect_plugin_files(plugin_dir: Path, *, include_web: bool = True) -> dict[str, bytes]:
     if not plugin_dir.is_dir():
         raise ValueError(f"Plugin directory does not exist: {plugin_dir}")
-    declares_web = _declares_web(plugin_dir)
+    declares_web = _declares_web(plugin_dir) and include_web
     if declares_web:
         check_build(plugin_dir)
     resolved_root = plugin_dir.resolve()
