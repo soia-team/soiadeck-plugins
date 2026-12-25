@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "zh-CN",
+  "messages": {
+    "local-llm.error.provider.engine.already_installed": "这个运行引擎已经安装。",
+    "local-llm.error.provider.engine.invalid_action": "不支持这个运行引擎操作。",
+    "local-llm.error.provider.engine.not_installed": "这个运行引擎尚未安装。",
+    "local-llm.error.provider.engine.operation_blocked": "当前安全检查阻止了这项运行引擎操作。",
+    "local-llm.error.provider.engine.operation_failed": "运行引擎安装或卸载失败。",
+    "local-llm.error.provider.engine.unknown": "找不到所请求的运行引擎。",
+    "local-llm.error.provider.engine.venv_create_failed": "无法创建运行引擎所需的 Python 环境。",
+    "local-llm.error.provider.gateway.credentials_unavailable": "本地模型转发凭证不可用。",
+    "local-llm.error.provider.gateway.invalid_action": "不支持这个模型转发操作。",
+    "local-llm.error.provider.history.read_unavailable": "模型测试历史暂时无法读取。",
+    "local-llm.error.provider.market.download_failed": "模型下载失败或未正常完成，已保留断点，可直接重试。",
+    "local-llm.error.provider.market.download_in_progress": "这个模型已经在下载中。",
+    "local-llm.error.provider.market.download_verify_failed": "下载的模型文件完整性核验失败，已保留可用断点，请重试下载。",
+    "local-llm.error.provider.market.empty_repository": "这个模型仓库没有可下载的文件。",
+    "local-llm.error.provider.market.install_directory_not_allowed": "所选安装目录不在模型目录允许名单中。",
+    "local-llm.error.provider.market.no_model_directories": "尚未配置可用的模型目录，请先到设置中添加。",
+    "local-llm.error.provider.market.source_timeout": "查询超时。这个来源请求超时，只显示了其他来源的结果。",
+    "local-llm.error.provider.model.uninstall_blocked": "无法卸载。模型正在运行、加载或被引用；先停下再卸载。",
+    "local-llm.error.provider.model_not_found": "请求的模型当前没有在本地端点运行。",
+    "local-llm.error.provider.router.state_unavailable": "读取失败。模型转发状态暂时读不到；稍后重试，直连各端口的模型不受影响。",
+    "local-llm.error.provider.runtime_identity_unavailable": "无法确认本地推理进程身份，请求已拒绝。",
+    "local-llm.error.provider.stream_truncated": "模型服务在回答完成前中断了连接。",
+    "local-llm.error.provider.upstream_error": "模型服务未接受这次请求。",
+    "local-llm.error.provider.upstream_unreachable": "无法连接本地模型服务。"
+  }
+}

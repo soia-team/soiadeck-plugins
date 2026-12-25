@@ -1,0 +1,117 @@
+"""Run read-only system commands with the child environment, and look at listening ports."""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+import time
+
+from ..runtime_context import current
+
+TCP_SNAPSHOT_TTL = 1.5
+
+
+def run(cmd: list[str], timeout: float = 15) -> str:
+    """Return stripped output, or an ``<error ...>`` marker when the command did not run."""
+    return run_rc(cmd, timeout=timeout)[1]
+
+
+def run_rc(cmd: list[str], timeout: float = 15) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            env=current().child_env(LC_ALL="C", LANG="C", TZ="UTC0"),
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return -1, f"<error: {type(exc).__name__}>"
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+class CommandRunnerAdapter:
+    run = staticmethod(run)
+
+    @staticmethod
+    def run_rc(cmd, timeout=15):
+        """Package managers and shells: keep the user's locale and time zone."""
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout,
+                env=current().child_env(),
+                stdin=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            return -1, f"<error: {type(exc).__name__}>"
+        return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def _local_port(address: str) -> str | None:
+    port = address.rsplit(":", 1)[-1] if ":" in address else ""
+    return port if port.isdigit() else None
+
+
+def _probe_tcp() -> dict:
+    out = run(["lsof", "-nP", "-iTCP", "-FpnT"], timeout=10)
+    if not out or "<error" in out:
+        return {"ts": time.time(), "listen": {}, "established": {}, "error": (out or "lsof returned nothing")[:200]}
+    listen: dict[str, list[int]] = {}
+    established: dict[str, int] = {}
+    pid: int | None = None
+    name: str | None = None
+    for line in out.splitlines():
+        tag, value = line[:1], line[1:]
+        if tag == "p":
+            pid = int(value) if value.isdigit() else None
+        elif tag == "f":
+            name = None
+        elif tag == "n":
+            name = value
+        elif tag == "T" and name:
+            if value == "ST=LISTEN":
+                port = _local_port(name)
+                if port and pid is not None and pid not in listen.setdefault(port, []):
+                    listen[port].append(pid)
+            elif value == "ST=ESTABLISHED":
+                port = _local_port(name.split("->")[0])
+                if port:
+                    established[port] = established.get(port, 0) + 1
+    return {"ts": time.time(), "listen": listen, "established": established, "error": None}
+
+
+class TcpSnapshot:
+    """Shares one recent port listing between callers; a forced read always looks again."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last: dict | None = None
+
+    def read(self, force: bool = False) -> dict:
+        with self._lock:
+            if not force and self._last is not None and time.time() - self._last["ts"] < TCP_SNAPSHOT_TTL:
+                return dict(self._last)
+            self._last = _probe_tcp()
+            return dict(self._last)
+
+
+TCP = TcpSnapshot()
+
+
+def port_listening(port: object, snap: dict | None = None) -> bool | None:
+    """None means it could not be determined."""
+    if port is None:
+        return None
+    snap = snap or TCP.read()
+    return None if snap.get("error") else str(port) in snap["listen"]
+
+
+def port_pids(port: object, snap: dict | None = None) -> list[int]:
+    snap = snap or TCP.read()
+    return list(snap["listen"].get(str(port), []))

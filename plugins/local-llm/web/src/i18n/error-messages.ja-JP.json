@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "ja-JP",
+  "messages": {
+    "local-llm.error.provider.engine.already_installed": "この実行エンジンはすでにインストールされています。",
+    "local-llm.error.provider.engine.invalid_action": "この実行エンジンの操作には対応していません。",
+    "local-llm.error.provider.engine.not_installed": "この実行エンジンはまだインストールされていません。",
+    "local-llm.error.provider.engine.operation_blocked": "安全チェックにより、この実行エンジンの操作はブロックされました。",
+    "local-llm.error.provider.engine.operation_failed": "実行エンジンのインストールまたはアンインストールに失敗しました。",
+    "local-llm.error.provider.engine.unknown": "要求された実行エンジンが見つかりません。",
+    "local-llm.error.provider.engine.venv_create_failed": "実行エンジンに必要な Python 環境を作成できません。",
+    "local-llm.error.provider.gateway.credentials_unavailable": "ローカルモデルゲートウェイの認証情報を利用できません。",
+    "local-llm.error.provider.gateway.invalid_action": "このモデルゲートウェイの操作には対応していません。",
+    "local-llm.error.provider.history.read_unavailable": "モデルのテスト履歴は一時的に読み取れません。",
+    "local-llm.error.provider.market.download_failed": "モデルのダウンロードに失敗したか正常に完了しませんでした。再開用ファイルは保持されているため、そのまま再試行できます。",
+    "local-llm.error.provider.market.download_in_progress": "このモデルはすでにダウンロード中です。",
+    "local-llm.error.provider.market.download_verify_failed": "ダウンロードしたモデルファイルの整合性検証に失敗しました。有効な途中ファイルは保持されているため、再試行してください。",
+    "local-llm.error.provider.market.empty_repository": "このモデルリポジトリにはダウンロードできるファイルがありません。",
+    "local-llm.error.provider.market.install_directory_not_allowed": "選択したインストール先ディレクトリは、モデルディレクトリの許可リストに含まれていません。",
+    "local-llm.error.provider.market.no_model_directories": "利用可能なモデルディレクトリが設定されていません。先に設定で追加してください。",
+    "local-llm.error.provider.market.source_timeout": "クエリがタイムアウトしました。このソースへのリクエストがタイムアウトしたため、他のソースの結果のみを表示しています。",
+    "local-llm.error.provider.model.uninstall_blocked": "アンインストールできません。モデルは実行中、読み込み中、または参照中です。停止してからアンインストールしてください。",
+    "local-llm.error.provider.model_not_found": "要求されたモデルは現在、ローカルエンドポイントで実行されていません。",
+    "local-llm.error.provider.router.state_unavailable": "読み取りに失敗しました。モデルゲートウェイの状態を一時的に取得できません。しばらくしてから再試行してください。各ポートに直接接続しているモデルには影響しません。",
+    "local-llm.error.provider.runtime_identity_unavailable": "ローカル推論プロセスの識別情報を確認できず、リクエストは拒否されました。",
+    "local-llm.error.provider.stream_truncated": "モデルサービスが応答の完了前に通信を切断しました。",
+    "local-llm.error.provider.upstream_error": "モデルサービスがこのリクエストを受け付けませんでした。",
+    "local-llm.error.provider.upstream_unreachable": "ローカルモデルサービスに接続できません。"
+  }
+}

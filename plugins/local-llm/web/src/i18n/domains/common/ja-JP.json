@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "ja-JP",
+  "messages": {
+    "local-llm.common.list-separator": "、",
+    "local-llm.common.period": "。",
+    "local-llm.services.empty": "設定ファイルにサービス項目がまだありません。",
+    "local-llm.services.engine": "エンジン",
+    "local-llm.services.intro": "serve.sh が参照する設定ファイルを直接読み取るもので、実行時のスキャン結果ではありません。設定と実際のモデルが食い違っている場合（たとえば指定先のディレクトリが削除済みなど）に、それが分かるのはここだけです。モデルの起動・停止は「インストール済みモデル」ページで行ってください。",
+    "local-llm.services.listening": "待機中",
+    "local-llm.services.loading": "サービス設定を読み込み中…",
+    "local-llm.services.not-listening": "待機していません",
+    "local-llm.services.port": "ポート",
+    "local-llm.services.row-meta": "{engine} · :{port} · {size} G",
+    "local-llm.services.section": "モデルサービス設定",
+    "local-llm.services.size": "サイズ",
+    "local-llm.services.size-value": "{size} G",
+    "local-llm.services.state": "状態",
+    "local-llm.services.subtitle": "読み取り専用 · serve.sh の設定を直接読み込み",
+    "local-llm.source.cache": "ローカルキャッシュ",
+    "local-llm.source.hf": "HuggingFace",
+    "local-llm.source.ms": "ModelScope",
+    "local-llm.tabs.engines": "実行エンジン",
+    "local-llm.tabs.installed": "インストール済み",
+    "local-llm.tabs.label": "ローカル LLM のサブページ",
+    "local-llm.tabs.market": "モデルマーケット",
+    "local-llm.tabs.router": "モデル転送"
+  }
+}

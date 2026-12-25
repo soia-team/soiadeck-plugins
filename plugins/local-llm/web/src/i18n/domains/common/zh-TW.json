@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "zh-TW",
+  "messages": {
+    "local-llm.common.list-separator": "、",
+    "local-llm.common.period": "。",
+    "local-llm.services.empty": "設定檔裡還沒有服務項目。",
+    "local-llm.services.engine": "引擎",
+    "local-llm.services.intro": "直接讀 serve.sh 認的設定檔，不是執行時掃描結果——設定和實際模型對不上時（例如指向的目錄已經刪掉），只有這裡能看出來。要啟停模型請到「已安裝模型」頁。",
+    "local-llm.services.listening": "監聽中",
+    "local-llm.services.loading": "正在讀取服務設定…",
+    "local-llm.services.not-listening": "未監聽",
+    "local-llm.services.port": "連接埠",
+    "local-llm.services.row-meta": "{engine} · :{port} · {size} G",
+    "local-llm.services.section": "模型服務設定",
+    "local-llm.services.size": "體積",
+    "local-llm.services.size-value": "{size} G",
+    "local-llm.services.state": "狀態",
+    "local-llm.services.subtitle": "唯讀 · 直接讀取 serve.sh 的設定檔",
+    "local-llm.source.cache": "本機快取",
+    "local-llm.source.hf": "HuggingFace",
+    "local-llm.source.ms": "魔搭",
+    "local-llm.tabs.engines": "執行引擎",
+    "local-llm.tabs.installed": "已安裝",
+    "local-llm.tabs.label": "本機 LLM 子頁面",
+    "local-llm.tabs.market": "模型市集",
+    "local-llm.tabs.router": "模型轉發"
+  }
+}

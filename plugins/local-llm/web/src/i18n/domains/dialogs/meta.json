@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.install-dialog.after-free.short": [
+      "short"
+    ],
+    "local-llm.install-dialog.dest.free": [
+      "free"
+    ],
+    "local-llm.install-dialog.dest.option": [
+      "free",
+      "path",
+      "readonly"
+    ],
+    "local-llm.install-dialog.download.body": [
+      "source",
+      "text"
+    ],
+    "local-llm.install-dialog.engine.missing": [
+      "need"
+    ],
+    "local-llm.install-dialog.engine.ready": [
+      "need"
+    ],
+    "local-llm.install-dialog.engine.unknown": [
+      "need"
+    ],
+    "local-llm.install-dialog.machine.error": [
+      "error"
+    ],
+    "local-llm.install-dialog.space.body": [
+      "free",
+      "need"
+    ],
+    "local-llm.manage-dir.changed": [
+      "dirs"
+    ],
+    "local-llm.manage-dir.duplicate.item": [
+      "kept",
+      "name",
+      "skipped"
+    ],
+    "local-llm.manage-dir.intro.locked": [
+      "env",
+      "sep"
+    ],
+    "local-llm.manage-dir.msg.probe-failed": [
+      "error"
+    ],
+    "local-llm.manage-dir.msg.probed": [
+      "count"
+    ],
+    "local-llm.manage-dir.msg.probing": [
+      "path"
+    ],
+    "local-llm.manage-dir.msg.save-failed": [
+      "error"
+    ],
+    "local-llm.manage-dir.msg.saved": [
+      "count",
+      "skipped"
+    ],
+    "local-llm.manage-dir.msg.saved-skipped": [
+      "count",
+      "dirs"
+    ],
+    "local-llm.manage-dir.msg.scan-failed": [
+      "error"
+    ],
+    "local-llm.manage-dir.priority": [
+      "path"
+    ],
+    "local-llm.manage-dir.probe.count": [
+      "count"
+    ],
+    "local-llm.manage-dir.probe.error": [
+      "error"
+    ],
+    "local-llm.manage-dir.reload.failed": [
+      "error"
+    ],
+    "local-llm.manage-dir.reset.title": [
+      "path"
+    ],
+    "local-llm.manage-dir.skipped": [
+      "dirs",
+      "count"
+    ],
+    "local-llm.uninstall-dialog.delete-title": [
+      "path"
+    ],
+    "local-llm.uninstall-dialog.files": [
+      "files",
+      "size"
+    ]
+  }
+}

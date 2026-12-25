@@ -1,0 +1,19 @@
+from __future__ import annotations
+
+from typing import Protocol
+
+
+class InferenceSnapshotPort(Protocol):
+    def processes(self) -> list[dict]: ...
+
+    def tcp_snapshot(self, force: bool = False) -> dict: ...
+
+    def port_listening(
+        self, port: int | None, snap: dict | None = None
+    ) -> bool | None: ...
+
+    def proc_stats(self, pids: list[int]) -> dict: ...
+
+    def port_pids(self, port: int | None, snap: dict | None = None) -> list: ...
+
+    def served_model_id(self, port: int) -> str | None: ...

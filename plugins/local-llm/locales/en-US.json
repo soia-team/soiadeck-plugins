@@ -1,0 +1,4 @@
+{
+  "plugins.local_llm.title": "Local Models",
+  "plugins.local_llm.description": "Browse, download and run models on this computer, manage inference engines, and serve them to agents through a local gateway."
+}
