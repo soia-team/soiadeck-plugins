@@ -14,19 +14,38 @@ import tempfile
 from .cdp_pipe import CdpPipeClient, sanitize_child_env
 from .errors import BrowserEngineError
 
-MACOS_CHROMIUM_CANDIDATES = (
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+MACOS_INDEPENDENT_CHROMIUM_CANDIDATES = (
+    "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+
+# System Google Chrome shares LaunchServices bundle identity with the user's browser; keep it last.
+MACOS_FALLBACK_CHROMIUM_CANDIDATES = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+)
+
+MACOS_CHROMIUM_CANDIDATES = (
+    *MACOS_INDEPENDENT_CHROMIUM_CANDIDATES,
+    *MACOS_FALLBACK_CHROMIUM_CANDIDATES,
+)
+
+PATH_INDEPENDENT_BINARY_NAMES = (
+    "chrome-headless-shell",
+    "chromium",
+    "chromium-browser",
+    "brave-browser",
+    "microsoft-edge",
+)
+
+PATH_FALLBACK_BINARY_NAMES = (
+    "google-chrome",
 )
 
 PATH_BINARY_NAMES = (
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-    "microsoft-edge",
-    "brave-browser",
+    *PATH_INDEPENDENT_BINARY_NAMES,
+    *PATH_FALLBACK_BINARY_NAMES,
 )
 
 
@@ -75,25 +94,36 @@ def scan_chromium_candidates(
 
     plat = platform_name or sys.platform
     raw_candidates: list[tuple[str, str]] = []
+    fallback_candidates: list[tuple[str, str]] = []
     if search_paths is not None:
         for item in search_paths:
             raw_candidates.append((item, "scan"))
     elif plat == "darwin":
-        for item in MACOS_CHROMIUM_CANDIDATES:
+        for item in MACOS_INDEPENDENT_CHROMIUM_CANDIDATES:
             raw_candidates.append((item, "system_app"))
         home = os.environ.get("HOME")
         if home:
-            for item in MACOS_CHROMIUM_CANDIDATES:
+            for item in MACOS_INDEPENDENT_CHROMIUM_CANDIDATES:
                 app_rel = item.removeprefix("/Applications/")
                 raw_candidates.append((str(Path(home) / "Applications" / app_rel), "user_app"))
+        for item in MACOS_FALLBACK_CHROMIUM_CANDIDATES:
+            fallback_candidates.append((item, "system_app"))
+        if home:
+            for item in MACOS_FALLBACK_CHROMIUM_CANDIDATES:
+                app_rel = item.removeprefix("/Applications/")
+                fallback_candidates.append((str(Path(home) / "Applications" / app_rel), "user_app"))
 
     effective_path = os.environ.get("PATH", "") if env_path is None else env_path
-    for binary in PATH_BINARY_NAMES:
+    for binary in PATH_INDEPENDENT_BINARY_NAMES:
         found = shutil.which(binary, path=effective_path)
         if found:
             raw_candidates.append((found, "path"))
+    for binary in PATH_FALLBACK_BINARY_NAMES:
+        found = shutil.which(binary, path=effective_path)
+        if found:
+            fallback_candidates.append((found, "path"))
 
-    for raw, source in raw_candidates:
+    for raw, source in [*raw_candidates, *fallback_candidates]:
         valid = _validate_executable_file(raw)
         if valid and valid not in seen:
             seen.add(valid)
