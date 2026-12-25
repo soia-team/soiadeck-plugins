@@ -1,6 +1,7 @@
 import { ErrorCodeNotice } from "@soiadeck/error-view-ts";
 import { Badge, Card, CardHead, HStack, Skeleton, Text, VStack } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { refreshServices, useServices } from "../../state/services";
 import { servicesStyles as styles } from "./services.stylex";
 
@@ -16,6 +17,11 @@ export function ServicesSection() {
       <Card padded={false} data-testid="services-section">
         <CardHead density="flush" icon="document" title={title} sub={subtitle} />
         <VStack gap={2} xstyle={styles.bodyPad}>
+          <SlowLoadingBanner
+            loading
+            onRetry={() => void refreshServices()}
+            testId="services-slow-banner"
+          />
           <Skeleton w="100%" h={42} />
           <Skeleton w="100%" h={42} />
           <Skeleton w="100%" h={42} />

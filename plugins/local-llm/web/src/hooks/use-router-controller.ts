@@ -27,7 +27,7 @@ export interface RouterActionNotice {
 function toSlotError(error: string | null): ApiError | null {
   if (!error) return null;
   if (PROGRAM_CODE_RE.test(error)) return new ApiError(error, undefined, error);
-  return ROUTER_STATE_UNAVAILABLE_ERROR;
+  return new ApiError(error, undefined, ROUTER_STATE_UNAVAILABLE_ERROR.code);
 }
 
 export function deriveRouterVisualState(

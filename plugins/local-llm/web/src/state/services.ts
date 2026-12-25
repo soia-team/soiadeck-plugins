@@ -13,6 +13,10 @@ const servicesStore = createStore<{ data: ServiceRow[] | null; error: string | n
 });
 
 export async function refreshServices(): Promise<void> {
+  const previous = servicesStore.get();
+  if (previous.data === null) {
+    servicesStore.set({ ...previous, loading: true, error: null });
+  }
   try {
     await cacheInvalidate(["services"]);
     const reply = await cacheLoad<{ services: ServiceRow[] }>(["services"], apiPath("/services"));

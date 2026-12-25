@@ -13,6 +13,7 @@ import {
   VStack,
 } from "@soiadeck/ui-system-ts";
 import { InstallDialog } from "../../components/InstallDialog";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { UninstallDialog } from "../../components/UninstallDialog";
 import { MarketFilters } from "./MarketFilters";
 import { MarketHeader } from "./MarketHeader";
@@ -95,10 +96,16 @@ export function Market() {
           {vm.err ? (
             <MarketErrorNotice
               error={vm.err}
-              onRetry={() => void vm.search(true)}
+              onRetry={() => void vm.retrySearch()}
               title={vm.t("local-llm.market.error.title")}
             />
           ) : null}
+
+          <SlowLoadingBanner
+            loading={vm.showLoading}
+            onRetry={() => void vm.retrySearch()}
+            testId="market-slow-banner"
+          />
 
           {vm.showLoading ? (
             <Card variant="solid" padded={false} overflow="hidden" contentXstyle={s.flushContent}>

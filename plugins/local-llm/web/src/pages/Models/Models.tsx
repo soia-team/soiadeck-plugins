@@ -1,10 +1,11 @@
 import type { StyleXStyles } from "@stylexjs/stylex";
 import { type ReactNode, useState } from "react";
-import { useModelsSlot } from "../../state/store";
+import { useErrorCode } from "@soiadeck/error-view-ts";
+import { retryModels, useModelsSlot } from "../../state/store";
 import { usePlatformSlot } from "../../state/platform-slots";
 import {
-  Banner,
   Button,
+  ErrorCode,
   FilterChip,
   Grid,
   HStack,
@@ -22,6 +23,7 @@ import {
 import { llmTabsRow } from "../../components/llm-navigation";
 import { useLlmPageTabs } from "../../hooks/use-llm-navigation";
 import { ManageDirDialog } from "../../components/ManageDirDialog";
+import { SlowLoadingBanner, useSlowLoading } from "../../components/SlowLoadingBanner";
 import { UninstallDialog } from "../../components/UninstallDialog";
 import { ModelsSummaryCards } from "./ModelsSummaryCards";
 import { ModelsActionMessage, ModelsEmptySection, modelToUninstallLocal } from "./ModelRowExtras";
@@ -69,6 +71,7 @@ function ModelsSkeletonRows() {
 
 function ModelsHeader({
   loading,
+  allowRescan,
   totalCount,
   runningCount,
   memUsedGb,
@@ -79,6 +82,7 @@ function ModelsHeader({
   onOpenManageDir,
 }: {
   loading: boolean;
+  allowRescan: boolean;
   totalCount: number;
   runningCount: number;
   memUsedGb?: number | null;
@@ -134,7 +138,7 @@ function ModelsHeader({
                 rescanning ? <Spinner size="sm" aria-hidden="true" /> : <SdRefresh size={18} aria-hidden="true" />
               }
               onClick={onRescan}
-              disabled={rescanning || loading}
+              disabled={rescanning || !allowRescan}
               aria-busy={rescanning}
               title={t("local-llm.models.action.rescan-title")}
               data-testid="models-rescan"
@@ -203,31 +207,20 @@ function ModelsFilterBar({
 }
 
 function ModelsListErrorBanner({
-  title,
-  description,
+  error,
   retryLabel,
   onRetry,
 }: {
-  title: string;
-  description: string;
+  error: unknown;
   retryLabel: string;
   onRetry: () => void;
 }) {
-  const { t } = usePluginMessages();
-  const errorKey = `${title}\u0000${description}`;
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
-  if (dismissedKey === errorKey) return null;
+  const errorProps = useErrorCode(error, onRetry);
   return (
-    <Banner
-      tier="note"
-      status="error"
-      title={title}
-      description={description}
-      isDismissable
-      onDismiss={() => setDismissedKey(errorKey)}
-      dismissLabel={t("local-llm.models.action.dismiss")}
-      endContent={
-        <Button size="sm" variant="primary" onClick={onRetry}>
+    <ErrorCode
+      {...errorProps}
+      action={
+        <Button size="sm" variant="primary" onClick={onRetry} data-testid="models-error-retry">
           {retryLabel}
         </Button>
       }
@@ -252,6 +245,9 @@ export function Models({
   const machine = usePlatformSlot("machine");
   const all = replies?.models ?? EMPTY_MODELS;
   const hasModels = all.length > 0;
+  const initialLoading = slot.loading && !hasModels;
+  const slowLoading = useSlowLoading(initialLoading);
+  const listError = slot.error ? (slot.errorCause ?? slot.error) : null;
   const [manageDirOpen, setManageDirOpen] = useState(false);
 
   const { q, setQ, filter, setFilter, pageRef, tok, list, runningCount, draftCount, engines, openPage, clearFilter } =
@@ -277,7 +273,8 @@ export function Models({
   return (
     <StackItem ref={pageRef} data-testid="models-page">
       <ModelsHeader
-        loading={slot.loading}
+        loading={initialLoading}
+        allowRescan={!initialLoading || slowLoading}
         totalCount={all.length}
         runningCount={runningCount}
         memUsedGb={machine.data?.mem_used_gb}
@@ -294,14 +291,19 @@ export function Models({
 
       {hasModels && <ModelsSummaryCards models={all} response={replies} machine={machine.data} />}
 
-      {slot.error && !all.length && (
+      {listError !== null && !hasModels && (
         <ModelsListErrorBanner
-          title={t("local-llm.models.error.list-title")}
-          description={slot.error}
+          error={listError}
           retryLabel={t("local-llm.models.action.retry")}
-          onRetry={rescan}
+          onRetry={() => void retryModels()}
         />
       )}
+
+      <SlowLoadingBanner
+        loading={initialLoading}
+        onRetry={() => void retryModels()}
+        testId="models-slow-banner"
+      />
 
       {hasModels && (
         <ModelsFilterBar
@@ -320,7 +322,7 @@ export function Models({
 
       <ListLayout data-testid="list-layout-llm-installed">
         <VStack xstyle={modelsStyles.list} data-testid="models-list">
-          {slot.loading ? (
+          {initialLoading ? (
             <ModelsSkeletonRows />
           ) : list.length === 0 ? (
             <ModelsEmptySection

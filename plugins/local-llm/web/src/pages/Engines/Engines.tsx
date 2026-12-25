@@ -20,6 +20,7 @@ import type { RouterInfo } from "@soiadeck/client-sdk-ts/types";
 import { useLocale } from "@soiadeck/i18n-ts";
 import { useLlmPageTabs } from "../../hooks/use-llm-navigation";
 import { EngineDialog } from "../../components/EngineDialog";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { usePluginMessages } from "../../i18n";
 import { localizeVenvNote } from "../../lib/engine-i18n";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
@@ -359,6 +360,11 @@ export function Engines({ pickDirectory = null }: { pickDirectory?: (() => Promi
         )}
         {ops.actionError != null && <ErrorCodeNotice error={ops.actionError} />}
         {err != null && <ErrorCodeNotice error={err} onRetry={() => void retryAll()} />}
+        <SlowLoadingBanner
+          loading={!d && err == null}
+          onRetry={() => void retryAll()}
+          testId="engines-slow-banner"
+        />
 
         {!d ? (
           err == null ? (
