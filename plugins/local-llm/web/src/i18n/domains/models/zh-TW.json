@@ -69,6 +69,7 @@
     "local-llm.models.row.size": "大小",
     "local-llm.models.row.unsupported": "目前引擎不支援",
     "local-llm.models.search.label": "搜尋名稱、引擎、用途、格式",
+    "local-llm.models.state.checking": "正在檢查",
     "local-llm.models.state.downloading": "下載中",
     "local-llm.models.state.loading": "載入中",
     "local-llm.models.state.referenced": "被引用（draft）",

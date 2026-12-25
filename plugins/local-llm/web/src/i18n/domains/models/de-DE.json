@@ -69,6 +69,7 @@
     "local-llm.models.row.size": "Größe",
     "local-llm.models.row.unsupported": "Nicht von Engine unterstützt",
     "local-llm.models.search.label": "Name, Engine, Zweck oder Format suchen",
+    "local-llm.models.state.checking": "Wird geprüft",
     "local-llm.models.state.downloading": "Wird heruntergeladen",
     "local-llm.models.state.loading": "Wird geladen",
     "local-llm.models.state.referenced": "Referenziert (Entwurf)",

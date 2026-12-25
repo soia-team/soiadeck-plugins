@@ -10,9 +10,12 @@ from ..runtime_context import expand_user
 
 _LOG = logging.getLogger("local_llm.runtime.omlx_probe")
 
-_STATE_RANK = {"unknown": 0, "loading": 1, "running": 2}
+_STATE_RANK = {"unknown": 0, "checking": 1, "loading": 2, "running": 3}
 HOLD_S = 30.0
+_PROBE_TIMEOUT_S = 3.0
+_TIMEOUT = object()
 _UNCLEAR = {"pid": None, "unclear": True}
+_CHECKING = {"pid": None, "checking": True}
 # port -> ((pid, started_at), states, monotonic time of the answer)
 _confirmed: dict[int, tuple[tuple[int, int], dict[str, str], float]] = {}
 
@@ -21,19 +24,24 @@ def _norm(path: str | None) -> str | None:
     return os.path.normpath(expand_user(path)) if path else None
 
 
-def probe_omlx_port(http, port: int) -> dict[str, str] | None:
-    """Return the models one oMLX port holds or is loading, keyed by id, path and folder name.
+def probe_omlx_port(http, port: int) -> dict[str, str] | object | None:
+    """Return loaded/loading models keyed by id, path and folder name.
 
-    None means the port did not say.
-
-    Only /v1/models/status can tell: /v1/models lists the whole directory, loaded or not.
+    Returns ``_TIMEOUT`` on request timeout and ``None`` when the server does not
+    support ``/v1/models/status`` or replies with an unusable payload.
     """
-    probe_fn = getattr(http, "probe_json", None)
-    if probe_fn is None:
-        return None
-    status_code, status_doc = probe_fn(
-        f"http://127.0.0.1:{port}/v1/models/status", timeout=0.4
-    )
+    url = f"http://127.0.0.1:{port}/v1/models/status"
+    detail_fn = getattr(http, "probe_json_detail", None)
+    if callable(detail_fn):
+        status_code, status_doc, error_kind = detail_fn(url, timeout=_PROBE_TIMEOUT_S)
+        if error_kind == "timeout":
+            _LOG.debug("omlx_probe_timeout port=%s timeout_s=%.1f", port, _PROBE_TIMEOUT_S)
+            return _TIMEOUT
+    else:
+        probe_fn = getattr(http, "probe_json", None)
+        if probe_fn is None:
+            return None
+        status_code, status_doc = probe_fn(url, timeout=_PROBE_TIMEOUT_S)
     if not (
         status_code == 200
         and isinstance(status_doc, dict)
@@ -78,10 +86,11 @@ def _port_states(http, port: int, owner: dict, port_snapshot, assets: dict) -> d
     pid = owner["pid"]
     started = (port_snapshot.proc_stats([pid]).get(pid) or {}).get("started_at")
     states = probe_omlx_port(http, port)
-    if states is not None:
+    if isinstance(states, dict):
         if started is not None:
             _confirmed[port] = ((pid, started), states, time.monotonic())
         return states
+    fallback = "checking" if states is _TIMEOUT else "unknown"
     identity, previous, at = _confirmed.get(port) or (None, {}, 0.0)
     if identity != (pid, started):
         previous = {}
@@ -89,9 +98,9 @@ def _port_states(http, port: int, owner: dict, port_snapshot, assets: dict) -> d
     for asset in assets.values():
         keys = _asset_keys(asset)
         if str(asset.get("port") or "") == str(port) and not any(k in states for k in keys):
-            states.update(dict.fromkeys(keys, "unknown"))
+            states.update(dict.fromkeys(keys, fallback))
     for key in previous:
-        states.setdefault(key, "unknown")
+        states.setdefault(key, fallback)
     return states
 
 
@@ -146,7 +155,7 @@ def collect_omlx_state(
         states = _port_states(http, port, owner, port_snapshot, assets)
         proc_info = {**owner, "port": str(port), "role": "main"}
         for key, st in states.items():
-            holder = _UNCLEAR if st == "unknown" else proc_info
+            holder = _UNCLEAR if st == "unknown" else _CHECKING if st == "checking" else proc_info
             prev = active_matches.get(key)
             if prev is None or _STATE_RANK[st] > _STATE_RANK[prev[1]]:
                 active_matches[key] = (holder, st)

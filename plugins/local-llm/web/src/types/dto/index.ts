@@ -1,7 +1,7 @@
 import type { FitLabel } from "../../i18n/fit-labels";
 import type { ModelService } from "../../lib/shared-service";
 
-export type ModelState = "downloading" | "loading" | "referenced" | "running" | "stopped" | "unknown";
+export type ModelState = "checking" | "downloading" | "loading" | "referenced" | "running" | "stopped" | "unknown";
 
 export interface ModelRuntime {
   pid: number | null;
@@ -306,7 +306,7 @@ export interface MarketLocal {
   size_human: string | null;
   files: number;
   running: boolean | null;
-  state?: "stopped" | "running" | "loading" | "referenced" | "downloading" | "unknown";
+  state?: "stopped" | "running" | "loading" | "checking" | "referenced" | "downloading" | "unknown";
   blocked_reason?: string | null;
   installed_at: number | null;
 }

@@ -36,6 +36,7 @@ _MAX_ANSWER = 64 << 20
 _MAX_CONCURRENT = 64
 _SOCKET_TIMEOUT_S = 60
 _UPSTREAM_TIMEOUT_S = 900
+DRAIN_TIMEOUT_S = 30.0
 _CLIENT_TYPES = frozenset({"cli", "desktop", "web"})
 _ROUTES = {
     "/v1/models": "local-llm.v1-models.read",
@@ -96,15 +97,29 @@ class GatewayServer(ThreadingHTTPServer):
             self._on_streams(self._active)
             self._idle.notify_all()
 
+    @property
+    def active_count(self) -> int:
+        with self._idle:
+            return self._active
+
     def release(self) -> None:
         """Stop listening; answers that have begun go on."""
         with self._idle:
+            if self.released:
+                return
             self.released = True
         self.shutdown()
 
-    def wait_idle(self) -> None:
+    def wait_idle(self, timeout_s: float = DRAIN_TIMEOUT_S) -> bool:
+        """Wait until active requests finish or timeout_s elapses."""
+        deadline = time.monotonic() + timeout_s
         with self._idle:
-            self._idle.wait_for(lambda: self._active == 0)
+            while self._active > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._idle.wait(remaining)
+            return True
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -221,7 +236,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _health(self) -> dict:
         targets, alive = self.server.upstream.targets(), {}
-        running = self._running(force=True)
+        running = self._running(force=False)
         for target in running:
             alive.setdefault(str(target.port), []).append(target.wire)
         return {

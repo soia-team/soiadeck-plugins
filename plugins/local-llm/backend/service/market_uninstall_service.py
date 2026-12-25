@@ -11,7 +11,7 @@ from .operations import OperationFailed
 UNINSTALL_BLOCKED_CODE = "provider.model.uninstall_blocked"
 
 
-_BLOCKING = frozenset({"running", "loading", "referenced", "downloading", "unknown"})
+_BLOCKING = frozenset({"running", "loading", "referenced", "downloading", "unknown", "checking"})
 
 
 class MarketUninstallService:

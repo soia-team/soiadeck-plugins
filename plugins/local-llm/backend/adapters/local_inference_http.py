@@ -71,20 +71,30 @@ def open_model_probe(url, payload, *, timeout):
     )
 
 
-def probe_json(url: str, *, timeout: float = 0.5) -> tuple[int | None, dict | None]:
-    """Read-only GET against a local inference endpoint returning (status, json_dict)."""
+def probe_json_detail(url: str, *, timeout: float = 0.5) -> tuple[int | None, dict | None, str | None]:
+    """Read-only GET returning (status, json_dict, error_kind) where error_kind is 'timeout' or None."""
     request = urllib.request.Request(url, method="GET")
     try:
         with _urlopen_no_redirect(request, timeout=timeout) as resp:
             status = getattr(resp, "status", 200)
             data = json.loads(resp.read(MAX_PROBE_BYTES).decode("utf-8", "replace"))
-            return status, data if isinstance(data, dict) else None
+            return status, data if isinstance(data, dict) else None, None
     except urllib.error.HTTPError as error:
         status = error.code
         error.close()
-        return status, None
+        return status, None, None
+    except TimeoutError:
+        return None, None, "timeout"
+    except urllib.error.URLError as error:
+        return None, None, "timeout" if isinstance(error.reason, TimeoutError) else None
     except Exception:  # noqa: BLE001 - unreachable or invalid JSON degrades cleanly
-        return None, None
+        return None, None, None
+
+
+def probe_json(url: str, *, timeout: float = 0.5) -> tuple[int | None, dict | None]:
+    """Read-only GET against a local inference endpoint returning (status, json_dict)."""
+    status, data, _error = probe_json_detail(url, timeout=timeout)
+    return status, data
 
 
 class LocalInferenceHttpAdapter:
@@ -102,3 +112,8 @@ class LocalInferenceHttpAdapter:
         self, url: str, *, timeout: float = 0.5
     ) -> tuple[int | None, dict | None]:
         return probe_json(url, timeout=timeout)
+
+    def probe_json_detail(
+        self, url: str, *, timeout: float = 0.5
+    ) -> tuple[int | None, dict | None, str | None]:
+        return probe_json_detail(url, timeout=timeout)

@@ -9,6 +9,7 @@ import { modelDetailStyles as s } from "./model-detail.stylex";
 import type { DailyCell, ModelHistPoint, ModelHistoryData } from "./types";
 
 export const STATE_LABEL: Record<string, MessageKey> = {
+  checking: "local-llm.model-detail.state.checking",
   downloading: "local-llm.model-detail.state.downloading",
   loading: "local-llm.model-detail.state.loading",
   referenced: "local-llm.model-detail.state.referenced",
@@ -18,6 +19,7 @@ export const STATE_LABEL: Record<string, MessageKey> = {
 };
 
 export const STATE_VARIANT: Record<string, StatusDotVariant> = {
+  checking: "accent",
   downloading: "accent",
   loading: "accent",
   referenced: "accent",
@@ -27,6 +29,7 @@ export const STATE_VARIANT: Record<string, StatusDotVariant> = {
 };
 
 export const STATE_BADGE_VARIANT: Record<string, BadgeProps["variant"]> = {
+  checking: "blue",
   downloading: "blue",
   loading: "blue",
   referenced: "purple",
