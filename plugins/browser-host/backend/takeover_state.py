@@ -432,6 +432,18 @@ class TakeoverStateMachine:
             finally:
                 rec.waiting_request = False
 
+    def has_active_or_takeover_sessions(self) -> bool:
+        """Return True while any session is awaiting human, in takeover, waiting, or running a tool."""
+        with self._lock:
+            for rec in self._sessions.values():
+                if (
+                    rec.state in (ControlState.AWAITING_HUMAN, ControlState.HUMAN_TAKEOVER)
+                    or rec.waiting_request
+                    or rec.inflight
+                ):
+                    return True
+            return False
+
     def close_session(self, session_id: str) -> None:
         """Release all waiting barriers and drop state for a closed workbench session."""
         with self._lock:
