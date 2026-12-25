@@ -20,7 +20,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "backend"
 
-from .browser_engine import BrowserEngine, DEFAULT_IDLE_TIMEOUT_S
+from .browser_engine import (
+    BrowserEngine,
+    DEFAULT_IDLE_TIMEOUT_S,
+    DEFAULT_SESSION_IDLE_TIMEOUT_S,
+)
 from .browser_host_p1_4.p1_4_http import (
     BrowserHostP14Runtime,
     _P14RequestHandler,
@@ -165,17 +169,17 @@ def _start_parent_watcher(
 def _start_idle_reaper(
     stop_event: threading.Event,
     engine: BrowserEngine,
-    is_busy: Any,
+    is_viewer_or_takeover_busy: Any,
     *,
     idle_timeout_s: float,
 ) -> threading.Thread:
-    """Reap Chromium when no session or human takeover is active past idle_timeout_s."""
+    """Reap Chromium after idle_timeout_s without tabs or session_idle_timeout_s with abandoned tabs."""
     poll_s = min(5.0, max(0.05, idle_timeout_s / 4.0))
 
     def _reap() -> None:
         while not stop_event.wait(poll_s):
             try:
-                engine.reap_if_idle(busy_check=is_busy)
+                engine.reap_if_idle(viewer_or_takeover_busy=is_viewer_or_takeover_busy)
             except Exception:  # noqa: BLE001 - idle reaping must never crash the daemon loop
                 pass
 
@@ -289,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proxy-mode", default=None, choices=("direct", "system"))
     parser.add_argument("--notification-url", default="")
     parser.add_argument("--idle-timeout-s", type=float, default=DEFAULT_IDLE_TIMEOUT_S)
+    parser.add_argument("--session-idle-timeout-s", type=float, default=DEFAULT_SESSION_IDLE_TIMEOUT_S)
+    parser.add_argument("--shutdown-hard-exit-s", type=float, default=_SHUTDOWN_HARD_EXIT_S)
     args = parser.parse_args(argv)
 
     data_root = Path(args.data_dir).resolve()
@@ -319,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         proxy_mode=proxy_mode,
         protected_ports=tuple(_parse_protected_ports_env(os.environ.get("PLUGIN_PROTECTED_PORTS"))),
         idle_timeout_s=args.idle_timeout_s,
+        session_idle_timeout_s=args.session_idle_timeout_s,
     )
     if args.port > 0:
         engine.add_protected_ports([int(args.port)])
@@ -478,9 +485,7 @@ def main(argv: list[str] | None = None) -> int:
     shutdown_lock = threading.Lock()
     shutdown_started = False
 
-    def _is_browser_busy() -> bool:
-        if engine.has_active_sessions():
-            return True
+    def _is_viewer_or_takeover_busy() -> bool:
         if service.takeover.has_active_or_takeover_sessions():
             return True
         if p1_4.relay.has_subscribers():
@@ -500,11 +505,9 @@ def main(argv: list[str] | None = None) -> int:
         p1_4.shutdown_event.set()
 
         def _hard_deadline() -> None:
-            time.sleep(_SHUTDOWN_HARD_EXIT_S)
-            try:
-                engine.stop()
-            except Exception:  # noqa: BLE001 - best-effort kill before forced exit
-                pass
+            time.sleep(max(0.1, float(args.shutdown_hard_exit_s)))
+            # Never acquire engine locks here: if graceful stop is wedged on a lock, kill the browser group directly.
+            engine.force_kill_browser_group_nowait()
             os._exit(0)
 
         threading.Thread(target=_hard_deadline, name="browser-host-shutdown-deadline", daemon=True).start()
@@ -531,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
     _start_idle_reaper(
         stop_event,
         engine,
-        _is_browser_busy,
+        _is_viewer_or_takeover_busy,
         idle_timeout_s=args.idle_timeout_s,
     )
     try:

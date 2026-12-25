@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import signal
 import threading
 import time
 from typing import Any
@@ -25,6 +26,7 @@ from .security_policy import (
 
 MAX_TABS_PER_SESSION = 3
 DEFAULT_IDLE_TIMEOUT_S = 120.0
+DEFAULT_SESSION_IDLE_TIMEOUT_S = 1800.0
 
 
 def build_chromium_launch_args(
@@ -139,6 +141,7 @@ class BrowserEngine:
         save_dialog_handler: Any = None,
         dial_validated_ip: DialIpFn | None = None,
         idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S,
+        session_idle_timeout_s: float = DEFAULT_SESSION_IDLE_TIMEOUT_S,
     ) -> None:
         self._data_root = data_root.resolve()
         self._configured_executable = configured_executable
@@ -148,7 +151,9 @@ class BrowserEngine:
         self._env_path = env_path
         self._save_dialog_handler = save_dialog_handler
         self._idle_timeout_s = max(0.05, float(idle_timeout_s))
+        self._session_idle_timeout_s = max(self._idle_timeout_s, float(session_idle_timeout_s))
         self._last_activity_at = time.monotonic()
+        self._active_browser_pid: int | None = None
         self._ledger = BrowserProcessLedger(self._data_root)
         self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
         self._lock = threading.RLock()
@@ -212,32 +217,54 @@ class BrowserEngine:
         """Clean up verified stale browser processes from an earlier run using the ledger."""
         return self._ledger.cleanup_stale_browser_processes()
 
+    def force_kill_browser_group_nowait(self) -> None:
+        """Send SIGKILL to the tracked browser process group without acquiring any engine lock."""
+        pid = self._active_browser_pid
+        if isinstance(pid, int) and pid > 1:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
     def reap_if_idle(
         self,
         *,
         now: float | None = None,
         busy_check: Callable[[], bool] | None = None,
+        viewer_or_takeover_busy: Callable[[], bool] | None = None,
     ) -> bool:
-        """Stop Chromium when no sessions/takeover are active and idle time reaches the threshold."""
-        current = time.monotonic() if now is None else float(now)
-        with self._lock:
-            if self._client is None:
-                return False
-            if self._client.returncode is not None:
-                should_reap = True
-            elif self.has_active_sessions():
-                return False
-            elif busy_check is not None and busy_check():
-                return False
-            elif current - self._last_activity_at < self._idle_timeout_s:
-                return False
-            else:
-                should_reap = True
-        if not should_reap:
+        """Atomically check idle state and stop Chromium under engine locks to prevent open_tab races.
+
+        Reaps after ``idle_timeout_s`` when no tabs remain, or closes lingering tabs and reaps after
+        ``session_idle_timeout_s`` when completely idle with no viewer and no human takeover.
+        """
+        if not self._open_tab_lock.acquire(blocking=False):
             return False
-        self.stop()
-        self._log_event("browser_engine_idle_stopped")
-        return True
+        try:
+            with self._lock:
+                if self._client is None:
+                    return False
+                current = time.monotonic() if now is None else float(now)
+                dead_already = self._client.returncode is not None
+                if not dead_already:
+                    guard = viewer_or_takeover_busy or busy_check
+                    if guard is not None and guard():
+                        return False
+                    idle_for = current - self._last_activity_at
+                    if self.has_active_sessions():
+                        if idle_for < self._session_idle_timeout_s:
+                            return False
+                    elif idle_for < self._idle_timeout_s:
+                        return False
+                # Keep holding _open_tab_lock and _lock through stop() so a concurrent open_tab waits cleanly.
+                self.stop()
+                self._log_event("browser_engine_idle_stopped")
+                return True
+        finally:
+            self._open_tab_lock.release()
 
     def add_protected_ports(self, ports: tuple[int, ...] | list[int]) -> None:
         """Dynamically add host daemon or sibling plugin ports to the permanent deny list."""
@@ -383,12 +410,15 @@ class BrowserEngine:
             )
             client.start()
             spawned_pid = client.pid
+            self._active_browser_pid = spawned_pid
             if spawned_pid is not None:
                 self._ledger.record_browser_process(spawned_pid, cmd)
             try:
                 client.call("Browser.getVersion", timeout=5.0)
             except BrowserEngineError as exc:
                 client.close()
+                if self._active_browser_pid == spawned_pid:
+                    self._active_browser_pid = None
                 if spawned_pid is not None:
                     self._ledger.clear_browser_process(pid=spawned_pid)
                 self._proxy.stop()
@@ -926,5 +956,7 @@ class BrowserEngine:
         if client is not None:
             client.close()
         if pid is not None:
+            if self._active_browser_pid == pid:
+                self._active_browser_pid = None
             self._ledger.clear_browser_process(pid=pid)
         self._proxy.stop()
