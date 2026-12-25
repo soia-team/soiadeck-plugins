@@ -21,6 +21,10 @@ class RuntimeLock:
     def __init__(self, data_dir: Path):
         self._path = data_dir / FILE_NAME
 
+    @property
+    def data_dir(self) -> Path:
+        return self._path.parent
+
     @contextlib.contextmanager
     def _held(self, mode: int, timeout_s: float) -> Iterator[None]:
         deadline = time.monotonic() + timeout_s

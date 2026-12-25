@@ -20,7 +20,7 @@ from pathlib import Path
 
 from ..host.commands import run_rc
 from ..host.processes import start_epoch
-from .write_gate import WriteGate
+from .write_gate import NotActiveError, WriteGate
 
 _LOG = logging.getLogger("local_llm.ledger")
 
@@ -29,7 +29,9 @@ ROLE_MODEL = "model"
 ROLE_GATEWAY = "gateway"
 _ROLES = frozenset({ROLE_MODEL, ROLE_GATEWAY})
 _PS_TIMEOUT_S = 15.0
-_START_TOLERANCE_S = 1
+_START_TOLERANCE_S = 2
+_RECOVERY_BEFORE_S = 2
+_RECOVERY_AFTER_S = 60
 _KEEP_DAMAGED = 3
 _MAX_BYTES = 256 * 1024
 _MAX_ENTRIES = 128
@@ -83,19 +85,40 @@ def _parse(raw: object) -> OwnedProcess | None:
     return OwnedProcess(**{field: raw.get(field) for field in OwnedProcess.__dataclass_fields__})
 
 
-def _process_table(pids: Iterable[int]) -> dict[int, tuple[int, int, bool, int | None]]:
-    """Return uid, process group, whether it is a zombie, and start time for each live pid."""
+def _command_matches(command: str, entry: OwnedProcess) -> bool:
+    """Confirm the command line ends with the recorded argument tail on a token boundary."""
+    if entry.argv_tail_length <= 0:
+        return False
+    raw = command.strip().encode("utf-8", "surrogateescape")
+    tail_len = entry.argv_tail_length
+    if len(raw) < tail_len:
+        return False
+    if len(raw) > tail_len and raw[-tail_len - 1 : -tail_len] != b" ":
+        return False
+    return hashlib.sha256(raw[-tail_len:]).hexdigest() == entry.argv_tail_sha256
+
+
+def _process_table(pids: Iterable[int]) -> dict[int, tuple[int, int, bool, int | None, str]]:
+    """Return uid, process group, zombie flag, start time, and command for each live pid."""
     wanted = ",".join(str(pid) for pid in sorted(set(pids)))
     if not wanted:
         return {}
-    code, out = run_rc(["ps", "-ww", "-o", "pid=,uid=,pgid=,stat=,lstart=", "-p", wanted], timeout=_PS_TIMEOUT_S)
+    code, out = run_rc(
+        ["ps", "-ww", "-o", "pid=,uid=,pgid=,stat=,lstart=,command=", "-p", wanted], timeout=_PS_TIMEOUT_S
+    )
     if code not in (0, 1) or "<error" in out or (code == 1 and out):
         raise ProcessTableError("ps failed")
-    table = {}
+    table: dict[int, tuple[int, int, bool, int | None, str]] = {}
     for line in out.splitlines():
-        parts = line.split(None, 4)
-        if len(parts) == 5 and all(part.isdigit() for part in parts[:3]):
-            table[int(parts[0])] = (int(parts[1]), int(parts[2]), parts[3].startswith("Z"), start_epoch(parts[4]))
+        parts = line.split(None, 9)
+        if len(parts) == 10 and all(part.isdigit() for part in parts[:3]):
+            table[int(parts[0])] = (
+                int(parts[1]),
+                int(parts[2]),
+                parts[3].startswith("Z"),
+                start_epoch(" ".join(parts[4:9])),
+                parts[9],
+            )
     return table
 
 
@@ -184,7 +207,8 @@ class ProcessLedger:
         started_at: int | None = None
         for attempt in range(_COMPLETE_RETRIES + 1):
             try:
-                started_at = _process_table([pid]).get(pid, (0, 0, False, None))[3]
+                row = _process_table([pid]).get(pid)
+                started_at = row[3] if row is not None else None
                 break
             except ProcessTableError:
                 if attempt < _COMPLETE_RETRIES:
@@ -202,35 +226,68 @@ class ProcessLedger:
             kept = [row for row in self.read() if row != old]
             self._write(kept + ([new] if new is not None else []))
 
+    def _persist_recovered(self, recovered: list[tuple[OwnedProcess, OwnedProcess]]) -> None:
+        if not recovered or not self._gate.is_open:
+            return
+        replacements = dict(recovered)
+        with self._lock:
+            try:
+                entries, complete = self._read()
+                if not complete:
+                    return
+                updated = [replacements.get(row, row) for row in entries]
+                if updated != entries:
+                    self._write(updated)
+            except (NotActiveError, OSError):
+                return
+
     def verified(self) -> list[OwnedProcess]:
         """Entries whose process is alive and is provably the one that was recorded."""
-        return self._verify(self.read())
+        confirmed, _unclear, recovered = self._classify_entries(self.read())
+        self._persist_recovered(recovered)
+        return confirmed
 
     @staticmethod
-    def _classify(entries: list[OwnedProcess]) -> tuple[list[OwnedProcess], list[OwnedProcess]]:
-        """Split entries into (confirmed, unclear_live), dropping only confirmed-gone rows."""
+    def _classify_entries(
+        entries: list[OwnedProcess],
+    ) -> tuple[list[OwnedProcess], list[OwnedProcess], list[tuple[OwnedProcess, OwnedProcess]]]:
+        """Split entries into (confirmed, unclear_live, recovered), dropping confirmed-gone or reused PIDs."""
         table = _process_table(entry.pid for entry in entries if entry.pid)
         confirmed: list[OwnedProcess] = []
         unclear_live: list[OwnedProcess] = []
+        recovered: list[tuple[OwnedProcess, OwnedProcess]] = []
+        my_uid = os.getuid()
         for entry in entries:
             if not entry.pid:
                 continue
             row = table.get(entry.pid)
             if row is None:
                 continue
-            uid, group, zombie, started_at = row
+            uid, group, zombie, started_at, command = row
             if zombie:
                 continue
-            if (
-                uid == os.getuid()
-                and group == entry.pid
-                and started_at is not None
-                and entry.started_at is not None
-                and abs(started_at - entry.started_at) <= _START_TOLERANCE_S
-            ):
-                confirmed.append(entry)
-            elif alive(entry.pid):
+            # A different uid or command tail proves the original process exited and the PID was reused.
+            if uid != my_uid or not _command_matches(command, entry):
+                continue
+            if group == entry.pid and started_at is not None:
+                if entry.started_at is not None and abs(started_at - entry.started_at) <= _START_TOLERANCE_S:
+                    confirmed.append(entry)
+                    continue
+                if (
+                    entry.started_at is None
+                    and -_RECOVERY_BEFORE_S <= started_at - entry.recorded_at <= _RECOVERY_AFTER_S
+                ):
+                    repaired = OwnedProcess(**{**asdict(entry), "started_at": started_at})
+                    confirmed.append(repaired)
+                    recovered.append((entry, repaired))
+                    continue
+            if alive(entry.pid):
                 unclear_live.append(entry)
+        return confirmed, unclear_live, recovered
+
+    @classmethod
+    def _classify(cls, entries: list[OwnedProcess]) -> tuple[list[OwnedProcess], list[OwnedProcess]]:
+        confirmed, unclear_live, _recovered = cls._classify_entries(entries)
         return confirmed, unclear_live
 
     @classmethod
@@ -243,43 +300,54 @@ class ProcessLedger:
 
     def stop(self, entry: OwnedProcess) -> bool:
         """End one process group, checking again before each signal; False if it is still there."""
+        current = entry
         for signum, wait_s in ((signal.SIGTERM, _TERM_WAIT_S), (signal.SIGKILL, _KILL_WAIT_S)):
-            confirmed, unclear_live = self._classify([entry])
+            confirmed, unclear_live, recovered = self._classify_entries([current])
+            if recovered:
+                self._persist_recovered(recovered)
+                current = confirmed[0]
             if not confirmed:
                 if unclear_live:
                     _LOG.warning(
-                        "process identity unconfirmed, leaving untouched: name=%s pid=%s", entry.name, entry.pid
+                        "process identity unconfirmed, leaving untouched: name=%s pid=%s", current.name, current.pid
                     )
                     return False
                 break
             try:
-                os.killpg(int(entry.pid or 0), signum)
+                os.killpg(int(current.pid or 0), signum)
             except ProcessLookupError:
                 break
             except OSError as exc:
-                _LOG.warning("signal failed: name=%s pid=%s error=%s", entry.name, entry.pid, type(exc).__name__)
+                _LOG.warning("signal failed: name=%s pid=%s error=%s", current.name, current.pid, type(exc).__name__)
                 return False
             deadline = time.monotonic() + wait_s
             while time.monotonic() < deadline:
-                confirmed, unclear_live = self._classify([entry])
+                confirmed, unclear_live, recovered = self._classify_entries([current])
+                if recovered:
+                    self._persist_recovered(recovered)
+                    current = confirmed[0]
                 if not confirmed:
                     if unclear_live:
                         return False
                     break
                 time.sleep(0.2)
-        confirmed, unclear_live = self._classify([entry])
+        confirmed, unclear_live, recovered = self._classify_entries([current])
+        if recovered:
+            self._persist_recovered(recovered)
+            current = confirmed[0]
         if confirmed or unclear_live:
             return False
-        self.discard(entry)
+        self.discard(current)
         return True
 
     def tidy(self) -> None:
-        """Drop only entries confirmed gone; keep unconfirmed live entries for later checks."""
+        """Drop entries confirmed gone or reused; keep unconfirmed live entries and persist recovered start times."""
         with self._lock:
             entries = self.read()
-            confirmed, unclear_live = self._classify(entries)
-            keep_ids = {id(item) for item in confirmed} | {id(item) for item in unclear_live}
-            kept = [entry for entry in entries if id(entry) in keep_ids]
+            confirmed, unclear_live, recovered = self._classify_entries(entries)
+            replacements = dict(recovered)
+            keep_entries = {replacements.get(item, item) for item in unclear_live} | set(confirmed)
+            kept = [replacements.get(entry, entry) for entry in entries if replacements.get(entry, entry) in keep_entries]
             if kept != entries:
                 self._write(kept)
 

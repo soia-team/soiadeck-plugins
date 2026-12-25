@@ -7,11 +7,15 @@ sent only while the process on its port is the one serving that model.
 
 from __future__ import annotations
 
+import ctypes
 import http.client
 import json
 import logging
 import os
 import re
+import socket
+import struct
+import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -31,6 +35,19 @@ _IDENTITY_TTL_S = 10.0
 _UNREADABLE_RETRIES = 1
 _RETRY_BACKOFF_S = 0.2
 _LEDGER_NAME = "owned-processes.json"
+_PROC_PIDLISTFDS = 1
+_PROC_PIDFDSOCKETINFO = 3
+_PROX_FDTYPE_SOCKET = 2
+_SOCKINFO_TCP = 2
+_TSI_S_LISTEN = 1
+_AF_INET = 2
+_AF_INET6 = 30
+_FDINFO_SIZE = 8
+_SOCKINFO_SIZE = 792
+_MAX_FD_BUFFER_BYTES = 4 * 1024 * 1024
+_LIBPROC_LOCK = threading.Lock()
+_LIBPROC_LOADED = False
+_LIBPROC = None
 # Request fields that make an inference server load something besides its model.
 _LOADING_FIELDS = ("draft_model", "adapters", "adapter", "adapter_path", "model_path")
 _MODULE = re.compile(r"^\S*python[\d.]*(?:\s+-[A-Za-z]+)*?\s+-m\s+\S+", re.IGNORECASE)
@@ -112,6 +129,62 @@ def _pid_live_in_group(pid: int, pgid: int) -> bool:
         return False
 
 
+def _load_libproc():
+    global _LIBPROC_LOADED, _LIBPROC
+    if _LIBPROC_LOADED:
+        return _LIBPROC
+    with _LIBPROC_LOCK:
+        if _LIBPROC_LOADED:
+            return _LIBPROC
+        if sys.platform == "darwin":
+            try:
+                lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+                lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+                lib.proc_pidinfo.restype = ctypes.c_int
+                lib.proc_pidfdinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+                lib.proc_pidfdinfo.restype = ctypes.c_int
+                _LIBPROC = lib
+            except OSError:
+                _LIBPROC = None
+        _LIBPROC_LOADED = True
+        return _LIBPROC
+
+
+def _pid_listening_on_port(pid: int, port: int) -> bool:
+    """Confirm without subprocesses that pid still owns a TCP LISTEN socket on port; fail closed."""
+    lib = _load_libproc()
+    if lib is None or pid <= 0 or not (0 < port < 65536):
+        return False
+    try:
+        needed = lib.proc_pidinfo(pid, _PROC_PIDLISTFDS, 0, None, 0)
+        if needed <= 0:
+            return False
+        buf_size = min(needed + 64 * _FDINFO_SIZE, _MAX_FD_BUFFER_BYTES)
+        buf = ctypes.create_string_buffer(buf_size)
+        actual = lib.proc_pidinfo(pid, _PROC_PIDLISTFDS, 0, buf, buf_size)
+        if actual <= 0:
+            return False
+        sbuf = ctypes.create_string_buffer(_SOCKINFO_SIZE)
+        raw = buf.raw[:actual]
+        for off in range(0, len(raw) - _FDINFO_SIZE + 1, _FDINFO_SIZE):
+            fd, fdtype = struct.unpack_from("=iI", raw, off)
+            if fdtype != _PROX_FDTYPE_SOCKET:
+                continue
+            if lib.proc_pidfdinfo(pid, fd, _PROC_PIDFDSOCKETINFO, sbuf, _SOCKINFO_SIZE) != _SOCKINFO_SIZE:
+                continue
+            sraw = sbuf.raw
+            family = struct.unpack_from("=i", sraw, 184)[0]
+            kind = struct.unpack_from("=i", sraw, 256)[0]
+            lport_raw = struct.unpack_from("=i", sraw, 268)[0]
+            state = struct.unpack_from("=i", sraw, 344)[0]
+            if family in (_AF_INET, _AF_INET6) and kind == _SOCKINFO_TCP and state == _TSI_S_LISTEN:
+                if socket.ntohs(lport_raw & 0xFFFF) == port:
+                    return True
+    except (OSError, ValueError, struct.error, ctypes.ArgumentError):
+        return False
+    return False
+
+
 def _read_process_table(pids: list[int]) -> dict[int, tuple[int, int | None, str]]:
     """Return pid -> (pgid, started_at, command) or raise RuntimeUnreadableError."""
     code, out = run_rc(
@@ -134,7 +207,7 @@ class ModelUpstream:
         self._serve = serve
         self._lock = lock
         self._guard = guard
-        self._ledger_path = lock._path.parent / _LEDGER_NAME
+        self._ledger_path = lock.data_dir / _LEDGER_NAME
         self._cache_lock = threading.Lock()
         self._cache: dict[tuple[str, int, str, str | None], _IdentityEntry] = {}
         self._probe_locks: dict[tuple[str, int, str, str | None], threading.Lock] = {}
@@ -166,7 +239,10 @@ class ModelUpstream:
         if time.monotonic() - entry.verified_at >= _IDENTITY_TTL_S or entry.ledger_sig != ledger_sig:
             self._invalidate_key(key)
             return False
-        if not entry.holders or not all(_pid_live_in_group(pid, pgid) for pid, pgid, _started in entry.holders):
+        if not entry.holders or not all(
+            _pid_live_in_group(pid, pgid) and _pid_listening_on_port(pid, key[1])
+            for pid, pgid, _started in entry.holders
+        ):
             self._invalidate_key(key)
             return False
         return True
