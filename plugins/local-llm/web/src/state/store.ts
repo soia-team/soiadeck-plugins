@@ -34,47 +34,157 @@ export function cacheInvalidate(prefix: readonly CacheKeySegment[]): Promise<voi
 export interface Slot<T> {
   data: T | null;
   error: string | null;
+  errorCause?: unknown;
   loading: boolean;
   updatedAt: number | null;
 }
 
-const empty = (): Slot<ModelsResponse> => ({ data: null, error: null, loading: true, updatedAt: null });
+const empty = (): Slot<ModelsResponse> => ({
+  data: null,
+  error: null,
+  errorCause: null,
+  loading: true,
+  updatedAt: null,
+});
 
 export const modelsStore = createStore<Slot<ModelsResponse>>(empty());
 
 const modelsRequest = createLatestRequest<ModelsResponse>();
+let modelsInFlight = false;
 
 export const refreshModels = async (force = false): Promise<boolean> => {
-  const result = await modelsRequest.run(
-    () =>
-      cacheLoad<ModelsResponse>(
-        force ? ["models", "refresh"] : ["models"],
-        apiPath("/models"),
-        force ? { refresh: 1 } : undefined,
-      ),
-    (outcome) => {
-      if (outcome.status === "success") {
-        modelsStore.set({ data: outcome.value, error: null, loading: false, updatedAt: Date.now() });
-      } else {
-        modelsStore.set({ ...modelsStore.get(), error: (outcome.error as Error).message, loading: false });
-      }
-    },
-  );
-  return result.status === "success";
+  const previous = modelsStore.get();
+  modelsInFlight = true;
+  try {
+    const result = await modelsRequest.run(
+      async () => {
+        if (force || previous.error !== null) await cacheInvalidate(["models"]);
+        return cacheLoad<ModelsResponse>(
+          force ? ["models", "refresh"] : ["models"],
+          apiPath("/models"),
+          force ? { refresh: 1 } : undefined,
+        );
+      },
+      (outcome) => {
+        if (outcome.status === "success") {
+          modelsStore.set({
+            data: outcome.value,
+            error: null,
+            errorCause: null,
+            loading: false,
+            updatedAt: Date.now(),
+          });
+        } else {
+          modelsStore.set({
+            ...modelsStore.get(),
+            error: (outcome.error as Error).message,
+            errorCause: outcome.error,
+            loading: false,
+          });
+        }
+      },
+    );
+    return result.status === "success";
+  } finally {
+    modelsInFlight = false;
+  }
 };
 
-export const cancelModelsRefresh = (): void => modelsRequest.cancel();
+export const retryModels = async (): Promise<boolean> => {
+  const previous = modelsStore.get();
+  modelsStore.set({ ...previous, loading: previous.data === null, error: null, errorCause: null });
+  await cacheInvalidate(["models"]).catch(() => undefined);
+  return refreshModels(false);
+};
+
+export const cancelModelsRefresh = (): void => {
+  modelsInFlight = false;
+  modelsRequest.cancel();
+};
+
+export const MODELS_POLL_INTERVAL_MS = 5_000;
 
 const modelsViewers = createStore(0);
+let modelsPollTimer: ReturnType<typeof setTimeout> | null = null;
+let modelsPollGeneration = 0;
+let modelsVisibilityListening = false;
+
+const isDocumentHidden = (): boolean => typeof document !== "undefined" && document.hidden;
+
+function clearModelsPollTimer(): void {
+  if (modelsPollTimer !== null) {
+    clearTimeout(modelsPollTimer);
+    modelsPollTimer = null;
+  }
+}
+
+function scheduleModelsPoll(generation: number): void {
+  if (generation !== modelsPollGeneration || modelsViewers.get() <= 0 || isDocumentHidden()) return;
+  clearModelsPollTimer();
+  modelsPollTimer = setTimeout(() => {
+    modelsPollTimer = null;
+    void runModelsPoll(generation);
+  }, MODELS_POLL_INTERVAL_MS);
+}
+
+async function runModelsPoll(generation: number): Promise<void> {
+  if (generation !== modelsPollGeneration || modelsViewers.get() <= 0 || isDocumentHidden()) return;
+  if (!modelsInFlight) {
+    await refreshModels(false);
+  }
+  scheduleModelsPoll(generation);
+}
+
+function onModelsVisibilityChange(): void {
+  if (isDocumentHidden()) {
+    modelsPollGeneration += 1;
+    clearModelsPollTimer();
+    return;
+  }
+  if (modelsViewers.get() > 0) {
+    const generation = ++modelsPollGeneration;
+    clearModelsPollTimer();
+    void runModelsPoll(generation);
+  }
+}
+
+function startModelsPolling(): void {
+  if (typeof document !== "undefined" && !modelsVisibilityListening) {
+    document.addEventListener("visibilitychange", onModelsVisibilityChange);
+    modelsVisibilityListening = true;
+  }
+  const generation = ++modelsPollGeneration;
+  clearModelsPollTimer();
+  if (!isDocumentHidden()) {
+    void runModelsPoll(generation);
+  }
+}
+
+function stopModelsPolling(): void {
+  modelsPollGeneration += 1;
+  clearModelsPollTimer();
+  if (typeof document !== "undefined" && modelsVisibilityListening) {
+    document.removeEventListener("visibilitychange", onModelsVisibilityChange);
+    modelsVisibilityListening = false;
+  }
+  cancelModelsRefresh();
+}
 
 export const modelsViewerCount = (): number => modelsViewers.get();
 
 export const subscribeModelsViewers = (listener: () => void): (() => void) => modelsViewers.subscribe(listener);
 
+/** Keeps the model list fresh while any view is mounted and visible; stops all timers when hidden or unmounted. */
 export function useModelsSlot(): Slot<ModelsResponse> {
   useEffect(() => {
-    modelsViewers.set((count) => count + 1);
-    return () => modelsViewers.set((count) => Math.max(0, count - 1));
+    const previous = modelsViewers.get();
+    modelsViewers.set(previous + 1);
+    if (previous === 0) startModelsPolling();
+    return () => {
+      const next = Math.max(0, modelsViewers.get() - 1);
+      modelsViewers.set(next);
+      if (next === 0) stopModelsPolling();
+    };
   }, []);
   return useStore(modelsStore);
 }
@@ -103,14 +213,20 @@ const enginesRequest = createLatestRequest<EnginesResponse>();
 
 export async function refreshEngines(refresh = false): Promise<boolean> {
   const previous = enginesStore.get();
-  enginesStore.set({ ...previous, loading: previous.data === null });
+  enginesStore.set({
+    ...previous,
+    loading: previous.data === null,
+    error: previous.data === null ? null : previous.error,
+  });
   const result = await enginesRequest.run(
-    () =>
-      cacheLoad<EnginesResponse>(
+    async () => {
+      if (refresh || previous.error !== null) await cacheInvalidate(["engines", "list"]);
+      return cacheLoad<EnginesResponse>(
         refresh ? ["engines", "list", "refresh"] : ["engines", "list"],
         apiPath("/engines"),
         refresh ? { refresh: 1 } : undefined,
-      ),
+      );
+    },
     (outcome) => {
       if (outcome.status === "success") {
         enginesStore.set({ data: outcome.value, error: null, loading: false, updatedAt: Date.now() });

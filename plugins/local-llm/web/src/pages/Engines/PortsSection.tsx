@@ -28,6 +28,7 @@ import {
 import { spacingVars } from "@soiadeck/ui-system-ts/tokens.stylex";
 import type { PortOccupant, PortRole, SettingsResponse } from "@soiadeck/client-sdk-ts/types";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { usePluginMessages } from "../../i18n";
 import {
   localizePortOwner,
@@ -515,6 +516,7 @@ export function PortsBand({ services }: { services: ReactNode }) {
         <Card padded={false} data-testid="ports-card">
           <CardHead density="flush" icon="plug" title={t("local-llm.ports.section")} />
           <VStack gap={2} xstyle={styles.bodyPad}>
+            <SlowLoadingBanner loading onRetry={refreshSettings} testId="ports-slow-banner" />
             <Skeleton w="100%" h={42} />
             <Skeleton w="100%" h={42} />
             <Skeleton w="100%" h={42} />

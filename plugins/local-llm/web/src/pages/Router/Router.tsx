@@ -10,6 +10,7 @@ import {
   VStack,
 } from "@soiadeck/ui-system-ts";
 import { llmTabsRow } from "../../components/llm-navigation";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { useLlmPageTabs } from "../../hooks/use-llm-navigation";
 import { ROUTER_STATE_UNAVAILABLE_ERROR, useRouterController } from "../../hooks/use-router-controller";
 import { usePluginMessages } from "../../i18n";
@@ -51,7 +52,10 @@ export function Router() {
         )}
 
         {ctrl.loading && !r ? (
-          <RouterSkeleton />
+          <VStack gap={3} minWidthZero>
+            <SlowLoadingBanner loading onRetry={ctrl.refresh} testId="router-slow-banner" />
+            <RouterSkeleton />
+          </VStack>
         ) : !r ? (
           <ErrorCodeNotice error={ctrl.slotError ?? ROUTER_STATE_UNAVAILABLE_ERROR} onRetry={ctrl.refresh} />
         ) : (

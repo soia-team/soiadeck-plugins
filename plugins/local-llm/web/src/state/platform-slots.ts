@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { createStore, useStore } from "@soiadeck/cache-core-ts";
+import { ApiError } from "@soiadeck/client-sdk-ts";
 import type { Machine, RouterInfo, SettingsResponse } from "@soiadeck/client-sdk-ts/types";
 import { apiPath } from "../api/plugin";
 import { cacheInvalidate, cacheLoad } from "./store";
@@ -48,12 +49,17 @@ const routerStore = createStore<PlatformSlotSnapshot<RouterInfo>>({
 
 /** The gateway belongs to this plugin, so its snapshot is read from the plugin, not from the Host. */
 async function refreshRouter(): Promise<void> {
+  const previous = routerStore.get();
+  if (previous.data === null) {
+    routerStore.set({ ...previous, loading: true, error: null });
+  }
   try {
     await cacheInvalidate(["gateway"]);
     const data = await cacheLoad<RouterInfo>(["gateway"], apiPath("/gateway"));
     routerStore.set({ data, error: null, loading: false, updatedAt: Date.now() });
   } catch (error) {
-    routerStore.set({ ...routerStore.get(), error: (error as Error).message, loading: false });
+    const message = error instanceof ApiError && error.code ? error.code : (error as Error).message;
+    routerStore.set({ ...routerStore.get(), error: message, loading: false });
   }
 }
 

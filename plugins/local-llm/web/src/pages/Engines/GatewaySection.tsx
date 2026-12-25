@@ -22,6 +22,7 @@ import {
 import type { KeyValueItem } from "@soiadeck/ui-system-ts";
 import type { RouterBindings, RouterInfo } from "@soiadeck/client-sdk-ts/types";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
+import { SlowLoadingBanner } from "../../components/SlowLoadingBanner";
 import { usePluginMessages } from "../../i18n";
 import {
   localizeGatewayActionNote,
@@ -436,11 +437,14 @@ export function GatewaySection() {
     return (
       <Card data-testid="gateway-section">
         <CardHead icon="gateway" title={t("local-llm.gateway.section")} sub={t("local-llm.gateway.subtitle")} />
-        <Grid xstyle={styles.columns}>
-          <Skeleton w="100%" h={140} />
-          <Skeleton w="100%" h={140} />
-          <Skeleton w="100%" h={140} />
-        </Grid>
+        <VStack gap={3} minWidthZero>
+          <SlowLoadingBanner loading onRetry={refreshRouter} testId="gateway-slow-banner" />
+          <Grid xstyle={styles.columns}>
+            <Skeleton w="100%" h={140} />
+            <Skeleton w="100%" h={140} />
+            <Skeleton w="100%" h={140} />
+          </Grid>
+        </VStack>
       </Card>
     );
   }

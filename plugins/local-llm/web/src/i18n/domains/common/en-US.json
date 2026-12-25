@@ -4,6 +4,9 @@
   "locale": "en-US",
   "messages": {
     "local-llm.common.list-separator": ", ",
+    "local-llm.common.loading-slow.description": "Local model service status has not returned yet. Wait a moment or retry.",
+    "local-llm.common.loading-slow.retry": "Retry",
+    "local-llm.common.loading-slow.title": "Taking longer than usual",
     "local-llm.common.period": ".",
     "local-llm.services.empty": "No service entries in the config file yet.",
     "local-llm.services.engine": "Engine",

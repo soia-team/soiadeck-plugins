@@ -4,6 +4,9 @@
   "locale": "zh-TW",
   "messages": {
     "local-llm.common.list-separator": "、",
+    "local-llm.common.loading-slow.description": "取得本機模型服務狀態尚未返回，可繼續等待或點擊重試。",
+    "local-llm.common.loading-slow.retry": "重試",
+    "local-llm.common.loading-slow.title": "載入耗時較長",
     "local-llm.common.period": "。",
     "local-llm.services.empty": "設定檔裡還沒有服務項目。",
     "local-llm.services.engine": "引擎",

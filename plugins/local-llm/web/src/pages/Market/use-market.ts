@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useLlmPageTabs } from "../../hooks/use-llm-navigation";
 import { usePluginMessages } from "../../i18n";
+import { cacheInvalidate } from "../../cache/host";
 import { go } from "../../state/host-router";
 import type {
   MarketMachine,
@@ -223,6 +224,11 @@ export function useMarket(
     }
   }
 
+  async function retrySearch() {
+    await cacheInvalidate(["market", "search"]).catch(() => undefined);
+    return search(true);
+  }
+
   const lastQ = useRef(filters.q);
   useEffect(() => {
     const typed = lastQ.current !== filters.q;
@@ -312,6 +318,7 @@ export function useMarket(
     err,
     taskOpts,
     search,
+    retrySearch,
     goPage,
     openDetailPage,
     ...taskState,

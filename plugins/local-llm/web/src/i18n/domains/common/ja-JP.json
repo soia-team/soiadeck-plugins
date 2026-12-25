@@ -4,6 +4,9 @@
   "locale": "ja-JP",
   "messages": {
     "local-llm.common.list-separator": "、",
+    "local-llm.common.loading-slow.description": "ローカルモデルサービスの状態がまだ返っていません。しばらく待つか再試行してください。",
+    "local-llm.common.loading-slow.retry": "再試行",
+    "local-llm.common.loading-slow.title": "読み込みに時間がかかっています",
     "local-llm.common.period": "。",
     "local-llm.services.empty": "設定ファイルにサービス項目がまだありません。",
     "local-llm.services.engine": "エンジン",

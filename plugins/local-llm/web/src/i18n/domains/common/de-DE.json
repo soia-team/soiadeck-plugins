@@ -4,6 +4,9 @@
   "locale": "de-DE",
   "messages": {
     "local-llm.common.list-separator": ", ",
+    "local-llm.common.loading-slow.description": "Der Status des lokalen Modelldienstes liegt noch nicht vor. Bitte warten Sie einen Moment oder versuchen Sie es erneut.",
+    "local-llm.common.loading-slow.retry": "Erneut versuchen",
+    "local-llm.common.loading-slow.title": "Laden dauert länger als üblich",
     "local-llm.common.period": ".",
     "local-llm.services.empty": "In der Konfigurationsdatei gibt es noch keine Service-Einträge.",
     "local-llm.services.engine": "Engine",
