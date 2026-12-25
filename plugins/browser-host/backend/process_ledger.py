@@ -178,12 +178,16 @@ def _parse_entry(raw: object) -> LedgerProcessEntry | None:
     )
 
 
-def _matches_live_row(entry: LedgerProcessEntry, row: _LiveProcessRow) -> bool:
+def _matches_live_row(
+    entry: LedgerProcessEntry, row: _LiveProcessRow, *, require_orphan: bool = False
+) -> bool:
     if row.zombie:
         return False
     if row.uid != os.getuid():
         return False
     if row.pgid != row.pid:
+        return False
+    if require_orphan and row.ppid != 1:
         return False
     if row.pid in (1, os.getpid(), os.getppid(), os.getpgid(0)):
         return False
@@ -269,7 +273,7 @@ class BrowserProcessLedger:
         pid: int,
         argv: list[str] | tuple[str, ...],
         *,
-        name: str = BROWSER_ENTRY_NAME,
+        name: str | None = None,
     ) -> LedgerProcessEntry | None:
         """Record a started Chromium process group leader with its exact start time and argv tail."""
         if not isinstance(pid, int) or pid <= 0:
@@ -277,12 +281,13 @@ class BrowserProcessLedger:
         tail = argument_tail(argv)
         if not tail:
             return None
+        entry_name = name or f"{BROWSER_ENTRY_NAME}-{os.getpid()}"
         started_at = process_started_at(pid)
         if started_at is None:
             _LOG.warning("browser ledger skip record: pid=%d reason=start_time_unreadable", pid)
             return None
         entry = LedgerProcessEntry(
-            name=name,
+            name=entry_name,
             role=ROLE_BROWSER,
             pid=pid,
             started_at=started_at,
@@ -296,7 +301,7 @@ class BrowserProcessLedger:
                 [
                     row
                     for row in rows
-                    if not (row.get("role") == ROLE_BROWSER and row.get("name") == name)
+                    if not (row.get("role") == ROLE_BROWSER and row.get("name") == entry_name)
                 ]
                 if ok
                 else []
@@ -309,16 +314,19 @@ class BrowserProcessLedger:
                 return None
         return entry
 
-    def clear_browser_process(self, *, pid: int | None = None, name: str = BROWSER_ENTRY_NAME) -> None:
-        """Remove a closed browser process record while keeping other roles intact."""
+    def clear_browser_process(self, *, pid: int | None = None, name: str | None = None) -> None:
+        """Remove a closed browser process record while keeping other plugins' entries intact."""
         with self._lock:
             rows, ok = self._read_raw_document()
             if not ok or not rows:
                 return
             kept: list[dict[str, Any]] = []
             for row in rows:
-                if row.get("role") == ROLE_BROWSER and row.get("name") == name:
-                    if pid is None or row.get("pid") == pid:
+                if row.get("role") == ROLE_BROWSER:
+                    if pid is not None and row.get("pid") == pid:
+                        if name is None or row.get("name") == name:
+                            continue
+                    elif pid is None and name is not None and row.get("name") == name:
                         continue
                 kept.append(row)
             if len(kept) == len(rows):
@@ -329,7 +337,7 @@ class BrowserProcessLedger:
                 _LOG.warning("browser ledger clear failed: error=%s", type(exc).__name__)
 
     def cleanup_stale_browser_processes(self, *, grace_s: float = 2.0) -> int:
-        """Stop verified stale browser process groups recorded in the ledger; never touch unverified PIDs."""
+        """Stop verified orphaned browser process groups recorded in the ledger; never touch live-parent or unverified PIDs."""
         with self._lock:
             if not self._path.exists():
                 _LOG.info("browser ledger absent; skipping stale cleanup")
@@ -347,13 +355,14 @@ class BrowserProcessLedger:
             if row is None or row.zombie:
                 self.clear_browser_process(pid=entry.pid, name=entry.name)
                 continue
-            if _matches_live_row(entry, row):
+            if _matches_live_row(entry, row, require_orphan=True):
                 verified.append(entry)
             else:
                 _LOG.warning(
-                    "browser ledger mismatch, skipping process: name=%s pid=%d",
+                    "browser ledger mismatch or live parent, skipping process: name=%s pid=%d ppid=%d",
                     entry.name,
                     entry.pid,
+                    row.ppid,
                 )
         if not verified:
             return 0
@@ -372,14 +381,14 @@ class BrowserProcessLedger:
             if rows_now is None:
                 return 0
             remaining = [
-                e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r)
+                e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
             ]
         if remaining:
             rows_now = read_live_processes([e.pid for e in remaining])
             if rows_now is not None:
                 for entry in remaining:
                     row = rows_now.get(entry.pid)
-                    if row is not None and _matches_live_row(entry, row):
+                    if row is not None and _matches_live_row(entry, row, require_orphan=True):
                         try:
                             os.killpg(entry.pid, signal.SIGKILL)
                         except OSError:
@@ -391,7 +400,7 @@ class BrowserProcessLedger:
                 if rows_now is None:
                     break
                 remaining = [
-                    e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r)
+                    e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
                 ]
         stopped_count = 0
         remaining_pids = {e.pid for e in remaining}
