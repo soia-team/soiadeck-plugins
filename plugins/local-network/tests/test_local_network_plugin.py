@@ -32,7 +32,7 @@ class _FakeRunner(CommandRunner):
         self._bytes_out = 500
 
     def run_rc(self, cmd, *, timeout: float = 10.0) -> tuple[int, str]:
-        prog = cmd[0]
+        prog = cmd[0] if cmd[0] in ("/usr/bin/nettop", "/bin/ps") else os.path.basename(cmd[0])
         if prog == "route":
             return 0, "   interface: en0\n"
         if prog == "netstat":
@@ -117,7 +117,7 @@ class LocalNetworkPluginTest(unittest.TestCase):
             self.assertTrue(apps["db"])
 
             hist = svc.history_network(hours=24)
-            self.assertEqual(hist["count"], 2)
+            self.assertEqual(hist["samples"], 2)
 
             app_hist = svc.apps_history(days=7)
             self.assertTrue(app_hist["db"])

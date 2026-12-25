@@ -427,5 +427,6 @@ class NetAppsTracker:
                 "legend": NET_APPS_LEGEND,
                 "region_legend": NET_APPS_REGION_LEGEND,
                 "geo_note": geo_note,
+                "geo_note_code": "ready" if geo_status.get("ready") else "missing",
                 "db": True,
             }

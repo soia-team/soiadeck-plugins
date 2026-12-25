@@ -1,0 +1,104 @@
+{
+  "schema": "soiadeck.error-code-declaration/1",
+  "namespace": {
+    "prefix": "NET",
+    "layer": "plugin",
+    "status": "active",
+    "subspaces": [
+      {
+        "family_range": [
+          10,
+          99
+        ],
+        "number_space": [
+          1000,
+          9998
+        ],
+        "owner": "local-network",
+        "fallback_code": "NET-9999"
+      }
+    ]
+  },
+  "entries": [
+    {
+      "code": "local-network.sampling_pending",
+      "display_code": "NET-1001",
+      "owner": "local-network",
+      "message_key": "local-network.error.sampling_pending",
+      "semantic_summary": "Network sampling has not completed yet",
+      "status": "active"
+    },
+    {
+      "code": "local-network.interface_unavailable",
+      "display_code": "NET-1002",
+      "owner": "local-network",
+      "message_key": "local-network.error.interface_unavailable",
+      "semantic_summary": "Default network interface cannot be found",
+      "status": "active"
+    },
+    {
+      "code": "local-network.counters_unavailable",
+      "display_code": "NET-1003",
+      "owner": "local-network",
+      "message_key": "local-network.error.counters_unavailable",
+      "semantic_summary": "Network interface byte counters cannot be read",
+      "status": "active"
+    },
+    {
+      "code": "local-network.sampling_failed",
+      "display_code": "NET-1004",
+      "owner": "local-network",
+      "message_key": "local-network.error.sampling_failed",
+      "semantic_summary": "Network sampling failed",
+      "status": "active"
+    },
+    {
+      "code": "local-network.apps_sampling_pending",
+      "display_code": "NET-1101",
+      "owner": "local-network",
+      "message_key": "local-network.error.apps_sampling_pending",
+      "semantic_summary": "Application traffic sampling has not completed yet",
+      "status": "active"
+    },
+    {
+      "code": "local-network.apps_collection_failed",
+      "display_code": "NET-1102",
+      "owner": "local-network",
+      "message_key": "local-network.error.apps_collection_failed",
+      "semantic_summary": "Application traffic collection failed",
+      "status": "active"
+    },
+    {
+      "code": "local-network.apps_module_unavailable",
+      "display_code": "NET-1103",
+      "owner": "local-network",
+      "message_key": "local-network.error.apps_module_unavailable",
+      "semantic_summary": "Application traffic module is unavailable",
+      "status": "active"
+    },
+    {
+      "code": "local-network.app_history_unavailable",
+      "display_code": "NET-1201",
+      "owner": "local-network",
+      "message_key": "local-network.error.app_history_unavailable",
+      "semantic_summary": "Application traffic history storage is unavailable",
+      "status": "active"
+    },
+    {
+      "code": "local-network.history_unavailable",
+      "display_code": "NET-1202",
+      "owner": "local-network",
+      "message_key": "local-network.error.history_unavailable",
+      "semantic_summary": "Network history storage is unavailable",
+      "status": "active"
+    },
+    {
+      "code": "local-network.probe_failed",
+      "display_code": "NET-1301",
+      "owner": "local-network",
+      "message_key": "local-network.error.probe_failed",
+      "semantic_summary": "A connectivity probe did not complete",
+      "status": "active"
+    }
+  ]
+}

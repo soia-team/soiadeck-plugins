@@ -1,0 +1,192 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "args": {
+    "local-network.network.apps.extra": [
+      "day",
+      "bytes",
+      "seconds",
+      "rounds"
+    ],
+    "local-network.network.apps.geo_age": [
+      "years"
+    ],
+    "local-network.network.apps.geo_bar_label": [
+      "cn",
+      "ov",
+      "unknown"
+    ],
+    "local-network.network.apps.geo_seg_title": [
+      "label",
+      "bytes",
+      "desc"
+    ],
+    "local-network.network.apps.hist_bar_title": [
+      "cn",
+      "ov",
+      "unknown"
+    ],
+    "local-network.network.apps.hist_since": [
+      "since"
+    ],
+    "local-network.network.apps.scope_truncated": [
+      "total",
+      "shown"
+    ],
+    "local-network.network.apps.via_ifaces": [
+      "ifaces"
+    ],
+    "local-network.network.fail.extra": [
+      "count"
+    ],
+    "local-network.network.head.latency": [
+      "ms"
+    ],
+    "local-network.network.head.probe": [
+      "ok",
+      "total"
+    ],
+    "local-network.network.head.probe_age": [
+      "seconds"
+    ],
+    "local-network.network.head.route": [
+      "iface"
+    ],
+    "local-network.network.iface.count": [
+      "count"
+    ],
+    "local-network.network.iface.note_multi": [
+      "count"
+    ],
+    "local-network.network.iface.today_wan_value": [
+      "down",
+      "up"
+    ],
+    "local-network.network.insight.bad_line": [
+      "names"
+    ],
+    "local-network.network.insight.seconds_ago": [
+      "seconds"
+    ],
+    "local-network.network.insight.spike_line": [
+      "minutes",
+      "rate"
+    ],
+    "local-network.network.insight.top_line": [
+      "app",
+      "percent"
+    ],
+    "local-network.network.latency.buckets": [
+      "count"
+    ],
+    "local-network.network.latency.jitter_title": [
+      "avg",
+      "samples"
+    ],
+    "local-network.network.latency.live_empty": [
+      "value"
+    ],
+    "local-network.network.live.buckets": [
+      "seconds",
+      "count"
+    ],
+    "local-network.network.live.every_seconds": [
+      "seconds"
+    ],
+    "local-network.network.live.window": [
+      "minutes",
+      "count"
+    ],
+    "local-network.network.metric.current_rate": [
+      "rate"
+    ],
+    "local-network.network.metric.reach_sub": [
+      "count"
+    ],
+    "local-network.network.metric.wan_sub": [
+      "iface"
+    ],
+    "local-network.network.now.all_ok": [
+      "total"
+    ],
+    "local-network.network.now.bad_targets": [
+      "names"
+    ],
+    "local-network.network.now.probed_ago": [
+      "seconds"
+    ],
+    "local-network.network.now.range_avg": [
+      "ms"
+    ],
+    "local-network.network.panel.dest_title": [
+      "app"
+    ],
+    "local-network.network.panel.dest_top": [
+      "name",
+      "percent"
+    ],
+    "local-network.network.panel.of_wan": [
+      "percent"
+    ],
+    "local-network.network.panel.today": [
+      "bytes"
+    ],
+    "local-network.network.probe.head_age": [
+      "seconds"
+    ],
+    "local-network.network.probe.idle_summary_desc": [
+      "ok",
+      "total"
+    ],
+    "local-network.network.probe.plan_v_requests": [
+      "count"
+    ],
+    "local-network.network.probe.plan_v_traffic": [
+      "kb",
+      "abroad"
+    ],
+    "local-network.network.probe.result_bad": [
+      "names"
+    ],
+    "local-network.network.probe.result_ok": [
+      "ok",
+      "total"
+    ],
+    "local-network.network.rate.buckets": [
+      "seconds",
+      "count"
+    ],
+    "local-network.network.rate.every_seconds": [
+      "seconds"
+    ],
+    "local-network.network.rate.note_live": [
+      "minutes",
+      "count"
+    ],
+    "local-network.network.rate.since": [
+      "time"
+    ],
+    "local-network.network.rate.title_history": [
+      "range"
+    ],
+    "local-network.network.rate.title_live": [
+      "range"
+    ],
+    "local-network.network.refresh.failed": [
+      "message"
+    ],
+    "local-network.network.refresh.last-at": [
+      "time"
+    ],
+    "local-network.network.region.tooltip": [
+      "name",
+      "iso",
+      "bytes"
+    ],
+    "local-network.network.verdict.why": [
+      "jitter",
+      "avg",
+      "percent"
+    ]
+  }
+}

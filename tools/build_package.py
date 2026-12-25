@@ -12,9 +12,15 @@ import sys
 import tempfile
 import zipfile
 
+from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, WEB_DIST_FILES, WEB_ENTRY
+from web_bundle import check_build, dist_digests, source_digest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 EXCLUDED_TOP_DIRS = {"tests", "__pycache__", ".pytest_cache"}
+# Of web/, only the built UI ships; its sources and lock file stay in the repository.
+WEB_PACKAGE_PATHS = {f"web/dist/{name}" for name in (*WEB_DIST_FILES, BUILD_INFO)}
+SKIPPED_DIRS = {"__pycache__", ".pytest_cache", "node_modules"}
 EXCLUDED_FILENAMES = {".DS_Store", "checksums.txt", "signed-inventory.json", "release-metadata.json"}
 FORBIDDEN_SUFFIXES = (".zip", ".key", ".pem", ".priv", ".p8", ".pyc", ".pyo")
 
@@ -48,14 +54,30 @@ def _is_excluded(rel_parts: tuple[str, ...]) -> bool:
     return False
 
 
+def _declares_web(plugin_dir: Path) -> bool:
+    manifest_path = plugin_dir / "soiadeck-plugin.json"
+    if not manifest_path.is_file():
+        return False
+    entrypoints = json.loads(manifest_path.read_text(encoding="utf-8")).get("entrypoints")
+    entry = entrypoints.get("web") if isinstance(entrypoints, dict) else None
+    if not entry:
+        return False
+    if entry != WEB_ENTRY:
+        raise ValueError(f"entrypoints.web must be {WEB_ENTRY}")
+    return True
+
+
 def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
     if not plugin_dir.is_dir():
         raise ValueError(f"Plugin directory does not exist: {plugin_dir}")
+    declares_web = _declares_web(plugin_dir)
+    if declares_web:
+        check_build(plugin_dir)
     resolved_root = plugin_dir.resolve()
     files: dict[str, bytes] = {}
     for root, dirs, names in os.walk(plugin_dir, followlinks=False):
         root_path = Path(root)
-        dirs[:] = sorted(d for d in dirs if d not in {"__pycache__", ".pytest_cache"})
+        dirs[:] = sorted(d for d in dirs if d not in SKIPPED_DIRS)
         for d in dirs:
             if (root_path / d).is_symlink():
                 raise ValueError(f"Symlink directory is forbidden: {(root_path / d).relative_to(plugin_dir)}")
@@ -66,6 +88,8 @@ def _collect_plugin_files(plugin_dir: Path) -> dict[str, bytes]:
             rel = candidate.relative_to(plugin_dir)
             rel_posix = rel.as_posix()
             if _is_excluded(rel.parts):
+                continue
+            if rel.parts[0] == "web" and not (declares_web and rel_posix in WEB_PACKAGE_PATHS):
                 continue
             if candidate.suffix.lower() in FORBIDDEN_SUFFIXES:
                 raise ValueError(f"Forbidden artifact file inside plugin source: {rel_posix}")
@@ -231,6 +255,33 @@ def run_self_test() -> None:
             pass
         else:
             raise AssertionError("Expected symlink inside plugin source to be rejected")
+
+        symlink_path.unlink()
+        dist = plugin_dir / "web" / "dist"
+        (plugin_dir / "web" / "src").mkdir(parents=True)
+        dist.mkdir()
+        (plugin_dir / "web" / "src" / "index.ts").write_text("export {};\n", encoding="utf-8")
+        lock = {"schema": LOCK_SCHEMA, "host_commit": "0" * 40}
+        (plugin_dir / "web" / LOCK_NAME).write_text(json.dumps(lock), encoding="utf-8")
+        for name in WEB_DIST_FILES:
+            (dist / name).write_text("built\n", encoding="utf-8")
+        info = {"source_digest": source_digest(plugin_dir), "files": dist_digests(plugin_dir)}
+        (dist / BUILD_INFO).write_text(json.dumps(info), encoding="utf-8")
+        manifest["entrypoints"] = {"web": WEB_ENTRY}
+        (plugin_dir / "soiadeck-plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with zipfile.ZipFile(Path(str(build_plugin_package(plugin_dir, root / "web")["zip_path"]))) as zf:
+            shipped = {name for name in zf.namelist() if name.startswith("web/")}
+        if shipped != WEB_PACKAGE_PATHS:
+            raise AssertionError(f"Expected only the built UI from web/, got: {sorted(shipped)}")
+        for stale in (plugin_dir / "web" / "src" / "index.ts", dist / "index.js"):
+            original = stale.read_text(encoding="utf-8")
+            stale.write_text(original + "// changed\n", encoding="utf-8")
+            try:
+                build_plugin_package(plugin_dir, root / "stale")
+            except ValueError:
+                stale.write_text(original, encoding="utf-8")
+            else:
+                raise AssertionError(f"Expected a stale build to be rejected after changing {stale.name}")
 
     print("BUILD_PACKAGE_SELF_TEST: OK")
 

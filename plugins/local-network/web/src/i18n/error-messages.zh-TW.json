@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "locale": "zh-TW",
+  "messages": {
+    "local-network.error.app_history_unavailable": "無法讀取跨天應用程式流量歷史，其他網路資料仍可查看。",
+    "local-network.error.apps_collection_failed": "依應用程式流量蒐集失敗，請稍後重試。",
+    "local-network.error.apps_module_unavailable": "依應用程式流量模組暫時無法使用。",
+    "local-network.error.apps_sampling_pending": "依應用程式流量還沒有取樣資料，點右上角「重新整理」取得。",
+    "local-network.error.counters_unavailable": "無法讀取網卡流量計數。",
+    "local-network.error.history_unavailable": "無法讀取網路歷史曲線，即時資料仍可查看。",
+    "local-network.error.interface_unavailable": "無法找到預設路由網卡。",
+    "local-network.error.probe_failed": "測試沒完成。這次連通性測試沒有完成；稍後再測。",
+    "local-network.error.sampling_failed": "網路取樣失敗，請稍後重試。",
+    "local-network.error.sampling_pending": "還沒有取樣資料，點右上角「重新整理」取得目前網路狀態。"
+  }
+}

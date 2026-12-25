@@ -15,9 +15,10 @@ import sys
 import tempfile
 
 from build_package import _collect_plugin_files, canonical_manifest_digest, compute_package_digest
+from web_bundle import WEB_ENTRY, read_lock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".claim-brief"}
+SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", "node_modules", ".claim-brief"}
 FORBIDDEN_BINARY_SUFFIXES = (".zip", ".key", ".pem", ".priv", ".p8")
 PRIVATE_KEY_MARKERS = (
     "-----BEGIN " + "PRIVATE KEY-----",
@@ -69,6 +70,10 @@ REQUIRED_MANIFEST_FIELDS = {
 STDLIB_MODULES = frozenset(getattr(sys, "stdlib_module_names", set()))
 CAPABILITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$")
 STABLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$")
+# The first interface version that loads a plugin's own UI. An older platform installs such
+# a package without complaint and then cannot open its pages.
+WEB_MIN_HOST_API = (0, 20, 0)
+LOWER_BOUND_PATTERN = re.compile(r">=\s*(\d+)\.(\d+)\.(\d+)")
 
 
 def _iter_repo_files(repo_root: Path) -> list[Path]:
@@ -245,6 +250,40 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
                             errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
 
 
+def _check_web_host_api(label: str, host_api: object, errors: list[str]) -> None:
+    bounds = LOWER_BOUND_PATTERN.findall(host_api) if isinstance(host_api, str) else []
+    if not any(tuple(map(int, bound)) >= WEB_MIN_HOST_API for bound in bounds):
+        minimum = ".".join(map(str, WEB_MIN_HOST_API))
+        errors.append(f"{label} declares a UI, so host_api must require >={minimum}, got {host_api!r}")
+
+
+def _check_web(repo_root: Path, plugin_dir: Path, manifest: dict, errors: list[str]) -> None:
+    label = f"plugins/{plugin_dir.name}"
+    tracked = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files", "--", f"{label}/web/dist", f"{label}/web/src/i18n/generated"],
+        capture_output=True,
+        text=True,
+    )
+    if tracked.stdout.strip():
+        errors.append(f"{label} build output must not be committed")
+    entrypoints = manifest.get("entrypoints")
+    entry = entrypoints.get("web") if isinstance(entrypoints, dict) else None
+    if not entry:
+        return
+    if entry != WEB_ENTRY:
+        errors.append(f"{label} entrypoints.web must be {WEB_ENTRY}")
+    protocol = manifest.get("web_protocol")
+    if not isinstance(protocol, int) or isinstance(protocol, bool) or protocol < 1:
+        errors.append(f"{label} must declare web_protocol as a positive integer")
+    _check_web_host_api(label, manifest.get("host_api"), errors)
+    if not (plugin_dir / "web" / "src" / "index.ts").is_file():
+        errors.append(f"{label} declares a UI but has no web/src/index.ts")
+    try:
+        read_lock(plugin_dir)
+    except (ValueError, AttributeError) as exc:
+        errors.append(f"{label} {exc}")
+
+
 def _check_plugins(repo_root: Path, errors: list[str]) -> int:
     plugins_dir = repo_root / "plugins"
     if not plugins_dir.is_dir():
@@ -302,6 +341,7 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
                         errors.append(
                             f"plugins/{plugin_dir.name} interface[{idx}] omits conflict.idempotency for idempotency={eff_idem!r}"
                         )
+        _check_web(repo_root, plugin_dir, manifest, errors)
         backend_dir = plugin_dir / "backend"
         if backend_dir.is_dir():
             for py_file in sorted(backend_dir.rglob("*.py")):
@@ -366,15 +406,19 @@ def _check_released_packages(repo_root: Path, errors: list[str]) -> None:
         if not manifest_path.is_file():
             continue
         releases = json.loads(metadata_path.read_text(encoding="utf-8")).get("versions", [])
-        source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
-        try:
-            files = _collect_plugin_files(plugin_dir)
-        except ValueError as exc:
-            errors.append(f"{name}: {exc}")
+        if not releases:
             continue
-        source_digest = compute_package_digest(
-            {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
-        )
+        source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
+        source_digest: str | None = None
+        if any(release.get("version") == source_version for release in releases):
+            try:
+                files = _collect_plugin_files(plugin_dir)
+            except ValueError as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            source_digest = compute_package_digest(
+                {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
+            )
         manifests = _known_manifests(repo_root, manifest_path)
         for release in releases:
             version = release.get("version")
@@ -464,6 +508,13 @@ def _self_test_released_packages() -> None:
         if findings():
             raise AssertionError(f"Expected an unreleased new version to pass, got: {findings()}")
 
+        manifest_path.write_text(
+            json.dumps({"version": "0.2.0", "host_api": ">=0.20.0 <1.0.0", "entrypoints": {"web": WEB_ENTRY}}),
+            encoding="utf-8",
+        )
+        if findings():
+            raise AssertionError(f"Expected an unreleased UI version without web/dist to pass, got: {findings()}")
+
         publish(">=0.0.1 <1.0.0")
         if not any("the released package says" in msg for msg in findings()):
             raise AssertionError("Expected index text that contradicts the package to be rejected")
@@ -511,6 +562,19 @@ def run_self_test() -> None:
         _check_backend_ast(bad_shell_py, "plugins/sample/backend/bad_shell.py", bad_shell_errors)
         if not any("Forbidden subprocess shell=True" in msg for msg in bad_shell_errors):
             raise AssertionError(f"Expected shell=True to be rejected, got: {bad_shell_errors}")
+
+    for host_api, accepted in (
+        (">=0.20.0 <1.0.0", True),
+        (">=1.0.0, <2.0.0", True),
+        (">=0.19.0 <1.0.0", False),
+        (">=0.0.1 <1.0.0", False),
+        ("<1.0.0", False),
+        (None, False),
+    ):
+        range_errors: list[str] = []
+        _check_web_host_api("plugins/sample", host_api, range_errors)
+        if (not range_errors) != accepted:
+            raise AssertionError(f"Unexpected UI host_api result for {host_api!r}: {range_errors}")
 
     print("VERIFY_REPO_SELF_TEST: OK")
 

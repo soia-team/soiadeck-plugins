@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "local-network",
+  "locale": "de-DE",
+  "messages": {
+    "local-network.error.app_history_unavailable": "Der Verlauf des Traffics pro App konnte nicht gelesen werden; die übrigen Netzwerkdaten sind weiter sichtbar.",
+    "local-network.error.apps_collection_failed": "Die Erfassung des Traffics pro App ist fehlgeschlagen. Versuchen Sie es später erneut.",
+    "local-network.error.apps_module_unavailable": "Das Modul für Traffic pro App ist vorübergehend nicht verfügbar.",
+    "local-network.error.apps_sampling_pending": "Noch kein App-Traffic erfasst. Klicken Sie oben rechts auf „Aktualisieren“, um zu messen.",
+    "local-network.error.counters_unavailable": "Die Traffic-Zähler der Netzwerkschnittstelle konnten nicht gelesen werden.",
+    "local-network.error.history_unavailable": "Die Netzwerkverlaufskurve konnte nicht gelesen werden; die Live-Daten sind weiter sichtbar.",
+    "local-network.error.interface_unavailable": "Die Standardrouten-Schnittstelle wurde nicht gefunden.",
+    "local-network.error.probe_failed": "Test fehlgeschlagen. Der Konnektivitätstest wurde diesmal nicht abgeschlossen; testen Sie später erneut.",
+    "local-network.error.sampling_failed": "Die Netzwerkerfassung ist fehlgeschlagen. Versuchen Sie es später erneut.",
+    "local-network.error.sampling_pending": "Noch keine Netzwerkmesswerte. Klicken Sie oben rechts auf „Aktualisieren“, um zu messen."
+  }
+}
