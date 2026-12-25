@@ -20,7 +20,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "backend"
 
-from .browser_engine import BrowserEngine
+from .browser_engine import (
+    BrowserEngine,
+    DEFAULT_IDLE_TIMEOUT_S,
+    DEFAULT_SESSION_IDLE_TIMEOUT_S,
+)
 from .browser_host_p1_4.p1_4_http import (
     BrowserHostP14Runtime,
     _P14RequestHandler,
@@ -31,6 +35,9 @@ from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
 from .p1_3_service import P13BrowserService
 from .takeover_notifications import DaemonHttpNotificationSink
+
+_PARENT_WATCH_INTERVAL_S = 0.5
+_SHUTDOWN_HARD_EXIT_S = 7.0
 
 
 class _UnifiedServer(ThreadingHTTPServer):
@@ -108,6 +115,79 @@ def _write_socket_pointer_atomic(pointer_file: Path, socket_path: str) -> None:
     os.replace(tmp, pointer_file)
 
 
+def _parse_positive_pid(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned.isdigit():
+        return None
+    val = int(cleaned)
+    return val if val > 1 else None
+
+
+def _pid_is_dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    except OSError:
+        return False
+    return False
+
+
+def _start_parent_watcher(
+    stop_event: threading.Event,
+    on_parent_gone: Any,
+    *,
+    expected_parent_pid: int | None = None,
+    interval_s: float = _PARENT_WATCH_INTERVAL_S,
+) -> threading.Thread:
+    """Exit when the parent process that spawned this plugin is no longer alive."""
+    initial_ppid = os.getppid()
+    watch_pid = expected_parent_pid if expected_parent_pid is not None else initial_ppid
+
+    def _watch() -> None:
+        while not stop_event.is_set():
+            current_ppid = os.getppid()
+            parent_lost = (
+                initial_ppid <= 1
+                or current_ppid != initial_ppid
+                or (watch_pid > 1 and _pid_is_dead(watch_pid))
+            )
+            if parent_lost:
+                on_parent_gone("parent_gone")
+                return
+            stop_event.wait(interval_s)
+
+    thread = threading.Thread(target=_watch, name="browser-host-parent-watch", daemon=True)
+    thread.start()
+    return thread
+
+
+def _start_idle_reaper(
+    stop_event: threading.Event,
+    engine: BrowserEngine,
+    is_viewer_or_takeover_busy: Any,
+    *,
+    idle_timeout_s: float,
+) -> threading.Thread:
+    """Reap Chromium after idle_timeout_s without tabs or session_idle_timeout_s with abandoned tabs."""
+    poll_s = min(5.0, max(0.05, idle_timeout_s / 4.0))
+
+    def _reap() -> None:
+        while not stop_event.wait(poll_s):
+            try:
+                engine.reap_if_idle(viewer_or_takeover_busy=is_viewer_or_takeover_busy)
+            except Exception:  # noqa: BLE001 - idle reaping must never crash the daemon loop
+                pass
+
+    thread = threading.Thread(target=_reap, name="browser-host-idle-reaper", daemon=True)
+    thread.start()
+    return thread
+
+
 def _make_handler(
     service: P13BrowserService | None,
     engine: BrowserEngine | None = None,
@@ -151,6 +231,8 @@ def _make_handler(
                 self._send_json(code, status)
                 return
             if p1_4 is not None:
+                if engine is not None:
+                    engine.touch_activity()
                 super().do_GET()
                 return
             self._send_json(404, {"error": {"code": "resource.not_found", "message": "Not found"}})
@@ -161,6 +243,8 @@ def _make_handler(
                 return
             parsed = urlsplit(self.path)
             path = parsed.path
+            if engine is not None and path != "/_internal/config":
+                engine.touch_activity()
             prefix = "/api/plugins/browser-host/sessions/"
             suffix = "/control"
             is_session_control = path.startswith(prefix) and path.endswith(suffix)
@@ -208,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--browser-path", default="", help="Optional configured Chromium executable path")
     parser.add_argument("--proxy-mode", default=None, choices=("direct", "system"))
     parser.add_argument("--notification-url", default="")
+    parser.add_argument("--idle-timeout-s", type=float, default=DEFAULT_IDLE_TIMEOUT_S)
+    parser.add_argument("--session-idle-timeout-s", type=float, default=DEFAULT_SESSION_IDLE_TIMEOUT_S)
+    parser.add_argument("--shutdown-hard-exit-s", type=float, default=_SHUTDOWN_HARD_EXIT_S)
     args = parser.parse_args(argv)
 
     data_root = Path(args.data_dir).resolve()
@@ -237,13 +324,13 @@ def main(argv: list[str] | None = None) -> int:
         configured_executable=configured_exec,
         proxy_mode=proxy_mode,
         protected_ports=tuple(_parse_protected_ports_env(os.environ.get("PLUGIN_PROTECTED_PORTS"))),
+        idle_timeout_s=args.idle_timeout_s,
+        session_idle_timeout_s=args.session_idle_timeout_s,
     )
     if args.port > 0:
         engine.add_protected_ports([int(args.port)])
-    try:
-        engine.start()
-    except BrowserEngineError:
-        pass
+    # Clean up verified stale Chromium processes from an earlier crash, but defer browser launch until first real use.
+    engine.cleanup_stale_processes()
 
     cdp_transport = BrowserEngineCdpTransport(engine)
     sink = DaemonHttpNotificationSink.from_env(base_url=args.notification_url, fail_open=True)
@@ -339,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     def _sync_p14_from_mcp(session_id: str, snapshot: dict[str, Any]) -> None:
+        engine.touch_activity()
         state = p1_4.registry.get_or_create(session_id)
         mode_val = snapshot.get("state")
         if isinstance(mode_val, str) and mode_val in ("idle", "agent_active", "awaiting_human", "human_takeover"):
@@ -393,14 +481,67 @@ def main(argv: list[str] | None = None) -> int:
         flush=True,
     )
 
+    stop_event = threading.Event()
+    shutdown_lock = threading.Lock()
+    shutdown_started = False
+
+    def _is_viewer_or_takeover_busy() -> bool:
+        if service.takeover.has_active_or_takeover_sessions():
+            return True
+        if p1_4.relay.has_subscribers():
+            return True
+        return any(
+            st.mode in ("awaiting_human", "human_takeover")
+            for st in p1_4.registry.all_sessions()
+        )
+
+    def _request_shutdown(_reason: str) -> None:
+        nonlocal shutdown_started
+        with shutdown_lock:
+            if shutdown_started:
+                return
+            shutdown_started = True
+        stop_event.set()
+        p1_4.shutdown_event.set()
+
+        def _hard_deadline() -> None:
+            time.sleep(max(0.1, float(args.shutdown_hard_exit_s)))
+            # Never acquire engine locks here: if graceful stop is wedged on a lock, kill the browser group directly.
+            engine.force_kill_browser_group_nowait()
+            os._exit(0)
+
+        threading.Thread(target=_hard_deadline, name="browser-host-shutdown-deadline", daemon=True).start()
+
+        def _graceful() -> None:
+            try:
+                engine.stop()
+            except Exception:  # noqa: BLE001 - continue shutting down HTTP server
+                pass
+            server.shutdown()
+
+        threading.Thread(target=_graceful, name="browser-host-shutdown", daemon=True).start()
+
     def _handle_signal(_signum: int, _frame: Any) -> None:
-        threading.Thread(target=server.shutdown, daemon=True).start()
+        _request_shutdown("signal")
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    _start_parent_watcher(
+        stop_event,
+        _request_shutdown,
+        expected_parent_pid=_parse_positive_pid(os.environ.get("PLUGIN_PARENT_PID")),
+    )
+    _start_idle_reaper(
+        stop_event,
+        engine,
+        _is_viewer_or_takeover_busy,
+        idle_timeout_s=args.idle_timeout_s,
+    )
     try:
         server.serve_forever()
     finally:
+        stop_event.set()
+        p1_4.shutdown_event.set()
         server.server_close()
         p1_4.close()
         service.stop()

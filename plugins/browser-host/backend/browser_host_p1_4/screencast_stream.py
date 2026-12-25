@@ -135,6 +135,10 @@ class ScreencastRelay:
         with self._lock:
             return len(self._subscribers.get(session_id, ()))
 
+    def has_subscribers(self) -> bool:
+        with self._lock:
+            return any(bool(bucket) for bucket in self._subscribers.values())
+
     def _cdp_target_session(self, session_id: str) -> str | None:
         if callable(self._session_lookup):
             record = self._session_lookup(session_id)

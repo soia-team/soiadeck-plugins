@@ -7,13 +7,16 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import signal
 import threading
+import time
 from typing import Any
 
 from .cdp_pipe import CdpPipeClient, sanitize_child_env
 from .chromium_discovery import DiscoveredRuntime, discover_compatible_chromium
 from .errors import BrowserEngineError
 from .filtering_proxy import DialIpFn, LocalFilteringProxy
+from .process_ledger import BrowserProcessLedger
 from .security_policy import (
     HostResolver,
     UrlSecurityPolicy,
@@ -22,6 +25,8 @@ from .security_policy import (
 )
 
 MAX_TABS_PER_SESSION = 3
+DEFAULT_IDLE_TIMEOUT_S = 120.0
+DEFAULT_SESSION_IDLE_TIMEOUT_S = 1800.0
 
 
 def build_chromium_launch_args(
@@ -135,6 +140,8 @@ class BrowserEngine:
         env_path: str | None = None,
         save_dialog_handler: Any = None,
         dial_validated_ip: DialIpFn | None = None,
+        idle_timeout_s: float = DEFAULT_IDLE_TIMEOUT_S,
+        session_idle_timeout_s: float = DEFAULT_SESSION_IDLE_TIMEOUT_S,
     ) -> None:
         self._data_root = data_root.resolve()
         self._configured_executable = configured_executable
@@ -143,6 +150,11 @@ class BrowserEngine:
         self._search_paths = search_paths
         self._env_path = env_path
         self._save_dialog_handler = save_dialog_handler
+        self._idle_timeout_s = max(0.05, float(idle_timeout_s))
+        self._session_idle_timeout_s = max(self._idle_timeout_s, float(session_idle_timeout_s))
+        self._last_activity_at = time.monotonic()
+        self._active_browser_pid: int | None = None
+        self._ledger = BrowserProcessLedger(self._data_root)
         self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
         self._lock = threading.RLock()
         self._open_tab_lock = threading.RLock()
@@ -185,6 +197,74 @@ class BrowserEngine:
     def policy(self) -> UrlSecurityPolicy:
         """Return the underlying SSRF and loopback exemption policy."""
         return self._policy
+
+    def touch_activity(self) -> None:
+        """Record real browser usage so idle reaping waits a full idle window."""
+        with self._lock:
+            self._last_activity_at = time.monotonic()
+
+    def is_running(self) -> bool:
+        """Return True while the managed Chromium pipe process is alive."""
+        with self._lock:
+            return self._client is not None and self._client.returncode is None
+
+    def has_active_sessions(self) -> bool:
+        """Return True while any browser tab is still open."""
+        with self._lock:
+            return bool(self._tabs) or any(bool(sess.tab_ids) for sess in self._sessions.values())
+
+    def cleanup_stale_processes(self) -> int:
+        """Clean up verified stale browser processes from an earlier run using the ledger."""
+        return self._ledger.cleanup_stale_browser_processes()
+
+    def force_kill_browser_group_nowait(self) -> None:
+        """Send SIGKILL to the tracked browser process group without acquiring any engine lock."""
+        pid = self._active_browser_pid
+        if isinstance(pid, int) and pid > 1:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+
+    def reap_if_idle(
+        self,
+        *,
+        now: float | None = None,
+        busy_check: Callable[[], bool] | None = None,
+        viewer_or_takeover_busy: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Atomically check idle state and stop Chromium under engine locks to prevent open_tab races.
+
+        Reaps after ``idle_timeout_s`` when no tabs remain, or closes lingering tabs and reaps after
+        ``session_idle_timeout_s`` when completely idle with no viewer and no human takeover.
+        """
+        if not self._open_tab_lock.acquire(blocking=False):
+            return False
+        try:
+            with self._lock:
+                if self._client is None:
+                    return False
+                current = time.monotonic() if now is None else float(now)
+                dead_already = self._client.returncode is not None
+                if not dead_already:
+                    guard = viewer_or_takeover_busy or busy_check
+                    if guard is not None and guard():
+                        return False
+                    idle_for = current - self._last_activity_at
+                    if self.has_active_sessions():
+                        if idle_for < self._session_idle_timeout_s:
+                            return False
+                    elif idle_for < self._idle_timeout_s:
+                        return False
+                # Keep holding _open_tab_lock and _lock through stop() so a concurrent open_tab waits cleanly.
+                self.stop()
+                self._log_event("browser_engine_idle_stopped")
+                return True
+        finally:
+            self._open_tab_lock.release()
 
     def add_protected_ports(self, ports: tuple[int, ...] | list[int]) -> None:
         """Dynamically add host daemon or sibling plugin ports to the permanent deny list."""
@@ -288,8 +368,18 @@ class BrowserEngine:
     def start(self) -> DiscoveredRuntime:
         """Probe Chromium read-only and boot the --remote-debugging-pipe transport."""
         with self._lock:
-            if self._client is not None and self._runtime is not None:
+            if self._client is not None and self._runtime is not None and self._client.returncode is None:
+                self._last_activity_at = time.monotonic()
                 return self._runtime
+            if self._client is not None:
+                stale_client = self._client
+                stale_pid = stale_client.pid
+                self._client = None
+                self._runtime = None
+                stale_client.close()
+                if stale_pid is not None:
+                    self._ledger.clear_browser_process(pid=stale_pid)
+            self._ledger.cleanup_stale_browser_processes()
             try:
                 runtime = discover_compatible_chromium(
                     configured_path=self._configured_executable,
@@ -319,10 +409,18 @@ class BrowserEngine:
                 on_event=self._handle_cdp_event,
             )
             client.start()
+            spawned_pid = client.pid
+            self._active_browser_pid = spawned_pid
+            if spawned_pid is not None:
+                self._ledger.record_browser_process(spawned_pid, cmd)
             try:
                 client.call("Browser.getVersion", timeout=5.0)
             except BrowserEngineError as exc:
                 client.close()
+                if self._active_browser_pid == spawned_pid:
+                    self._active_browser_pid = None
+                if spawned_pid is not None:
+                    self._ledger.clear_browser_process(pid=spawned_pid)
                 self._proxy.stop()
                 wrapped = (
                     exc
@@ -339,6 +437,7 @@ class BrowserEngine:
             self._runtime = runtime
             self._client = client
             self._degraded_error = None
+            self._last_activity_at = time.monotonic()
             self._log_event("browser_engine_started", source=runtime.source, proxy_port=proxy_port)
             return runtime
 
@@ -527,6 +626,7 @@ class BrowserEngine:
     ) -> dict[str, Any]:
         """Ensure runtime started and invoke one CDP JSON-RPC command over pipe."""
         self.start()
+        self.touch_activity()
         with self._lock:
             client = self._client
         if client is None:
@@ -606,6 +706,7 @@ class BrowserEngine:
 
     def close_tab(self, tab_id: str) -> None:
         """Close one leased tab and revoke its session exemptions when no tabs remain."""
+        self.touch_activity()
         revoke_sid: str | None = None
         with self._lock:
             tab = self._tabs.pop(tab_id, None)
@@ -627,6 +728,7 @@ class BrowserEngine:
 
     def close_session(self, chat_session_id: str) -> None:
         """Dispose one conversation's BrowserContext, tabs, and localhost exemptions."""
+        self.touch_activity()
         with self._lock:
             sess = self._sessions.pop(chat_session_id, None)
         if sess is not None:
@@ -846,6 +948,15 @@ class BrowserEngine:
             client = self._client
             self._client = None
             self._runtime = None
+            self._sessions.clear()
+            self._tabs.clear()
+            self._tabs_by_cdp_sid.clear()
+            self._request_urls.clear()
+        pid = client.pid if client is not None else None
         if client is not None:
             client.close()
+        if pid is not None:
+            if self._active_browser_pid == pid:
+                self._active_browser_pid = None
+            self._ledger.clear_browser_process(pid=pid)
         self._proxy.stop()

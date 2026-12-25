@@ -7,8 +7,10 @@ import fcntl
 import json
 import os
 import selectors
+import signal
 import subprocess
 import threading
+import time
 from typing import Any
 
 from .errors import BrowserEngineError
@@ -115,6 +117,7 @@ class CdpPipeClient:
         self._pending: dict[int, tuple[threading.Event, dict[str, Any]]] = {}
         self._next_id = 1
         self._closed = False
+        self._stderr_thread: threading.Thread | None = None
         self._reader_thread: threading.Thread | None = None
 
     @property
@@ -164,6 +167,7 @@ class CdpPipeClient:
                 shell=False,
                 close_fds=True,
                 pass_fds=(3, 4),
+                start_new_session=True,
                 preexec_fn=_setup_child_fds,
             )
         except OSError as exc:
@@ -186,9 +190,17 @@ class CdpPipeClient:
                 try:
                     while stream.read(4096):
                         pass
-                except OSError:
+                except (OSError, ValueError):
                     pass
-            threading.Thread(target=_drain_stderr, name="cdp-stderr-drain", daemon=True).start()
+                finally:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+            self._stderr_thread = threading.Thread(
+                target=_drain_stderr, name="cdp-stderr-drain", daemon=True
+            )
+            self._stderr_thread.start()
         self._reader_thread = threading.Thread(
             target=self._read_loop,
             name="cdp-pipe-reader",
@@ -295,16 +307,18 @@ class CdpPipeClient:
         return dict(result) if isinstance(result, Mapping) else {}
 
     def _read_loop(self) -> None:
-        assert self._read_fd is not None
+        read_fd = self._read_fd
+        if read_fd is None:
+            return
         selector = selectors.DefaultSelector()
-        selector.register(self._read_fd, selectors.EVENT_READ)
+        selector.register(read_fd, selectors.EVENT_READ)
         buf = bytearray()
         try:
             while not self._closed:
                 events = selector.select(timeout=0.5)
                 if not events:
                     continue
-                chunk = os.read(self._read_fd, 65536)
+                chunk = os.read(read_fd, 65536)
                 if not chunk:
                     break
                 buf.extend(chunk)
@@ -357,22 +371,37 @@ class CdpPipeClient:
             holder["transport_error"] = reason
             ev.set()
 
-    def close(self) -> None:
-        """Terminate Chromium child and close all pipe descriptors."""
+    def _signal_process_group(self, proc: subprocess.Popen[bytes], signum: signal.Signals) -> None:
+        try:
+            os.killpg(proc.pid, signum)
+        except ProcessLookupError:
+            return
+        except OSError:
+            try:
+                proc.send_signal(signum)
+            except OSError:
+                pass
+
+    def close(self, *, grace_s: float = 2.0) -> None:
+        """Terminate the isolated Chromium process group and close all pipe descriptors."""
         if self._closed:
             return
         self._closed = True
-        if self._proc is not None and self._proc.poll() is None:
-            try:
-                self._fail_all_pending("CDP pipe shutting down.")
-            except Exception:
-                pass
-            self._proc.terminate()
-            try:
-                self._proc.wait(timeout=3.0)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
-                self._proc.wait(timeout=2.0)
+        self._fail_all_pending("CDP pipe shutting down.")
+        proc = self._proc
+        if proc is not None:
+            if proc.poll() is None:
+                self._signal_process_group(proc, signal.SIGTERM)
+                deadline = time.monotonic() + max(0.1, grace_s)
+                while proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            # Send SIGKILL to the whole process group to clear any lingering helpers even if the leader exited.
+            self._signal_process_group(proc, signal.SIGKILL)
+            if proc.poll() is None:
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    pass
         for attr in ("_write_fd", "_read_fd"):
             fd = getattr(self, attr)
             setattr(self, attr, None)
@@ -381,8 +410,10 @@ class CdpPipeClient:
                     os.close(fd)
                 except OSError:
                     pass
-        if self._proc is not None and self._proc.stderr is not None:
+        if self._stderr_thread is not None and self._stderr_thread.is_alive():
+            self._stderr_thread.join(timeout=0.5)
+        if proc is not None and proc.stderr is not None and not proc.stderr.closed:
             try:
-                self._proc.stderr.close()
-            except OSError:
+                proc.stderr.close()
+            except (OSError, ValueError):
                 pass

@@ -107,7 +107,7 @@ class LiveIntegrationContractsTests(unittest.TestCase):
 
     def test_manifest_and_notification_types_contracts(self) -> None:
         manifest = json.loads((_PLUGIN_ROOT / "soiadeck-plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "0.1.3")
+        self.assertEqual(manifest["version"], "0.1.4")
         by_id = {iface["route_id"]: iface for iface in manifest["interfaces"]}
         self.assertIn("browser-host.navigate-flat", by_id)
         self.assertIn("browser-host.session-navigate", by_id)

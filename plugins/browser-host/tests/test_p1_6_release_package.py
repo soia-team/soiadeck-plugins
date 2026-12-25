@@ -69,6 +69,7 @@ class BrowserHostP16ReleaseTests(unittest.TestCase):
             self.assertNotEqual(iface.get("remote_access"), True)
 
     def test_deterministic_package_matches_release_metadata_and_registry(self) -> None:
+        manifest = json.loads((_PLUGIN_DIR / "soiadeck-plugin.json").read_text(encoding="utf-8"))
         release_meta = json.loads((_PLUGIN_DIR / "release-metadata.json").read_text(encoding="utf-8"))
         registry_doc = json.loads((_REPO_ROOT / "registry.json").read_text(encoding="utf-8"))
         reg_entry = next(
@@ -79,29 +80,40 @@ class BrowserHostP16ReleaseTests(unittest.TestCase):
         assert reg_entry is not None
         self.assertEqual(release_meta["versions"], reg_entry["versions"])
 
-        target_meta = release_meta["versions"][0]
+        source_version = manifest["version"]
+        released_meta = next(
+            (row for row in release_meta["versions"] if row.get("version") == source_version),
+            None,
+        )
         with tempfile.TemporaryDirectory(prefix="sd-p16-pkg-") as tmp_dir:
             tmp_path = Path(tmp_dir)
             built1 = build_plugin_package(_PLUGIN_DIR, tmp_path / "out1")
             built2 = build_plugin_package(_PLUGIN_DIR, tmp_path / "out2")
+            self.assertEqual(built1["version"], source_version)
             self.assertEqual(built1["archive_sha256"], built2["archive_sha256"])
-            self.assertEqual(built1["size_bytes"], target_meta["size_bytes"])
-            self.assertEqual(built1["archive_sha256"], target_meta["archive_sha256"])
-            self.assertEqual(built1["package_digest"], target_meta["package_digest"])
-            self.assertEqual(built1["manifest_digest"], target_meta["manifest_digest"])
+            self.assertEqual(built1["size_bytes"], built2["size_bytes"])
+            self.assertEqual(built1["package_digest"], built2["package_digest"])
+            self.assertEqual(built1["manifest_digest"], built2["manifest_digest"])
+            if released_meta is not None:
+                self.assertEqual(built1["size_bytes"], released_meta["size_bytes"])
+                self.assertEqual(built1["archive_sha256"], released_meta["archive_sha256"])
+                self.assertEqual(built1["package_digest"], released_meta["package_digest"])
+                self.assertEqual(built1["manifest_digest"], released_meta["manifest_digest"])
+            else:
+                self.assertNotEqual(source_version, release_meta["versions"][0]["version"])
 
             zip_path = Path(str(built1["zip_path"]))
             with zipfile.ZipFile(zip_path, "r") as zf:
                 inventory = json.loads(zf.read("signed-inventory.json").decode("utf-8"))
                 self.assertEqual(inventory["signing_status"], "unsigned")
-                self.assertEqual(inventory["package_digest"], target_meta["package_digest"])
-                self.assertEqual(inventory["manifest_digest"], target_meta["manifest_digest"])
+                self.assertEqual(inventory["package_digest"], built1["package_digest"])
+                self.assertEqual(inventory["manifest_digest"], built1["manifest_digest"])
                 recomputed = {
                     rel: hashlib.sha256(zf.read(rel)).hexdigest()
                     for rel in sorted(inventory["files"])
                 }
                 self.assertEqual(recomputed, inventory["files"])
-                self.assertEqual(compute_package_digest(recomputed), target_meta["package_digest"])
+                self.assertEqual(compute_package_digest(recomputed), built1["package_digest"])
 
             prep_out = tmp_path / "release.to-sign.json"
             prepared = prepare_to_sign_manifest(
