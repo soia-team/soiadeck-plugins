@@ -113,6 +113,7 @@
     "local-llm.uninstall-dialog.size-unknown": "サイズ不明",
     "local-llm.uninstall-dialog.state": "状態",
     "local-llm.uninstall-dialog.state.blocked": "現在の状態ではアンインストールできません",
+    "local-llm.uninstall-dialog.state.checking": "モデルの状態を確認中です。誤削除を防ぐため一時的にアンインストールを禁止しています",
     "local-llm.uninstall-dialog.state.downloading": "このモデルにはダウンロードまたは検証のタスクが残っています",
     "local-llm.uninstall-dialog.state.referenced": "このモデルは他の推論プロセスでドラフトモデルとして参照されています",
     "local-llm.uninstall-dialog.state.running": "このモデルは実行中または読み込み中です。停止してからアンインストールしてください",

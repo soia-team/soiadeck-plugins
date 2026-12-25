@@ -150,6 +150,7 @@
     "local-llm.model-detail.stat.rss": "Resident memory",
     "local-llm.model-detail.stat.throughput": "Latest throughput",
     "local-llm.model-detail.stat.ttft": "Average TTFT",
+    "local-llm.model-detail.state.checking": "Checking",
     "local-llm.model-detail.state.downloading": "Downloading",
     "local-llm.model-detail.state.loading": "Loading",
     "local-llm.model-detail.state.referenced": "Referenced (draft)",

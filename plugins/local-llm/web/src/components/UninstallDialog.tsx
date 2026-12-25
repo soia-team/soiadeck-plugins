@@ -32,6 +32,7 @@ export function UninstallDialog({
     local.blocked_reason ??
     (
       {
+        checking: t("local-llm.uninstall-dialog.state.checking"),
         running: t("local-llm.uninstall-dialog.state.running"),
         loading: t("local-llm.uninstall-dialog.state.running"),
         referenced: t("local-llm.uninstall-dialog.state.referenced"),

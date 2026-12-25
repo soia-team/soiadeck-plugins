@@ -24,7 +24,7 @@ from ..host.model_upstream import ModelUpstream
 from ..host.runtime_lock import RuntimeLock
 from ..host.serve_config import ServeConfigAdapter
 from .admission import Admission
-from .server import GatewayServer
+from .server import DRAIN_TIMEOUT_S, GatewayServer
 
 _LOG = logging.getLogger("local_llm.gateway")
 LOG_NAME = "gateway.log"
@@ -85,7 +85,15 @@ def main() -> int:
     server.serve_forever(poll_interval=0.1)
     server.socket.close()
     _report(released=True)
-    server.wait_idle()
+    if not server.wait_idle(timeout_s=DRAIN_TIMEOUT_S):
+        _LOG.warning(
+            "drain timeout reached, forcing gateway exit: port=%d active=%d timeout_s=%.1f",
+            server.port,
+            server.active_count,
+            DRAIN_TIMEOUT_S,
+        )
+        logging.shutdown()
+        os._exit(0)
     _LOG.info("released and finished: port=%d", server.port)
     return 0
 

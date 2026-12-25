@@ -150,6 +150,7 @@
     "local-llm.model-detail.stat.rss": "常驻内存",
     "local-llm.model-detail.stat.throughput": "最近吞吐",
     "local-llm.model-detail.stat.ttft": "平均首字 TTFT",
+    "local-llm.model-detail.state.checking": "正在检查",
     "local-llm.model-detail.state.downloading": "下载中",
     "local-llm.model-detail.state.loading": "加载中",
     "local-llm.model-detail.state.referenced": "被引用（draft）",

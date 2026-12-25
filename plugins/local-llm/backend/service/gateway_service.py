@@ -19,7 +19,7 @@ from ..adapters.process_ledger import (
 )
 from ..errors import ApiError
 from ..gateway.server import EFFORTS
-from ..host.commands import TCP, port_pids
+from ..host.commands import TCP, port_pids, read_listening_ports
 from ..host.gateway_process import GatewayProcess, PortTakenError, bind
 from ..host.model_upstream import ModelUpstream
 from ..messages import say
@@ -30,9 +30,12 @@ from .operations import OperationFailed, Task
 _LOG = logging.getLogger("local_llm.gateway.service")
 _PORT_CHOICES = 10
 _READY_WAIT_S = 10.0
-_RELEASE_WAIT_S = 1.0
+_RELEASE_WAIT_S = 5.0
 _PREVIOUS_WAIT_S = 1.5
-_HEALTH_TIMEOUT_S = 2.0
+_HEALTH_TIMEOUT_S = 10.0
+_HEALTH_LSOF_TIMEOUT_S = 15.0
+_HEALTH_LSOF_RETRIES = 1
+_HEALTH_LSOF_RETRY_S = 0.2
 LOG_NAME = "plugin/gateway.log"
 
 
@@ -243,7 +246,14 @@ class GatewayService:
             if only_from is not None:
                 # Connected first, so the port cannot change hands between the check and the request.
                 connection.connect()
-                if port_pids(port, TCP.read(force=True)) != [only_from]:
+                snap = None
+                for attempt in range(_HEALTH_LSOF_RETRIES + 1):
+                    snap = read_listening_ports(timeout=_HEALTH_LSOF_TIMEOUT_S)
+                    if not snap["error"]:
+                        break
+                    if attempt < _HEALTH_LSOF_RETRIES:
+                        time.sleep(_HEALTH_LSOF_RETRY_S)
+                if snap is None or snap["error"] or port_pids(port, snap) != [only_from]:
                     return None, "listener_not_confirmed"
             headers = {"Authorization": f"Bearer {self._credential.read()}"}
             connection.request("GET", "/health", headers=headers)

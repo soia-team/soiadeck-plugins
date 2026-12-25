@@ -63,6 +63,7 @@
     "local-llm.models.row.shared-pid": "共有 pid {pid}",
     "local-llm.models.row.size": "サイズ",
     "local-llm.models.search.label": "名前、エンジン、用途、形式を検索",
+    "local-llm.models.state.checking": "確認中",
     "local-llm.models.state.downloading": "ダウンロード中",
     "local-llm.models.state.loading": "読み込み中",
     "local-llm.models.state.referenced": "参照中（draft）",

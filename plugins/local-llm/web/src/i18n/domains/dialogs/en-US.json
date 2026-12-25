@@ -113,6 +113,7 @@
     "local-llm.uninstall-dialog.size-unknown": "size unknown",
     "local-llm.uninstall-dialog.state": "Status",
     "local-llm.uninstall-dialog.state.blocked": "The current state does not allow uninstalling",
+    "local-llm.uninstall-dialog.state.checking": "Checking model state; uninstalling is temporarily blocked to avoid accidental deletion",
     "local-llm.uninstall-dialog.state.downloading": "This model still has download or verification tasks",
     "local-llm.uninstall-dialog.state.referenced": "Another inference process uses this model as a draft model",
     "local-llm.uninstall-dialog.state.running": "This model is running or loading; stop it before uninstalling",

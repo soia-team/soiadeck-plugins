@@ -150,6 +150,7 @@
     "local-llm.model-detail.stat.rss": "Resident Memory",
     "local-llm.model-detail.stat.throughput": "Letzter Durchsatz",
     "local-llm.model-detail.stat.ttft": "Durchschnittliches TTFT",
+    "local-llm.model-detail.state.checking": "Wird geprüft",
     "local-llm.model-detail.state.downloading": "Wird heruntergeladen",
     "local-llm.model-detail.state.loading": "Wird geladen",
     "local-llm.model-detail.state.referenced": "Referenziert (Entwurf)",

@@ -6,7 +6,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import random
 import shutil
 import socket
 import subprocess
@@ -26,17 +25,40 @@ PREFIX = "/api/plugins/local-llm"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+_PROTECTED_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21998, 21999})
+_RESERVED_LOCK = threading.Lock()
+_RESERVED_PORTS: set[int] = set()
+
+
 def free_port() -> int:
-    """Pick a base whose next ports are free too, below the range the system hands out by itself."""
+    """Ask the kernel for a free port whose next three ports are held free at the same time."""
     while True:
-        port = random.randrange(25000, 45000)
+        held: list[socket.socket] = []
         try:
-            for offset in range(4):
-                with socket.socket() as probe:
-                    probe.bind(("127.0.0.1", port + offset))
+            base = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            held.append(base)
+            base.bind(("127.0.0.1", 0))
+            port = int(base.getsockname()[1])
+            block = range(port, port + 4)
+            if port + 10 >= 65536 or any(p in _PROTECTED_PORTS for p in range(port, port + 10)):
+                continue
+            with _RESERVED_LOCK:
+                if any(p in _RESERVED_PORTS for p in block):
+                    continue
+            for offset in range(1, 4):
+                extra = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                held.append(extra)
+                extra.bind(("127.0.0.1", port + offset))
+            with _RESERVED_LOCK:
+                if any(p in _RESERVED_PORTS for p in block):
+                    continue
+                _RESERVED_PORTS.update(block)
+            return port
         except OSError:
             continue
-        return port
+        finally:
+            for sock in held:
+                sock.close()
 
 
 def request(port: int, method: str, path: str, body: dict | None = None, *, token: str | None = TOKEN, key: str | None = None):

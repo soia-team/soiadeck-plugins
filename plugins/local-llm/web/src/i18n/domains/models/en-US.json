@@ -63,6 +63,7 @@
     "local-llm.models.row.shared-pid": "Shared pid {pid}",
     "local-llm.models.row.size": "Size",
     "local-llm.models.search.label": "Search name, engine, use or format",
+    "local-llm.models.state.checking": "Checking",
     "local-llm.models.state.downloading": "Downloading",
     "local-llm.models.state.loading": "Loading",
     "local-llm.models.state.referenced": "Referenced (draft)",

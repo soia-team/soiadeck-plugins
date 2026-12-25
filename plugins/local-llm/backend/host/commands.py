@@ -58,10 +58,7 @@ def _local_port(address: str) -> str | None:
     return port if port.isdigit() else None
 
 
-def _probe_tcp() -> dict:
-    out = run(["lsof", "-nP", "-iTCP", "-FpnT"], timeout=10)
-    if not out or "<error" in out:
-        return {"ts": time.time(), "listen": {}, "established": {}, "error": (out or "lsof returned nothing")[:200]}
+def _parse_lsof(out: str) -> dict:
     listen: dict[str, list[int]] = {}
     established: dict[str, int] = {}
     pid: int | None = None
@@ -84,6 +81,21 @@ def _probe_tcp() -> dict:
                 if port:
                     established[port] = established.get(port, 0) + 1
     return {"ts": time.time(), "listen": listen, "established": established, "error": None}
+
+
+def _probe_tcp(timeout: float = 20.0) -> dict:
+    code, out = run_rc(["lsof", "-nP", "-iTCP", "-FpnT"], timeout=timeout)
+    if code != 0 or not out or "<error" in out:
+        return {"ts": time.time(), "listen": {}, "established": {}, "error": (out or "lsof returned nothing")[:200]}
+    return _parse_lsof(out)
+
+
+def read_listening_ports(*, timeout: float = 20.0) -> dict:
+    """Query listening TCP sockets only, avoiding established-socket overhead."""
+    code, out = run_rc(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-FpnT"], timeout=timeout)
+    if code != 0 or not out or "<error" in out:
+        return {"ts": time.time(), "listen": {}, "established": {}, "error": (out or "lsof returned nothing")[:200]}
+    return _parse_lsof(out)
 
 
 class TcpSnapshot:

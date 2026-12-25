@@ -229,9 +229,11 @@ export function ModelRowActions({
         ? t("local-llm.uninstall-dialog.state.referenced")
         : m.state === "downloading"
           ? t("local-llm.uninstall-dialog.state.downloading")
-          : m.state === "unknown"
-            ? t("local-llm.uninstall-dialog.state.unknown")
-            : null;
+          : m.state === "checking"
+            ? t("local-llm.uninstall-dialog.state.checking")
+            : m.state === "unknown"
+              ? t("local-llm.uninstall-dialog.state.unknown")
+              : null;
   const uninstallDisabled = busy || Boolean(blockedUninstall);
   const uninstallTitle = blockedUninstall || t("local-llm.models.title.uninstall");
   return (

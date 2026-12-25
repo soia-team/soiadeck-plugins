@@ -113,6 +113,7 @@
     "local-llm.uninstall-dialog.size-unknown": "大小未知",
     "local-llm.uninstall-dialog.state": "状态",
     "local-llm.uninstall-dialog.state.blocked": "当前状态不允许卸载",
+    "local-llm.uninstall-dialog.state.checking": "正在检查模型状态，为避免误删已暂时禁止卸载",
     "local-llm.uninstall-dialog.state.downloading": "这个模型仍有下载或校验任务",
     "local-llm.uninstall-dialog.state.referenced": "这个模型正被其他推理进程作为草稿模型引用",
     "local-llm.uninstall-dialog.state.running": "这个模型正在运行或加载，得先停止才能卸载",

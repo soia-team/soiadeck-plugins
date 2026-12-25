@@ -28,12 +28,15 @@ SCHEMA = "soiadeck.plugin-owned-processes/1"
 ROLE_MODEL = "model"
 ROLE_GATEWAY = "gateway"
 _ROLES = frozenset({ROLE_MODEL, ROLE_GATEWAY})
+_PS_TIMEOUT_S = 15.0
 _START_TOLERANCE_S = 1
 _KEEP_DAMAGED = 3
 _MAX_BYTES = 256 * 1024
 _MAX_ENTRIES = 128
 _TERM_WAIT_S = 20.0
 _KILL_WAIT_S = 5.0
+_COMPLETE_RETRIES = 1
+_COMPLETE_RETRY_WAIT_S = 0.2
 
 
 class LedgerDamagedError(RuntimeError):
@@ -85,8 +88,8 @@ def _process_table(pids: Iterable[int]) -> dict[int, tuple[int, int, bool, int |
     wanted = ",".join(str(pid) for pid in sorted(set(pids)))
     if not wanted:
         return {}
-    code, out = run_rc(["ps", "-ww", "-o", "pid=,uid=,pgid=,stat=,lstart=", "-p", wanted], timeout=5)
-    if code not in (0, 1) or "<error" in out:
+    code, out = run_rc(["ps", "-ww", "-o", "pid=,uid=,pgid=,stat=,lstart=", "-p", wanted], timeout=_PS_TIMEOUT_S)
+    if code not in (0, 1) or "<error" in out or (code == 1 and out):
         raise ProcessTableError("ps failed")
     table = {}
     for line in out.splitlines():
@@ -178,11 +181,16 @@ class ProcessLedger:
         return entry
 
     def complete(self, entry: OwnedProcess, pid: int) -> OwnedProcess:
-        try:
-            started_at = _process_table([pid]).get(pid, (0, 0, False, None))[3]
-        except ProcessTableError:
-            started_at = None
-        done = OwnedProcess(**{**asdict(entry), "pid": pid, "started_at": started_at or entry.recorded_at})
+        started_at: int | None = None
+        for attempt in range(_COMPLETE_RETRIES + 1):
+            try:
+                started_at = _process_table([pid]).get(pid, (0, 0, False, None))[3]
+                break
+            except ProcessTableError:
+                if attempt < _COMPLETE_RETRIES:
+                    time.sleep(_COMPLETE_RETRY_WAIT_S)
+        # Never fabricate started_at from recorded_at when ps cannot confirm it.
+        done = OwnedProcess(**{**asdict(entry), "pid": pid, "started_at": started_at})
         self._replace(entry, done)
         return done
 
@@ -199,20 +207,35 @@ class ProcessLedger:
         return self._verify(self.read())
 
     @staticmethod
-    def _verify(entries: list[OwnedProcess]) -> list[OwnedProcess]:
+    def _classify(entries: list[OwnedProcess]) -> tuple[list[OwnedProcess], list[OwnedProcess]]:
+        """Split entries into (confirmed, unclear_live), dropping only confirmed-gone rows."""
         table = _process_table(entry.pid for entry in entries if entry.pid)
-        confirmed = []
+        confirmed: list[OwnedProcess] = []
+        unclear_live: list[OwnedProcess] = []
         for entry in entries:
-            uid, group, zombie, started_at = table.get(entry.pid or 0, (-1, -1, True, None))
+            if not entry.pid:
+                continue
+            row = table.get(entry.pid)
+            if row is None:
+                continue
+            uid, group, zombie, started_at = row
+            if zombie:
+                continue
             if (
                 uid == os.getuid()
                 and group == entry.pid
-                and not zombie
                 and started_at is not None
-                and abs(started_at - (entry.started_at or 0)) <= _START_TOLERANCE_S
+                and entry.started_at is not None
+                and abs(started_at - entry.started_at) <= _START_TOLERANCE_S
             ):
                 confirmed.append(entry)
-        return confirmed
+            elif alive(entry.pid):
+                unclear_live.append(entry)
+        return confirmed, unclear_live
+
+    @classmethod
+    def _verify(cls, entries: list[OwnedProcess]) -> list[OwnedProcess]:
+        return cls._classify(entries)[0]
 
     def running_names(self, role: str) -> list[str]:
         """Names with a live pid, for the health report; it must not start any command."""
@@ -221,7 +244,13 @@ class ProcessLedger:
     def stop(self, entry: OwnedProcess) -> bool:
         """End one process group, checking again before each signal; False if it is still there."""
         for signum, wait_s in ((signal.SIGTERM, _TERM_WAIT_S), (signal.SIGKILL, _KILL_WAIT_S)):
-            if not self._verify([entry]):
+            confirmed, unclear_live = self._classify([entry])
+            if not confirmed:
+                if unclear_live:
+                    _LOG.warning(
+                        "process identity unconfirmed, leaving untouched: name=%s pid=%s", entry.name, entry.pid
+                    )
+                    return False
                 break
             try:
                 os.killpg(int(entry.pid or 0), signum)
@@ -231,18 +260,26 @@ class ProcessLedger:
                 _LOG.warning("signal failed: name=%s pid=%s error=%s", entry.name, entry.pid, type(exc).__name__)
                 return False
             deadline = time.monotonic() + wait_s
-            while time.monotonic() < deadline and self._verify([entry]):
+            while time.monotonic() < deadline:
+                confirmed, unclear_live = self._classify([entry])
+                if not confirmed:
+                    if unclear_live:
+                        return False
+                    break
                 time.sleep(0.2)
-        if self._verify([entry]):
+        confirmed, unclear_live = self._classify([entry])
+        if confirmed or unclear_live:
             return False
         self.discard(entry)
         return True
 
     def tidy(self) -> None:
-        """Drop entries whose process is gone; an unfinished launch is dropped with them."""
+        """Drop only entries confirmed gone; keep unconfirmed live entries for later checks."""
         with self._lock:
             entries = self.read()
-            kept = self._verify(entries)
+            confirmed, unclear_live = self._classify(entries)
+            keep_ids = {id(item) for item in confirmed} | {id(item) for item in unclear_live}
+            kept = [entry for entry in entries if id(entry) in keep_ids]
             if kept != entries:
                 self._write(kept)
 

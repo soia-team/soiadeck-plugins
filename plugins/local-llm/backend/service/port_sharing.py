@@ -36,7 +36,7 @@ def _add_shared_process(blocks, models, listen, omlx_pids, unreadable: bool) -> 
         # An unanswered status with nothing to carry over leaves every model on the port unknown.
         answered = any(row.get("state") in _LIVE | {"stopped"} for row in rows)
         for row in rows:
-            if unreadable or (held and not answered) or (not held and row.get("state") == "unknown"):
+            if unreadable or (held and not answered) or (not held and row.get("state") in ("unknown", "checking")):
                 shared_process = None
             else:
                 shared_process = held
@@ -44,7 +44,7 @@ def _add_shared_process(blocks, models, listen, omlx_pids, unreadable: bool) -> 
             blocks[row["name"]]["idle_models"] = [
                 {"name": other["name"], "config": other.get("config"), "state": other["state"]}
                 for other in rows
-                if shared_process and other is not row and other.get("state") in ("stopped", "unknown")
+                if shared_process and other is not row and other.get("state") in ("stopped", "unknown", "checking")
             ]
 
 

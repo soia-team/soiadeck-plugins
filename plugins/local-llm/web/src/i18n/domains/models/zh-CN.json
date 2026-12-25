@@ -63,6 +63,7 @@
     "local-llm.models.row.shared-pid": "共享 pid {pid}",
     "local-llm.models.row.size": "大小",
     "local-llm.models.search.label": "搜索名称、引擎、用途、格式",
+    "local-llm.models.state.checking": "正在检查",
     "local-llm.models.state.downloading": "下载中",
     "local-llm.models.state.loading": "加载中",
     "local-llm.models.state.referenced": "被引用（draft）",

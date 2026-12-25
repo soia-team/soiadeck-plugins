@@ -195,7 +195,7 @@ def read_sse_completion(http, url: str, payload: dict, t0: float, *, deadline_s:
     )
 
 
-def served_model_ids(http, port: int, timeout: float = 0.4) -> list[str]:
+def served_model_ids(http, port: int, timeout: float = 3.0) -> list[str]:
     """Read model ids exposed by a local inference endpoint's /v1/models."""
     probe = getattr(http, "probe_json", None)
     if not callable(probe):
@@ -321,7 +321,7 @@ def runtime_cache_needs_probe(snapshot, assets, rt) -> bool:
     omlx_ports = _running_omlx_ports(snapshot, procs)
     for name, asset in assets.items():
         row = rt.get(name) or {}
-        if row.get("state") == "unknown":
+        if row.get("state") in ("unknown", "checking"):
             return True
         pid = row.get("pid")
         if pid is not None:
@@ -389,6 +389,8 @@ def model_state(downloading, running, listening):
         return "downloading"
     if not running:
         return "stopped"
+    if running.get("checking"):
+        return "checking"
     if running.get("unclear"):
         return "unknown"
     if listening is False:

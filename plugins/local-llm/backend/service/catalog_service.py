@@ -74,7 +74,7 @@ class CatalogService:
         asked = {"name": "", "running": None, "port": port}
         block = self._ports([*rows, asked])[""]
         # A shared engine that answered and has nothing loaded is not a silent one.
-        unclear = any(row.get("state") == "unknown" and row.get("port") == port for row in rows)
+        unclear = any(row.get("state") in ("unknown", "checking") and row.get("port") == port for row in rows)
         answered = block["shared_process"] is True and not unclear
         return block["other_models"], block["shared"] is not None or answered
 

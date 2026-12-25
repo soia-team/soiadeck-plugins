@@ -113,6 +113,7 @@
     "local-llm.uninstall-dialog.size-unknown": "Größe unbekannt",
     "local-llm.uninstall-dialog.state": "Status",
     "local-llm.uninstall-dialog.state.blocked": "Der aktuelle Status erlaubt keine Deinstallation",
+    "local-llm.uninstall-dialog.state.checking": "Modellstatus wird geprüft; die Deinstallation ist vorübergehend gesperrt, um versehentliches Löschen zu vermeiden",
     "local-llm.uninstall-dialog.state.downloading": "Für dieses Modell laufen noch Download- oder Prüfaufträge",
     "local-llm.uninstall-dialog.state.referenced": "Ein anderer Inferenzprozess verwendet dieses Modell als Entwurfsmodell",
     "local-llm.uninstall-dialog.state.running": "Dieses Modell läuft oder wird geladen; lassen Sie es stoppen, bevor Sie deinstallieren",
