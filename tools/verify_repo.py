@@ -406,15 +406,19 @@ def _check_released_packages(repo_root: Path, errors: list[str]) -> None:
         if not manifest_path.is_file():
             continue
         releases = json.loads(metadata_path.read_text(encoding="utf-8")).get("versions", [])
-        source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
-        try:
-            files = _collect_plugin_files(plugin_dir)
-        except ValueError as exc:
-            errors.append(f"{name}: {exc}")
+        if not releases:
             continue
-        source_digest = compute_package_digest(
-            {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
-        )
+        source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
+        source_digest: str | None = None
+        if any(release.get("version") == source_version for release in releases):
+            try:
+                files = _collect_plugin_files(plugin_dir)
+            except ValueError as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            source_digest = compute_package_digest(
+                {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
+            )
         manifests = _known_manifests(repo_root, manifest_path)
         for release in releases:
             version = release.get("version")
@@ -503,6 +507,13 @@ def _self_test_released_packages() -> None:
         write("0.1.1", ">=0.0.1 <1.0.0")
         if findings():
             raise AssertionError(f"Expected an unreleased new version to pass, got: {findings()}")
+
+        manifest_path.write_text(
+            json.dumps({"version": "0.2.0", "host_api": ">=0.20.0 <1.0.0", "entrypoints": {"web": WEB_ENTRY}}),
+            encoding="utf-8",
+        )
+        if findings():
+            raise AssertionError(f"Expected an unreleased UI version without web/dist to pass, got: {findings()}")
 
         publish(">=0.0.1 <1.0.0")
         if not any("the released package says" in msg for msg in findings()):
