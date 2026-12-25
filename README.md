@@ -46,7 +46,7 @@ soia-team/soiadeck-plugins/
 
 | 顺序 | `plugin_id`（规划） | 来源与目标 |
 |---|---|---|
-| 1 | `local-network` | 源码已迁入，还没上架（`release-metadata.json` 的 `versions` 为空，索引不收录）；从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
+| 1 | `local-network` | 已发布 v0.2.0；从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
 | 2 | `local-llm` | 复用 `local-network` 跑通的宿主插件契约，从主仓迁出以大幅瘦身主安装包 |
 | 可选 | `soia-cleaner` | 外部 Agent 与开发工具空间清理可选插件（架构与安全边界审定后接入） |
 
@@ -89,6 +89,8 @@ git diff --check
 python3 tools/build_web.py --plugin plugins/<plugin_id> --host-repo <SoiaDeck 检出>
 python3 tools/build_package.py --plugin plugins/<plugin_id> --output-dir dist
 ```
+
+带界面的插件发布时，把 `web/dist/build-info.json` 原样复制成 `web/released-build-info.json` 一起提交；构建产物不进仓库，检查靠它核对发布过的包。
 
 ## 签名与更换密钥
 
