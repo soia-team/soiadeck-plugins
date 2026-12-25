@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.chat.empty.prompt-subtitle": [
+      "port"
+    ],
+    "local-llm.chat.empty.prompt-title": [
+      "model"
+    ],
+    "local-llm.chat.empty.usage": [
+      "usage"
+    ],
+    "local-llm.chat.export.effort": [
+      "effort"
+    ],
+    "local-llm.chat.export.first-token": [
+      "ms"
+    ],
+    "local-llm.chat.export.heading": [
+      "model"
+    ],
+    "local-llm.chat.export.model": [
+      "model"
+    ],
+    "local-llm.chat.export.port": [
+      "port"
+    ],
+    "local-llm.chat.export.time": [
+      "time"
+    ],
+    "local-llm.chat.export.total-time": [
+      "seconds"
+    ],
+    "local-llm.chat.meta.caps-failed": [
+      "error"
+    ],
+    "local-llm.chat.meta.connected": [
+      "port"
+    ],
+    "local-llm.chat.meta.turns-summary": [
+      "turns",
+      "usage"
+    ],
+    "local-llm.chat.meta.usage-chunks": [
+      "rate"
+    ],
+    "local-llm.chat.meta.usage-tokens": [
+      "input",
+      "output"
+    ],
+    "local-llm.chat.params.effort-pill": [
+      "value"
+    ],
+    "local-llm.chat.params.limit-pill": [
+      "value"
+    ],
+    "local-llm.chat.params.temp-pill": [
+      "value"
+    ],
+    "local-llm.chat.sessions.turns": [
+      "count"
+    ],
+    "local-llm.chat.side.tokens-value": [
+      "input",
+      "output"
+    ],
+    "local-llm.chat.stats.chunks-rate": [
+      "rate"
+    ],
+    "local-llm.chat.stats.in-out": [
+      "input",
+      "output"
+    ],
+    "local-llm.chat.stats.total": [
+      "count"
+    ],
+    "local-llm.chat.stats.ttft": [
+      "ms"
+    ],
+    "local-llm.chat.think.chars": [
+      "count"
+    ]
+  }
+}

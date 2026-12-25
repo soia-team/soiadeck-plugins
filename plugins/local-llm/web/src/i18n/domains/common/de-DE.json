@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "de-DE",
+  "messages": {
+    "local-llm.common.list-separator": ", ",
+    "local-llm.common.period": ".",
+    "local-llm.services.empty": "In der Konfigurationsdatei gibt es noch keine Service-Einträge.",
+    "local-llm.services.engine": "Engine",
+    "local-llm.services.intro": "Liest die Konfigurationsdatei, die serve.sh verwendet – kein Laufzeit-Scan; wenn Konfiguration und tatsächliche Modelle nicht übereinstimmen (z. B. weil der Ordner gelöscht wurde), zeigt das nur diese Ansicht. Starten oder stoppen Sie Modelle auf der Seite „Installierte Modelle“.",
+    "local-llm.services.listening": "Lauscht",
+    "local-llm.services.loading": "Service-Konfiguration wird gelesen…",
+    "local-llm.services.not-listening": "Lauscht nicht",
+    "local-llm.services.port": "Port",
+    "local-llm.services.row-meta": "{engine} · :{port} · {size} G",
+    "local-llm.services.section": "Modelldienste",
+    "local-llm.services.size": "Größe",
+    "local-llm.services.size-value": "{size} G",
+    "local-llm.services.state": "Status",
+    "local-llm.services.subtitle": "Schreibgeschützt · Liest serve.sh-Konfiguration direkt",
+    "local-llm.source.cache": "Lokaler Cache",
+    "local-llm.source.hf": "HuggingFace",
+    "local-llm.source.ms": "ModelScope",
+    "local-llm.tabs.engines": "Laufende Engines",
+    "local-llm.tabs.installed": "Installiert",
+    "local-llm.tabs.label": "Lokales-LLM-Unterseiten",
+    "local-llm.tabs.market": "Modell-Markt",
+    "local-llm.tabs.router": "Modellweiterleitung"
+  }
+}

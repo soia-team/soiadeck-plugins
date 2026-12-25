@@ -47,7 +47,7 @@ soia-team/soiadeck-plugins/
 | 顺序 | `plugin_id`（规划） | 来源与目标 |
 |---|---|---|
 | 1 | `local-network` | 已发布 v0.2.0；从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
-| 2 | `local-llm` | 复用 `local-network` 跑通的宿主插件契约，从主仓迁出以大幅瘦身主安装包 |
+| 2 | `local-llm` | 已发布 v0.1.0；复用 `local-network` 跑通的宿主插件契约，从主仓迁出以大幅瘦身主安装包 |
 | 可选 | `soia-cleaner` | 外部 Agent 与开发工具空间清理可选插件（架构与安全边界审定后接入） |
 
 ## 工程红线与分发签名规范

@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.market.active.remove": [
+      "dim",
+      "label"
+    ],
+    "local-llm.market.active.token": [
+      "dim",
+      "label"
+    ],
+    "local-llm.market.ctx.chip-title": [
+      "label"
+    ],
+    "local-llm.market.ctx.warn": [
+      "fit",
+      "ctx"
+    ],
+    "local-llm.market.duration.hours-minutes": [
+      "hours",
+      "minutes"
+    ],
+    "local-llm.market.duration.minutes": [
+      "min"
+    ],
+    "local-llm.market.duration.seconds": [
+      "sec"
+    ],
+    "local-llm.market.filter.fit-only-title": [
+      "label"
+    ],
+    "local-llm.market.filter.more": [
+      "count"
+    ],
+    "local-llm.market.filter.quant-only-title": [
+      "label"
+    ],
+    "local-llm.market.filter.task-clear-title": [
+      "slug"
+    ],
+    "local-llm.market.filter.task-only-title": [
+      "label",
+      "slug"
+    ],
+    "local-llm.market.filtered.title": [
+      "count"
+    ],
+    "local-llm.market.filtered.with": [
+      "count",
+      "filters"
+    ],
+    "local-llm.market.fit-badge.ctx": [
+      "ctx"
+    ],
+    "local-llm.market.fit-badge.need": [
+      "need"
+    ],
+    "local-llm.market.fit-badge.title": [
+      "ctx",
+      "need",
+      "pct"
+    ],
+    "local-llm.market.fit-badge.title-short": [
+      "model_ctx",
+      "selected"
+    ],
+    "local-llm.market.fit-panel.arch-dim": [
+      "layers",
+      "kv",
+      "heads",
+      "dim",
+      "ctx"
+    ],
+    "local-llm.market.fit-panel.arch-kv": [
+      "layers",
+      "kv",
+      "heads",
+      "k",
+      "v",
+      "ctx"
+    ],
+    "local-llm.market.fit-panel.basis-fit": [
+      "label",
+      "pct"
+    ],
+    "local-llm.market.fit-panel.basis-fit-no-pct": [
+      "label"
+    ],
+    "local-llm.market.fit-panel.col.limit-with": [
+      "limit"
+    ],
+    "local-llm.market.fit-panel.model-cap": [
+      "ctx"
+    ],
+    "local-llm.market.fit-panel.row-title": [
+      "ctx"
+    ],
+    "local-llm.market.head.downloading": [
+      "count"
+    ],
+    "local-llm.market.head.page": [
+      "page"
+    ],
+    "local-llm.market.head.page-count": [
+      "count"
+    ],
+    "local-llm.market.head.source-failed": [
+      "name"
+    ],
+    "local-llm.market.head.source-total-unknown": [
+      "name"
+    ],
+    "local-llm.market.install.accepted": [
+      "name",
+      "state"
+    ],
+    "local-llm.market.install.not-found": [
+      "name"
+    ],
+    "local-llm.market.install.started": [
+      "name"
+    ],
+    "local-llm.market.mach.total-paren": [
+      "total"
+    ],
+    "local-llm.market.machine.error": [
+      "error"
+    ],
+    "local-llm.market.pager.page-of": [
+      "page",
+      "total"
+    ],
+    "local-llm.market.quant.bit": [
+      "bits"
+    ],
+    "local-llm.market.reinstall.started": [
+      "id"
+    ],
+    "local-llm.market.row.downloads": [
+      "count"
+    ],
+    "local-llm.market.row.likes": [
+      "count"
+    ],
+    "local-llm.market.row.missing-engine": [
+      "engine"
+    ],
+    "local-llm.market.row.open-upstream": [
+      "source",
+      "id"
+    ],
+    "local-llm.market.row.updated": [
+      "date"
+    ],
+    "local-llm.market.src-note.cache-age": [
+      "minutes"
+    ],
+    "local-llm.market.src-note.total": [
+      "count"
+    ],
+    "local-llm.market.task.downloaded": [
+      "done"
+    ],
+    "local-llm.market.task.downloaded-short": [
+      "done"
+    ],
+    "local-llm.market.task.install-title": [
+      "id"
+    ],
+    "local-llm.market.task.partial": [
+      "done",
+      "total"
+    ],
+    "local-llm.market.task.progress-label": [
+      "name"
+    ],
+    "local-llm.market.task.remaining": [
+      "eta"
+    ],
+    "local-llm.market.task.verifying-files": [
+      "count"
+    ],
+    "local-llm.market.tier-hint.estimate-limit": [
+      "limit",
+      "total"
+    ],
+    "local-llm.market.tier-hint.gpu-limit": [
+      "limit",
+      "total"
+    ],
+    "local-llm.market.tier-hint.memory": [
+      "total"
+    ],
+    "local-llm.market.tier-hint.memory-system": [
+      "total"
+    ],
+    "local-llm.market.tier-hint.tier-max": [
+      "label",
+      "max"
+    ],
+    "local-llm.market.tier-hint.tier-more": [
+      "label"
+    ],
+    "local-llm.market.uninstall.accepted": [
+      "name",
+      "state"
+    ],
+    "local-llm.market.uninstall.done": [
+      "name",
+      "size"
+    ],
+    "local-llm.market.upstream.failed": [
+      "name"
+    ],
+    "local-llm.market.upstream.failed-detail": [
+      "name",
+      "error"
+    ],
+    "local-llm.market.upstream.partial": [
+      "sources"
+    ]
+  }
+}

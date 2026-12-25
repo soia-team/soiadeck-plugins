@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.services.row-meta": [
+      "engine",
+      "port",
+      "size"
+    ],
+    "local-llm.services.size-value": [
+      "size"
+    ]
+  }
+}

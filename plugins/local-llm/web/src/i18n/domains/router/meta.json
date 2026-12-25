@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.router.models.meta": [
+      "count"
+    ],
+    "local-llm.router.models.note": [
+      "ports",
+      "source"
+    ],
+    "local-llm.router.page.fact-compat": [
+      "port"
+    ],
+    "local-llm.router.warn.stale.body": [
+      "port"
+    ],
+    "local-llm.router.warn.unhealthy.body": [
+      "port"
+    ]
+  }
+}

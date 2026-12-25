@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.gateway.act.ready": [
+      "pid"
+    ],
+    "local-llm.gateway.bind.count": [
+      "count"
+    ],
+    "local-llm.gateway.bind.note": [
+      "ports",
+      "source"
+    ],
+    "local-llm.gateway.bind.reason.port-out-of-range": [
+      "port"
+    ],
+    "local-llm.gateway.bind.source": [
+      "source"
+    ],
+    "local-llm.gateway.bindings.label": [
+      "count"
+    ],
+    "local-llm.gateway.row.pid": [
+      "pid"
+    ],
+    "local-llm.gateway.row.port": [
+      "port"
+    ],
+    "local-llm.gateway.upstreams.count": [
+      "count"
+    ],
+    "local-llm.gateway.warn.foreign.running-in": [
+      "path"
+    ],
+    "local-llm.gateway.warn.foreign.title": [
+      "port"
+    ],
+    "local-llm.gateway.warn.stale.title": [
+      "port"
+    ]
+  }
+}

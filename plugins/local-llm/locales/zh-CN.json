@@ -1,0 +1,4 @@
+{
+  "plugins.local_llm.title": "本机模型",
+  "plugins.local_llm.description": "查看、下载和运行这台电脑上的模型，管理推理引擎，并给各家 Agent 提供本机模型网关。"
+}

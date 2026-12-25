@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "zh-CN",
+  "messages": {
+    "local-llm.common.list-separator": "、",
+    "local-llm.common.period": "。",
+    "local-llm.services.empty": "配置文件里还没有服务条目。",
+    "local-llm.services.engine": "引擎",
+    "local-llm.services.intro": "直接读 serve.sh 认的配置文件，不是运行时扫描结果——配置和实际模型对不上时（比如指向的目录已经删掉），只有这里能看出来。要启停模型去「已安装模型」页。",
+    "local-llm.services.listening": "监听中",
+    "local-llm.services.loading": "正在读取服务配置…",
+    "local-llm.services.not-listening": "未监听",
+    "local-llm.services.port": "端口",
+    "local-llm.services.row-meta": "{engine} · :{port} · {size} G",
+    "local-llm.services.section": "模型服务配置",
+    "local-llm.services.size": "体积",
+    "local-llm.services.size-value": "{size} G",
+    "local-llm.services.state": "状态",
+    "local-llm.services.subtitle": "只读 · 直接读取 serve.sh 的配置文件",
+    "local-llm.source.cache": "本地缓存",
+    "local-llm.source.hf": "HuggingFace",
+    "local-llm.source.ms": "魔搭",
+    "local-llm.tabs.engines": "运行引擎",
+    "local-llm.tabs.installed": "已安装",
+    "local-llm.tabs.label": "本地 LLM 子页面",
+    "local-llm.tabs.market": "模型市场",
+    "local-llm.tabs.router": "模型转发"
+  }
+}
