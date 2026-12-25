@@ -118,6 +118,12 @@ def _installed_mlx_lm_types(mlx_venv: str | None) -> frozenset[str] | None:
         for entry in os.scandir(models_dir):
             if entry.is_file() and entry.name.endswith(".py") and not entry.name.startswith("_"):
                 supported.add(entry.name[:-3].lower())
+            elif (
+                entry.is_dir()
+                and not entry.name.startswith(("_", "."))
+                and (Path(entry.path) / "__init__.py").is_file()
+            ):
+                supported.add(entry.name.lower())
     except OSError:
         return None
     result = frozenset(supported)

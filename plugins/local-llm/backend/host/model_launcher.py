@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -21,14 +22,26 @@ from ..adapters.safe_paths import make_directories
 from ..redaction import redact, redact_line
 from ..runtime_context import current
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 _LOG = logging.getLogger("local_llm.launch")
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 READY_TIMEOUT_S = 180.0
 _LOG_TAIL_BYTES = 8192
 _MAX_PROBE_BYTES = 65536
 _POLL_SLICE_S = 0.25
 _RETRY_DELAY_S = 0.5
+_MAX_CONSECUTIVE_DISCONNECTS = 3
 _PROBE_HEADER = "X-Readiness-Probe"
+_DISCONNECT_EXC = (
+    http.client.HTTPException,
+    ConnectionResetError,
+    ConnectionAbortedError,
+    BrokenPipeError,
+)
 _FATAL_ERROR_RE = re.compile(
     r"(?i)(?:valueerror|model type .* not supported|not supported|unsupported"
     r"|importerror|modulenotfounderror|keyerror|runtimeerror|out of memory"
@@ -146,6 +159,22 @@ def log_tail(log: Path) -> str:
     return redact("\n".join(text.splitlines()[-20:]))
 
 
+def _fatal_log_line(tail: str) -> str:
+    for line in reversed(tail.splitlines()):
+        cleaned = line.strip()
+        if cleaned and _FATAL_ERROR_RE.search(cleaned):
+            return redact_line(cleaned, limit=300)
+    return ""
+
+
+def _last_log_line(tail: str) -> str:
+    for line in reversed(tail.splitlines()):
+        cleaned = line.strip()
+        if cleaned:
+            return redact_line(cleaned, limit=300)
+    return ""
+
+
 def start(ledger: ProcessLedger, entry: dict, argv: list[str], env: dict[str, str]) -> tuple[OwnedProcess, Path]:
     """Start one model in its own session so it outlives this process."""
     log = log_file_for(entry)
@@ -241,9 +270,16 @@ def _probe_models_list(port: int, timeout: float) -> tuple[str, object]:
         with _OPENER.open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as reply:
             if 200 <= reply.status < 300:
                 return "ok", reply.read(_MAX_PROBE_BYTES)
+            if 300 <= reply.status < 400:
+                return "failed", f"Unexpected redirect HTTP {reply.status}"
             return "retry", f"HTTP {reply.status}"
     except urllib.error.HTTPError as exc:
-        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        try:
+            if 300 <= exc.code < 400:
+                return "failed", f"Unexpected redirect HTTP {exc.code}"
+            raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        finally:
+            exc.close()
         detail = _extract_error_detail(raw, exc.code)
         if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
             return "retry", detail
@@ -265,12 +301,19 @@ def _probe_shared_status(port: int, timeout: float) -> tuple[str, str]:
                     return "failed", "Invalid /v1/models/status JSON response"
                 if isinstance(doc, dict):
                     return "ready", ""
+            if 300 <= reply.status < 400:
+                return "failed", f"Unexpected redirect HTTP {reply.status}"
             return "retry", f"HTTP {reply.status}"
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            # Older shared servers do not expose /v1/models/status.
-            return "ready", ""
-        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        try:
+            if 300 <= exc.code < 400:
+                return "failed", f"Unexpected redirect HTTP {exc.code}"
+            if exc.code == 404:
+                # Older shared servers do not expose /v1/models/status.
+                return "ready", ""
+            raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        finally:
+            exc.close()
         detail = _extract_error_detail(raw, exc.code)
         if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
             return "retry", detail
@@ -300,6 +343,8 @@ def _probe_completion(port: int, model_id: str, timeout: float) -> tuple[str, st
     try:
         with _OPENER.open(request, timeout=timeout) as reply:
             raw = reply.read(_MAX_PROBE_BYTES)
+            if 300 <= reply.status < 400:
+                return "failed", f"Unexpected redirect HTTP {reply.status}"
             if not (200 <= reply.status < 300):
                 detail = _extract_error_detail(raw, reply.status)
                 if reply.status in (429, 503) and not _FATAL_ERROR_RE.search(detail):
@@ -319,12 +364,23 @@ def _probe_completion(port: int, model_id: str, timeout: float) -> tuple[str, st
                 return "failed", _extract_error_detail(raw, reply.status)
             return "failed", "Model answered without choices"
     except urllib.error.HTTPError as exc:
-        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        try:
+            if 300 <= exc.code < 400:
+                return "failed", f"Unexpected redirect HTTP {exc.code}"
+            raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        finally:
+            exc.close()
         detail = _extract_error_detail(raw, exc.code)
         if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
             return "retry", detail
         return "failed", detail
-    except (OSError, ValueError, urllib.error.URLError):
+    except _DISCONNECT_EXC as exc:
+        return "disconnected", redact_line(f"{type(exc).__name__}: {exc}", limit=300)
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, _DISCONNECT_EXC):
+            return "disconnected", redact_line(f"{type(exc.reason).__name__}: {exc.reason}", limit=300)
+        return "retry", ""
+    except (OSError, ValueError):
         return "retry", ""
 
 
@@ -335,6 +391,7 @@ def probe_ready(
     timeout_s: float = READY_TIMEOUT_S,
     model_id: str | None = None,
     shared: bool = False,
+    log_path: Path | None = None,
 ) -> tuple[str, str]:
     """Return ``(outcome, detail)`` where outcome is ready/failed/exited/timeout/abandoned."""
     deadline = owned.recorded_at + timeout_s
@@ -364,6 +421,7 @@ def probe_ready(
         abandoned.wait(_RETRY_DELAY_S)
 
     target_model = _pick_served_model(listed_raw, model_id)
+    consecutive_disconnects = 0
     while True:
         if abandoned.is_set():
             return "abandoned", ""
@@ -387,6 +445,17 @@ def probe_ready(
                 return "ready", ""
             if kind == "failed":
                 return "failed", detail
+            if kind == "disconnected":
+                consecutive_disconnects += 1
+                tail = log_tail(log_path) if log_path is not None else ""
+                fatal = _fatal_log_line(tail)
+                if fatal:
+                    return "failed", fatal
+                if consecutive_disconnects >= _MAX_CONSECUTIVE_DISCONNECTS:
+                    last_line = _last_log_line(tail)
+                    return "failed", last_line or detail or "Connection dropped during readiness probe"
+            else:
+                consecutive_disconnects = 0
         if time.time() > deadline:
             return "timeout", ""
         abandoned.wait(_RETRY_DELAY_S)
@@ -399,7 +468,15 @@ def wait_until_ready(
     timeout_s: float = READY_TIMEOUT_S,
     model_id: str | None = None,
     shared: bool = False,
+    log_path: Path | None = None,
 ) -> str:
     """Return ``ready``, ``failed``, ``exited``, ``timeout`` or ``abandoned``."""
-    outcome, _detail = probe_ready(owned, abandoned, timeout_s=timeout_s, model_id=model_id, shared=shared)
+    outcome, _detail = probe_ready(
+        owned,
+        abandoned,
+        timeout_s=timeout_s,
+        model_id=model_id,
+        shared=shared,
+        log_path=log_path,
+    )
     return outcome

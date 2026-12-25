@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.server
 import json
 from pathlib import Path
 import sys
@@ -45,6 +46,54 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+'''
+
+UNCAUGHT_DO_POST_SERVER = r'''
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, sys
+
+args = dict(zip(sys.argv[1:], sys.argv[2:]))
+model = args["--model"]
+port = int(args["--port"])
+print("Starting httpd at 127.0.0.1 on port", port, "api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789", flush=True)
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        return
+    def do_GET(self):
+        raw = json.dumps({"data": [{"id": model}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+    def do_POST(self):
+        _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        raise ValueError("Model type qwen3_asr not supported.")
+
+ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+'''
+
+SILENT_DROP_SERVER = r'''
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, sys
+
+args = dict(zip(sys.argv[1:], sys.argv[2:]))
+model = args["--model"]
+port = int(args["--port"])
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        return
+    def do_GET(self):
+        raw = json.dumps({"data": [{"id": model}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+    def do_POST(self):
+        self.connection.close()
 
 ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 '''
@@ -181,6 +230,111 @@ class StartReadiness(ModelCase):
         self.assertTrue(test_done["result"]["ok"], test_done)
         self.assertEqual(test_done["result"]["reply_excerpt"], "hello")
 
+    def test_uncaught_do_post_exception_fails_fast_and_reclaims_process(self):
+        _install_script(self.machine, UNCAUGHT_DO_POST_SERVER)
+        self.machine.add_model("UncaughtBroken", {"model_type": "qwen3", "num_hidden_layers": 24})
+        plugin = self.machine.start()
+        plugin.rescanned_models()
+
+        t0 = time.monotonic()
+        done = plugin.finished(plugin.post("/models/start", {"config": "UncaughtBroken"}))
+        elapsed = time.monotonic() - t0
+
+        self.assertLess(elapsed, 20.0, f"uncaught do_POST exception should fail fast, took {elapsed:.1f}s")
+        self.assertEqual((done["state"], done["error"]["code"]), ("failed", "provider.model.start_failed"), done)
+        details = done["error"]["details"]
+        self.assertIn("qwen3_asr not supported", details.get("detail", ""))
+        self.assertNotIn("sk-abcdef", json.dumps(done))
+        self.assertEqual(done["result"]["not_stopped"], [])
+        self.assertEqual(self.owned(), [])
+        self.assertEqual(self.machine.model_processes(), [])
+        row = self.rows(plugin)["UncaughtBroken"]
+        self.assertEqual(row["state"], "stopped")
+        self.assertIsNone(row["running"])
+
+    def test_repeated_silent_disconnect_fails_fast(self):
+        prog = _install_script(self.machine, SILENT_DROP_SERVER)
+        folder = self.machine.add_model("SilentDrop", {"model_type": "qwen3", "num_hidden_layers": 24})
+        port = free_port()
+        pid = self.machine.launch("--model", str(folder), "--port", str(port), program=prog)
+        owned = OwnedProcess(
+            name="SilentDrop",
+            role="model",
+            port=port,
+            recorded_at=int(time.time()),
+            argv_tail_sha256="0" * 64,
+            argv_tail_length=0,
+            pid=pid,
+            started_at=int(time.time()),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "serve_SilentDrop.log"
+            log_path.write_text("worker started\n", encoding="utf-8")
+            t0 = time.monotonic()
+            outcome, detail = model_launcher.probe_ready(
+                owned,
+                threading.Event(),
+                timeout_s=60.0,
+                model_id=str(folder),
+                log_path=log_path,
+            )
+            elapsed = time.monotonic() - t0
+        self.assertEqual(outcome, "failed")
+        self.assertTrue(detail)
+        self.assertLess(elapsed, 10.0, f"silent disconnect should fail fast, took {elapsed:.1f}s")
+
+    def test_probe_does_not_follow_redirects(self):
+        hits: list[tuple[str, str]] = []
+        redirect_paths = {"/v1/chat/completions"}
+
+        class RedirectHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                return
+
+            def do_GET(self):
+                hits.append(("GET", self.path))
+                if self.path in redirect_paths:
+                    self.send_response(302)
+                    self.send_header("Location", f"http://127.0.0.1:{server.server_port}/secret-target")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                raw = json.dumps({"data": [{"id": "m"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                hits.append(("POST", self.path))
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{server.server_port}/secret-target")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_port
+            kind, detail = model_launcher._probe_completion(port, "m", 2.0)
+            self.assertEqual((kind, detail), ("failed", "Unexpected redirect HTTP 302"))
+            self.assertNotIn(("GET", "/secret-target"), hits)
+
+            redirect_paths.add("/v1/models")
+            kind_m, detail_m = model_launcher._probe_models_list(port, 2.0)
+            self.assertEqual((kind_m, detail_m), ("failed", "Unexpected redirect HTTP 302"))
+
+            redirect_paths.add("/v1/models/status")
+            kind_s, detail_s = model_launcher._probe_shared_status(port, 2.0)
+            self.assertEqual((kind_s, detail_s), ("failed", "Unexpected redirect HTTP 302"))
+
+            self.assertFalse(any(path == "/secret-target" for _method, path in hits), hits)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 class Compatibility(ModelCase):
     def test_unsupported_asr_and_whisper_models_are_flagged_and_refused_before_start(self):
@@ -229,6 +383,73 @@ class Compatibility(ModelCase):
                     mlx_venv=str(venv),
                 )["runnable"]
             )
+
+    def test_installed_mlx_lm_probe_recognizes_subpackage_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            venv = Path(tmp) / "venv"
+            pkg = venv / "lib/python3.12/site-packages/mlx_lm"
+            (pkg / "models/qwen3_next").mkdir(parents=True)
+            (pkg / "models/qwen3_next/__init__.py").write_text("", encoding="utf-8")
+            (pkg / "models/not_a_pkg").mkdir(parents=True)
+            (pkg / "models/not_a_pkg/README.txt").write_text("", encoding="utf-8")
+            (pkg / "utils.py").write_text("MODEL_REMAPPING = {}\n", encoding="utf-8")
+
+            self.assertTrue(
+                assess_compatibility(model_type="qwen3_next", engine="mlx_lm", mlx_venv=str(venv))["runnable"]
+            )
+            bad = assess_compatibility(model_type="not_a_pkg", engine="mlx_lm", mlx_venv=str(venv))
+            self.assertFalse(bad["runnable"])
+            self.assertEqual(bad["unsupported_reason_code"], "model.unsupported_model_type")
+
+    def test_discover_forwards_custom_code_detected_to_compatibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            venv = root / "venv"
+            pkg = venv / "lib/python3.12/site-packages/mlx_lm"
+            (pkg / "models").mkdir(parents=True)
+            (pkg / "models/llama.py").write_text("", encoding="utf-8")
+            (pkg / "utils.py").write_text("MODEL_REMAPPING = {}\n", encoding="utf-8")
+
+            models_dir = root / "models"
+            custom = models_dir / "CustomArch"
+            custom.mkdir(parents=True)
+            (custom / "model.safetensors").write_bytes(b"")
+            (custom / "config.json").write_text(
+                json.dumps({"model_type": "unknown_custom_arch", "model_file": "own.py", "num_hidden_layers": 24}),
+                encoding="utf-8",
+            )
+            (custom / "own.py").write_text("# custom\n", encoding="utf-8")
+
+            plain = models_dir / "PlainUnknown"
+            plain.mkdir(parents=True)
+            (plain / "model.safetensors").write_bytes(b"")
+            (plain / "config.json").write_text(
+                json.dumps({"model_type": "unknown_plain_arch", "num_hidden_layers": 24}),
+                encoding="utf-8",
+            )
+
+            install(RuntimeContext({
+                "PATH": "/usr/bin:/bin",
+                "PLUGIN_DATA_DIR": str(root / "data"),
+                "PLUGIN_LOCAL_MODELS_CONTEXT": json.dumps({
+                    "user_home": str(root),
+                    "models_base_port": free_port(),
+                    "gateway_port": free_port(),
+                    "models_dirs": [str(models_dir)],
+                    "env": {"MLX_VENV": str(venv)},
+                }),
+            }))
+
+            scanned = discover.scan(models_dir)
+            by_name = {row["name"]: row for row in scanned}
+            self.assertTrue(by_name["CustomArch"]["custom_code_detected"])
+            self.assertFalse(by_name["PlainUnknown"]["custom_code_detected"])
+
+            configs, _skipped = discover.build_configs(scanned)
+            cfg_by_name = {row["config"]: row for row in configs}
+            self.assertNotIn("runnable", cfg_by_name["CustomArch"])
+            self.assertFalse(cfg_by_name["PlainUnknown"]["runnable"])
+            self.assertEqual(cfg_by_name["PlainUnknown"]["unsupported_reason_code"], "model.unsupported_model_type")
 
 
 class PortConflicts(ModelCase):

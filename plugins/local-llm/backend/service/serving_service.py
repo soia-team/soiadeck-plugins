@@ -521,10 +521,12 @@ class ServingService:
         previous_port: int | None = None,
     ) -> dict:
         model_id = entry.get("model_id") or entry.get("path")
-        outcome, detail = model_launcher.probe_ready(owned, task.stopping, model_id=model_id, shared=shared)
+        log_path = model_launcher.log_file_for(entry)
+        outcome, detail = model_launcher.probe_ready(
+            owned, task.stopping, model_id=model_id, shared=shared, log_path=log_path
+        )
         if outcome == "abandoned":
             raise OperationHandedOver
-        log_path = model_launcher.log_file_for(entry)
         left: list[dict] = []
         if outcome == "ready":
             output = (

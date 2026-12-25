@@ -63,6 +63,17 @@ def _read_template(path: Path) -> str:
         return ""
 
 
+def _has_custom_code(entry: Path, cfg: dict) -> bool:
+    if cfg.get("model_file") is not None:
+        return True
+    if isinstance(cfg.get("auto_map"), dict) and cfg["auto_map"]:
+        return True
+    try:
+        return any(not name.startswith(".") and name.endswith(".py") for name in os.listdir(entry))
+    except OSError:
+        return False
+
+
 def _folders(directory: Path) -> list[Path]:
     """Visible folders inside this one; none when it cannot be listed."""
     try:
@@ -218,6 +229,7 @@ def scan(models_dir: Path) -> list[dict]:
                 "supports_thinking": "enable_thinking" in tmpl_text,
                 "supports_effort": "reasoning_effort" in tmpl_text,
                 "supports_mtp": supports_mtp,
+                "custom_code_detected": _has_custom_code(entry, cfg),
             }
         )
     return out
@@ -401,10 +413,15 @@ def _configuration(model: dict, port: int, engine: str, *, trust_remote_code: bo
     }
     if engine == "omlx":
         entry["model_id"] = os.path.basename(model["path"])
+    has_custom = model.get("custom_code_detected")
+    if has_custom is None and model.get("path"):
+        model_path = Path(expand_user(str(model["path"])))
+        has_custom = _has_custom_code(model_path, read_json(model_path / "config.json"))
     compat = assess_compatibility(
         model_type=model.get("model_type"),
         engine=engine,
         architectures=model.get("architectures"),
+        custom_code_detected=bool(has_custom),
         mlx_venv=current().mlx_venv,
     )
     if not compat["runnable"]:
