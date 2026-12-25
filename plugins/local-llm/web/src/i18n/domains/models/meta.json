@@ -2,7 +2,18 @@
   "schema_version": 1,
   "namespace": "local-llm",
   "args": {
+    "local-llm.models.act.started": [
+      "name"
+    ],
+    "local-llm.models.act.started-reassigned": [
+      "name",
+      "old_port",
+      "port"
+    ],
     "local-llm.models.act.starting": [
+      "name"
+    ],
+    "local-llm.models.act.stopped": [
       "name"
     ],
     "local-llm.models.act.stopping": [

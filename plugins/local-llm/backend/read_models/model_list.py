@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 
+from ..domain.model_compatibility import assess_compatibility
 from ..messages import say
-from ..runtime_context import expand_user
+from ..runtime_context import current, expand_user
 
 
 def _norm_path(path):
@@ -125,6 +126,16 @@ def compose_model_row(
     raw_state = rt.get("state") or "unknown"
     state = "downloading" if (downloading and not running) else raw_state
     summary = asset.get("config_summary") or {}
+    architectures = summary.get("architectures")
+    if not isinstance(architectures, list) and summary.get("architecture"):
+        architectures = [summary["architecture"]]
+    compat = assess_compatibility(
+        model_type=asset.get("model_type"),
+        engine=running["engine"] if running and running.get("engine") else expected_engine,
+        architectures=architectures,
+        custom_code_detected=bool(summary.get("custom_code_detected")),
+        mlx_venv=current().mlx_venv,
+    )
     effective_fit = (
         fit_projection["machine_fit"]
         if isinstance(fit_projection, dict) and fit_projection.get("machine_fit")
@@ -168,6 +179,11 @@ def compose_model_row(
         "layers": layers if layers is not None else asset.get("layers"),
         "shards": asset.get("shards"),
         "supports_thinking": bool(asset.get("supports_thinking")),
+        "runnable": bool(compat["runnable"]),
+        "unsupported_reason": compat["unsupported_reason"],
+        "unsupported_reason_code": compat["unsupported_reason_code"],
+        "unsupported_reason_args": compat["unsupported_reason_args"],
+        "suggested_engines": compat["suggested_engines"],
         "custom_code_detected": bool(summary.get("custom_code_detected")),
         "trust_remote_code": bool(trust_remote_code_supported and trust_remote_code),
         "trust_remote_code_supported": bool(trust_remote_code_supported),

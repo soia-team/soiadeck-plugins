@@ -19,7 +19,9 @@ import {
 } from "./payload";
 import type { ModelHistoryResponse } from "./types";
 import { failureText, localizeSentences } from "../../lib/sentence";
-import { rejectedNames, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
+import { rejectedConflict, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
+
+export type ModelDetailActionMsg = { text: string; bad?: boolean; logModel?: string } | null;
 
 function useModelDetailActions({
   name,
@@ -33,7 +35,7 @@ function useModelDetailActions({
   detail: Model | null;
   setDetail: (detail: Model | null) => void;
   reload: (force?: boolean) => void;
-  setActMsg: (msg: { text: string; bad?: boolean } | null) => void;
+  setActMsg: (msg: ModelDetailActionMsg) => void;
   t: PluginT;
 }) {
   const [busy, setBusy] = useState<"test" | "start" | "stop" | null>(null);
@@ -113,14 +115,22 @@ function useModelDetailActions({
     }
   }
 
-  async function act(kind: "start" | "stop", acknowledged?: string[]) {
+  async function act(kind: "start" | "stop", acknowledged?: string[], options?: { reassignPort?: boolean }) {
     if (!cfg) return;
     const atRisk = sharedNames(detail?.service);
     // A stop whose effect is unclear is explained first, like one that takes other models with it.
     const unclear = kind === "stop" && (detail?.service?.shared === null || detail?.service?.unknown_process === true);
-    if (!acknowledged && (atRisk.length > 0 || unclear)) {
+    if (!acknowledged && !options?.reassignPort && (atRisk.length > 0 || unclear)) {
+      const isSharedProc = detail?.service?.shared_process === true;
       setConfirmStop(false);
-      setSharedConfirm({ name, kind, others: atRisk });
+      setSharedConfirm({
+        name,
+        kind,
+        others: atRisk,
+        port: detail?.service?.port ?? detail?.port ?? null,
+        conflictKind: isSharedProc ? "shared_service" : "port_conflict",
+        canReassignPort: kind === "start" && !isSharedProc && detail?.engine !== "omlx",
+      });
       return;
     }
     const agreed = acknowledged ?? [];
@@ -136,18 +146,44 @@ function useModelDetailActions({
     try {
       const r =
         kind === "start"
-          ? await startModel(cfg, agreed, startKey.current.headers(`${cfg}:${agreed.join()}`))
+          ? await startModel(
+              cfg,
+              agreed,
+              startKey.current.headers(`${cfg}:${agreed.join()}:${options?.reassignPort ? "rp" : ""}`),
+              options,
+            )
           : await stopModel(cfg, detail?.runtime_generation, agreed, freshKey());
       if (kind === "start") startKey.current.release();
-      setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.done") });
+      if (kind === "start") {
+        if (r.reassigned_from_port != null && r.port != null) {
+          setActMsg({
+            text: t("local-llm.model-detail.msg.started-reassigned", {
+              name,
+              old_port: r.reassigned_from_port,
+              port: r.port,
+            }),
+          });
+        } else {
+          setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.started", { name }) });
+        }
+      } else {
+        setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.stopped", { name }) });
+      }
     } catch (e) {
       if (kind === "start") startKey.current.fail(e);
-      const latest = rejectedNames(e);
-      if (latest) {
-        setSharedConfirm({ name, kind, others: latest });
+      const conflict = rejectedConflict(e);
+      if (conflict) {
+        setSharedConfirm({
+          name,
+          kind,
+          others: conflict.others,
+          port: conflict.port,
+          conflictKind: conflict.conflictKind,
+          canReassignPort: conflict.canReassignPort,
+        });
         setActMsg(null);
       } else {
-        setActMsg({ text: failureText(e, t), bad: true });
+        setActMsg({ text: failureText(e, t), bad: true, logModel: kind === "start" ? name : undefined });
       }
     } finally {
       setBusy(null);
@@ -235,7 +271,7 @@ export function useModelDetail(name: string) {
   const [histError, setHistError] = useState<{ requestKey: string; error: string | null } | null>(null);
   const [hours, setHours] = useState(6);
   const [reloadRequest, setReloadRequest] = useState({ id: 0, force: false });
-  const [actMsg, setActMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [actMsg, setActMsg] = useState<ModelDetailActionMsg>(null);
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
 
   const detailRequestKey = `${name}:${reloadRequest.id}`;

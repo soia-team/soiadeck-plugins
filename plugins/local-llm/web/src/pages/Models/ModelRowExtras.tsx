@@ -137,9 +137,11 @@ export function ModelRowLastTest({ test }: { test: ModelLastTest }) {
 export function ModelsActionMessage({
   msg,
   onClear,
+  onOpenLogs,
 }: {
-  msg: { text: string; bad?: boolean; error?: unknown } | null;
+  msg: { text: string; bad?: boolean; error?: unknown; logModel?: string } | null;
   onClear: () => void;
+  onOpenLogs?: (name: string) => void;
 }) {
   const { t } = usePluginMessages();
   if (!msg) return null;
@@ -148,6 +150,18 @@ export function ModelsActionMessage({
       tier="note"
       status={msg.bad ? "error" : "info"}
       title={msg.text}
+      endContent={
+        msg.bad && msg.logModel && onOpenLogs ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onOpenLogs(msg.logModel!)}
+            data-testid="models-message-logs"
+          >
+            {t("local-llm.models.title.logs")}
+          </Button>
+        ) : undefined
+      }
       isDismissable
       onDismiss={onClear}
       dismissLabel={t("local-llm.models.action.dismiss")}
@@ -256,6 +270,12 @@ export function ModelRowActions({
         >
           {t("local-llm.models.action.stop")}
         </Button>
+      ) : m.runnable === false ? (
+        <Tooltip content={m.unsupported_reason || t("local-llm.models.row.unsupported")}>
+          <Badge tier="tag" variant="warning" data-testid="models-unsupported-badge">
+            {t("local-llm.models.row.unsupported")}
+          </Badge>
+        </Tooltip>
       ) : (
         <Button
           variant="secondary"

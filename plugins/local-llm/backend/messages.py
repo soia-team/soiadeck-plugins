@@ -69,6 +69,10 @@ MESSAGES: dict[str, str] = {
     "test.http_status": "The model answered HTTP {status}: {detail}",
     "test.failed": "The test request failed: {detail}",
     "test.empty_answer": "The model answered without any content",
+    "model.unsupported_asr_tts": "Architecture {model_type} is for audio/speech tasks and cannot run on {engine} (try {suggested})",
+    "model.unsupported_non_chat": "Architecture {model_type} is not a text-generation model supported by {engine}",
+    "model.unsupported_model_type": "Engine {engine} does not support model type {model_type}",
+    "port_conflict": "Port {port} is already used by {names}",
     # memory budget and fit
     "budget.wired_limit": "iogpu.wired_limit_mb={megabytes}",
     "budget.unified_large": "macOS default: total memory minus a quarter",

@@ -6,6 +6,9 @@ import contextlib
 import json
 import logging
 import os
+import re
+import socket
+import tempfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,21 +23,26 @@ from ..adapters.process_ledger import (
     StillRunningError,
     process_group,
 )
+from ..adapters.write_gate import GATE
 from ..domain.launch_command import (
     UnsupportedCommandError,
+    default_text,
     launch_argv,
     serves_a_directory,
 )
+from ..domain.model_compatibility import assess_compatibility
+from ..domain.model_config import known_facts
 from ..errors import ApiError
 from ..host import model_launcher
 from ..host.commands import TCP
 from ..host.runtime_lock import RuntimeLock
-from ..redaction import redact
+from ..redaction import redact, redact_line
 from ..runtime_context import current, expand_user
 from .operations import OperationFailed, OperationHandedOver, Task
 
 _LOG = logging.getLogger("local_llm.serving")
 _NOT_OWNED, _STILL_RUNNING, _UNCLEAR = "not_owned", "still_running", "unclear"
+_PORT_FLAG_RE = re.compile(r"(--port(?:=|\s+))(?:'\d+'|\"\d+\"|\d+)")
 
 
 def _configurations() -> list[dict]:
@@ -158,23 +166,172 @@ class ServingService:
             )
 
     @staticmethod
-    def _require_acknowledged(others: list[dict], acknowledged: list[str]) -> None:
+    def _check_compatibility(entry: dict, argv: list[str]) -> None:
+        model_path = Path(expand_user(str(entry["path"])))
+        cfg: dict = {}
+        try:
+            raw = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
+            cfg = known_facts(raw)
+        except (OSError, ValueError):
+            cfg = {}
+        has_custom = bool(
+            cfg.get("model_file") is not None
+            or (isinstance(cfg.get("auto_map"), dict) and cfg["auto_map"])
+        )
+        if not has_custom:
+            try:
+                has_custom = any(not name.startswith(".") and name.endswith(".py") for name in os.listdir(model_path))
+            except OSError:
+                has_custom = False
+        engine = "omlx" if _is_shared(entry, argv) else str(entry.get("engine") or "mlx_lm")
+        compat = assess_compatibility(
+            model_type=cfg.get("model_type"),
+            engine=engine,
+            architectures=cfg.get("architectures"),
+            custom_code_detected=has_custom,
+            mlx_venv=current().mlx_venv,
+        )
+        if not compat["runnable"]:
+            args = compat["unsupported_reason_args"] or {}
+            raise ApiError(
+                "conflict.capability_unavailable",
+                compat["unsupported_reason"],
+                reason=compat["unsupported_reason_code"],
+                model_type=compat["model_type"],
+                engine=compat["engine"],
+                suggested_engines=compat["suggested_engines"],
+                suggested=args.get("suggested", ""),
+            )
+
+    def _allocate_free_port(self, current_port: int) -> int:
+        context = current()
+        snap = TCP.read(force=True)
+        if snap["error"]:
+            raise ApiError(
+                "conflict.capability_unavailable",
+                "Listening ports cannot be read",
+                reason="port_owner_unknown",
+                port=current_port,
+            )
+        taken: set[int] = set(context.protected_ports)
+        if context.gateway_port:
+            taken.add(context.gateway_port)
+        for port_str in snap["listen"]:
+            if str(port_str).isdigit():
+                taken.add(int(port_str))
+        for item in self._recorded():
+            if item.port:
+                taken.add(int(item.port))
+        for row in _configurations():
+            if type(row.get("port")) is int:
+                taken.add(row["port"])
+        start = context.models_base_port if context.models_base_port is not None else current_port + 1
+        for candidate in range(max(1, start), 65536):
+            if candidate in taken:
+                continue
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                sock.bind(("127.0.0.1", candidate))
+                return candidate
+            except OSError:
+                continue
+            finally:
+                sock.close()
+        raise ApiError(
+            "conflict.capability_unavailable",
+            "No free port is available",
+            reason="port_occupied",
+            port=current_port,
+        )
+
+    @staticmethod
+    def _rewrite_entry_port(entry: dict, new_port: int) -> dict:
+        updated = {**entry, "port": new_port}
+        raw_cmd = str(entry.get("cmd") or "").strip()
+        if not raw_cmd or raw_cmd == default_text(entry):
+            updated["cmd"] = default_text(updated)
+            return updated
+        replaced, count = _PORT_FLAG_RE.subn(rf"\g<1>{new_port}", raw_cmd)
+        if count == 0:
+            raise ApiError(
+                "conflict.capability_unavailable",
+                "Cannot update the port in this edited command",
+                reason="provider.model.command_unsupported",
+            )
+        updated["cmd"] = replaced
+        return updated
+
+    @staticmethod
+    def _persist_reassigned_port(config: str, new_entry: dict) -> None:
+        conf_path = current().models_conf
+        with GATE.writing():
+            document = json.loads(conf_path.read_text(encoding="utf-8"))
+            rows = document.get("configs") if isinstance(document, dict) else None
+            if not isinstance(rows, list):
+                raise ApiError("request.invalid_body", "No such launch configuration", field="config", reason="unknown_config")
+            matched = False
+            for idx, row in enumerate(rows):
+                if isinstance(row, dict) and row.get("config") == config:
+                    rows[idx] = {**row, "port": new_entry["port"], "cmd": new_entry["cmd"]}
+                    matched = True
+                    break
+            if not matched:
+                raise ApiError("request.invalid_body", "No such launch configuration", field="config", reason="unknown_config")
+            encoded = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+            previous = None
+            try:
+                previous = conf_path.stat().st_mtime_ns
+            except OSError:
+                pass
+            fd, staged = tempfile.mkstemp(prefix=".models-port-", suffix=".tmp", dir=str(conf_path.parent))
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(encoded)
+                os.replace(staged, conf_path)
+            except BaseException:
+                Path(staged).unlink(missing_ok=True)
+                raise
+            current_stat = conf_path.stat()
+            if previous is not None and current_stat.st_mtime_ns <= previous:
+                os.utime(conf_path, ns=(current_stat.st_atime_ns, previous + 1000))
+
+    @staticmethod
+    def _require_acknowledged(
+        others: list[dict],
+        acknowledged: list[str],
+        *,
+        port: int | None = None,
+        shared: bool = True,
+    ) -> None:
         if any(item["name"] not in acknowledged for item in others):
+            extra: dict = {"other_models": others}
+            if port is not None:
+                extra["port"] = port
+                extra["conflict_kind"] = "shared_service" if shared else "port_conflict"
+                extra["can_reassign_port"] = not shared
             raise ApiError(
                 "conflict.runtime_generation",
-                "Other models share this service",
+                "Other models share this service" if shared else "Another model uses this port",
                 reason="shared_service",
-                other_models=others,
+                **extra,
             )
 
     # start
 
-    def check_start(self, config: str, acknowledged: list[str]) -> tuple[dict, dict[str, str], list[str], list[OwnedProcess], list[dict]]:
+    def check_start(
+        self,
+        config: str,
+        acknowledged: list[str],
+        *,
+        reassign_port: bool = False,
+        allow_write: bool = False,
+    ) -> tuple[dict, dict[str, str], list[str], list[OwnedProcess], list[dict]]:
         """Refuse anything that would need to stop a process we cannot prove is ours."""
         entry = configuration(config)
         if entry is None:
             raise ApiError("request.invalid_body", "No such launch configuration", field="config", reason="unknown_config")
         extra, argv = self._arguments(entry)
+        self._check_compatibility(entry, argv)
         rejection = self._trust_guard.verify_start_allowed(entry, argv)
         if rejection is not None:
             raise ApiError(
@@ -188,8 +345,9 @@ class ServingService:
             )
         # Resolved before anything is stopped.
         argv[0] = self._program(argv[0])
+        shared = _is_shared(entry, argv)
         settings = None
-        if _is_shared(entry, argv):
+        if shared:
             settings = self._engine_settings(config)
             argv += ["--base-path", str(settings)]
         env = model_launcher.launch_environment(extra, program=argv[0], settings=settings)
@@ -218,7 +376,42 @@ class ServingService:
                     reason="port_owner_unknown",
                     port=unknown,
                 )
-            self._require_acknowledged(others, acknowledged)
+            unacked = [item for item in others if item["name"] not in acknowledged]
+            if unacked and reassign_port and not shared:
+                new_port = self._allocate_free_port(port)
+                new_entry = self._rewrite_entry_port(entry, new_port)
+                new_extra, new_argv = self._arguments(new_entry)
+                # Re-validate trust_remote_code after rewriting port/cmd so guards cannot be bypassed.
+                new_rejection = self._trust_guard.verify_start_allowed(new_entry, new_argv)
+                if new_rejection is not None:
+                    raise ApiError(
+                        "conflict.capability_unavailable",
+                        new_rejection["error"],
+                        reason=new_rejection["code"],
+                        model=new_rejection["model"],
+                        folder=redact(new_rejection["path"]),
+                        remedy=_remedy(new_rejection),
+                        requires_reconfirmation=True,
+                    )
+                new_argv[0] = self._program(new_argv[0])
+                new_use = self.port_use(new_port)
+                if new_use.foreign or new_use.owned:
+                    raise ApiError(
+                        "conflict.capability_unavailable",
+                        "Another program uses this port",
+                        reason="port_occupied",
+                        port=new_port,
+                        pids=new_use.foreign,
+                    )
+                if allow_write:
+                    self._persist_reassigned_port(config, new_entry)
+                entry = new_entry
+                argv = new_argv
+                env = model_launcher.launch_environment(new_extra, program=new_argv[0], settings=None)
+                ending = earlier
+                others = []
+            else:
+                self._require_acknowledged(others, acknowledged, port=port, shared=shared)
         return entry, env, argv, ending, others
 
     @staticmethod
@@ -260,8 +453,20 @@ class ServingService:
 
     def start(self, task: Task) -> dict:
         config = task.params["config"]
+        reassign_port = bool(task.params.get("reassign_port"))
         with self.changing:
-            entry, env, argv, ending, others = self.check_start(config, task.params["acknowledged_models"])
+            original_port = (configuration(config) or {}).get("port") if reassign_port else None
+            if reassign_port:
+                entry, env, argv, ending, others = self.check_start(
+                    config, task.params["acknowledged_models"], reassign_port=True, allow_write=True
+                )
+            else:
+                entry, env, argv, ending, others = self.check_start(config, task.params["acknowledged_models"])
+            previous_port = (
+                original_port
+                if (reassign_port and original_port is not None and entry.get("port") != original_port)
+                else None
+            )
             for occupant in ending:
                 if not self._ledger.stop(occupant):
                     raise OperationFailed(
@@ -272,8 +477,9 @@ class ServingService:
                     )
             task.raise_if_stopping()
             cache = None
+            shared = _is_shared(entry, argv)
             try:
-                if _is_shared(entry, argv):
+                if shared:
                     argv, cache = engine_cache.bounded(argv, Path(env["OMLX_BASE_PATH"]), config)
                 with self._ledger_readable():
                     owned, _log = model_launcher.start(self._ledger, entry, argv, env)
@@ -285,7 +491,9 @@ class ServingService:
                 raise OperationFailed(
                     "provider.model.start_failed", result=self._result(1, _names(others)), detail=type(exc).__name__
                 ) from exc
-        return self._await_ready(task, entry, owned, _names(others), cache)
+        return self._await_ready(
+            task, entry, owned, _names(others), cache, shared=shared, previous_port=previous_port
+        )
 
     def continue_start(self, task: Task) -> dict:
         """Wait on for a model an earlier plugin process launched."""
@@ -294,22 +502,71 @@ class ServingService:
         owned = next((item for item in self._ledger.verified() if item.name == config and item.role == ROLE_MODEL), None)
         if entry is None or owned is None:
             raise OperationFailed("operation.interrupted")
-        return self._await_ready(task, entry, owned, [])
+        try:
+            _extra, argv = self._arguments(entry)
+            shared = _is_shared(entry, argv)
+        except ApiError:
+            shared = entry.get("engine") == "omlx"
+        return self._await_ready(task, entry, owned, [], shared=shared)
 
     def _await_ready(
-        self, task: Task, entry: dict, owned: OwnedProcess, stopped: list[str], cache: dict | None = None
+        self,
+        task: Task,
+        entry: dict,
+        owned: OwnedProcess,
+        stopped: list[str],
+        cache: dict | None = None,
+        *,
+        shared: bool = False,
+        previous_port: int | None = None,
     ) -> dict:
-        outcome = model_launcher.wait_until_ready(owned, task.stopping)
+        model_id = entry.get("model_id") or entry.get("path")
+        outcome, detail = model_launcher.probe_ready(owned, task.stopping, model_id=model_id, shared=shared)
         if outcome == "abandoned":
             raise OperationHandedOver
-        output = "" if outcome == "ready" else model_launcher.log_tail(model_launcher.log_file_for(entry))
+        log_path = model_launcher.log_file_for(entry)
+        left: list[dict] = []
+        if outcome == "ready":
+            output = (
+                f"Started {entry['config']} on port {entry['port']} (moved from {previous_port})"
+                if previous_port is not None
+                else ""
+            )
+            return {
+                **self._result(0, stopped, output=output),
+                "disk_cache": cache,
+                "port": entry["port"],
+                "reassigned_from_port": previous_port,
+            }
+        # Reclaim failed or timed-out processes we own so the model does not stay stuck as running.
         if outcome == "exited":
             self._ledger.discard(owned)
-        result = {**self._result(0 if outcome == "ready" else 1, stopped, output=output), "disk_cache": cache}
-        if outcome == "ready":
-            return result
+        else:
+            if not self._ledger.stop(owned):
+                _LOG.warning("failed to stop unhealthy model: config=%s pid=%d", owned.name, owned.pid)
+                left.append(_left(owned.name, owned.port, owned.pid, _STILL_RUNNING))
+        tail = model_launcher.log_tail(log_path)
+        detail = redact_line(detail, limit=300) if detail else ""
+        if detail and detail not in tail:
+            output = f"{detail}\n{tail}".strip()
+        else:
+            output = tail
+        reason_text = detail or _last_meaningful_line(tail)
+        result = {
+            **self._result(1, stopped, left, output=output),
+            "disk_cache": cache,
+            "reason": reason_text or None,
+            "log_file": log_path.name,
+        }
         code = "provider.model.start_timeout" if outcome == "timeout" else "provider.model.start_failed"
-        raise OperationFailed(code, result=result, config=owned.name, pid=owned.pid)
+        raise OperationFailed(
+            code,
+            result=result,
+            config=owned.name,
+            pid=owned.pid,
+            detail=reason_text or None,
+            log_file=log_path.name,
+        )
 
     # stop
 
@@ -419,6 +676,11 @@ def _process_of(row: dict) -> dict:
 
 def _names(models: list[dict]) -> list[str]:
     return [item["name"] for item in models]
+
+
+def _last_meaningful_line(text: str) -> str:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return lines[-1][:300] if lines else ""
 
 
 def _left(name: str | None, port: object, pid: int | None, reason: str) -> dict:

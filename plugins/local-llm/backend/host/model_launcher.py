@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -17,13 +18,22 @@ from pathlib import Path
 
 from ..adapters.process_ledger import ROLE_MODEL, OwnedProcess, ProcessLedger, alive
 from ..adapters.safe_paths import make_directories
-from ..redaction import redact
+from ..redaction import redact, redact_line
 from ..runtime_context import current
 
 _LOG = logging.getLogger("local_llm.launch")
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 READY_TIMEOUT_S = 180.0
 _LOG_TAIL_BYTES = 8192
+_MAX_PROBE_BYTES = 65536
+_POLL_SLICE_S = 0.25
+_RETRY_DELAY_S = 0.5
+_PROBE_HEADER = "X-Readiness-Probe"
+_FATAL_ERROR_RE = re.compile(
+    r"(?i)(?:valueerror|model type .* not supported|not supported|unsupported"
+    r"|importerror|modulenotfounderror|keyerror|runtimeerror|out of memory"
+    r"|cuda error|metal.*error|invalid model|failed to load|cannot load)"
+)
 
 
 class ProgramNotFoundError(RuntimeError):
@@ -156,20 +166,240 @@ def start(ledger: ProcessLedger, entry: dict, argv: list[str], env: dict[str, st
     return owned, log
 
 
-def wait_until_ready(owned: OwnedProcess, abandoned: threading.Event, *, timeout_s: float = READY_TIMEOUT_S) -> str:
-    """Return ``ready``, ``exited``, ``timeout`` or ``abandoned``."""
+def _extract_error_detail(raw: bytes, status: int) -> str:
+    text = raw.decode("utf-8", "replace").strip()
+    detail = ""
+    if text:
+        try:
+            doc = json.loads(text)
+        except ValueError:
+            detail = text
+        else:
+            if isinstance(doc, dict):
+                err = doc.get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message") or err.get("type") or err)
+                elif isinstance(err, str):
+                    detail = err
+                elif doc.get("message"):
+                    detail = str(doc["message"])
+                else:
+                    detail = text
+            else:
+                detail = text
+    return redact_line(detail, limit=300) if detail else f"HTTP {status}"
+
+
+def _pick_served_model(raw: bytes, preferred: str | None) -> str | None:
+    try:
+        doc = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        return preferred
+    items = doc.get("data") if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return preferred
+    ids = [str(row["id"]) for row in items if isinstance(row, dict) and row.get("id")]
+    if not ids:
+        return preferred
+    if preferred:
+        if preferred in ids:
+            return preferred
+        base = os.path.basename(preferred.rstrip("/"))
+        for candidate in ids:
+            if candidate == base or os.path.basename(candidate.rstrip("/")) == base:
+                return candidate
+    return ids[0]
+
+
+def _run_in_thread(owned: OwnedProcess, abandoned: threading.Event, deadline: float, fn) -> tuple[str, object]:
+    """Run one blocking HTTP call in a daemon thread so handover and exit wake promptly."""
+    box: list[tuple[str, object]] = []
+    done = threading.Event()
+
+    def worker() -> None:
+        try:
+            box.append(("done", fn()))
+        except Exception as exc:  # noqa: BLE001 caller decides transient vs fatal
+            box.append(("error", exc))
+        finally:
+            done.set()
+
+    threading.Thread(target=worker, name=f"local-llm-probe-{owned.pid}", daemon=True).start()
+    while not done.is_set():
+        if abandoned.is_set():
+            return "abandoned", None
+        if not alive(owned.pid):
+            return "exited", None
+        if time.time() > deadline:
+            return "timeout", None
+        abandoned.wait(_POLL_SLICE_S)
+    return box[0] if box else ("error", RuntimeError("probe_empty"))
+
+
+def _probe_models_list(port: int, timeout: float) -> tuple[str, object]:
+    try:
+        with _OPENER.open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as reply:
+            if 200 <= reply.status < 300:
+                return "ok", reply.read(_MAX_PROBE_BYTES)
+            return "retry", f"HTTP {reply.status}"
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        detail = _extract_error_detail(raw, exc.code)
+        if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
+            return "retry", detail
+        if 400 <= exc.code < 600:
+            return "failed", detail
+        return "retry", detail
+    except (OSError, ValueError, urllib.error.URLError):
+        return "retry", ""
+
+
+def _probe_shared_status(port: int, timeout: float) -> tuple[str, str]:
+    try:
+        with _OPENER.open(f"http://127.0.0.1:{port}/v1/models/status", timeout=timeout) as reply:
+            if 200 <= reply.status < 300:
+                raw = reply.read(_MAX_PROBE_BYTES)
+                try:
+                    doc = json.loads(raw.decode("utf-8", "replace"))
+                except ValueError:
+                    return "failed", "Invalid /v1/models/status JSON response"
+                if isinstance(doc, dict):
+                    return "ready", ""
+            return "retry", f"HTTP {reply.status}"
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            # Older shared servers do not expose /v1/models/status.
+            return "ready", ""
+        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        detail = _extract_error_detail(raw, exc.code)
+        if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
+            return "retry", detail
+        return "failed", detail
+    except (OSError, ValueError, urllib.error.URLError):
+        return "retry", ""
+
+
+def _probe_completion(port: int, model_id: str, timeout: float) -> tuple[str, str]:
+    payload = json.dumps({
+        "model": model_id,
+        "messages": [{"role": "user", "content": "hi"}],
+        "max_tokens": 1,
+        "temperature": 0,
+        "stream": False,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            _PROBE_HEADER: "1",
+        },
+    )
+    try:
+        with _OPENER.open(request, timeout=timeout) as reply:
+            raw = reply.read(_MAX_PROBE_BYTES)
+            if not (200 <= reply.status < 300):
+                detail = _extract_error_detail(raw, reply.status)
+                if reply.status in (429, 503) and not _FATAL_ERROR_RE.search(detail):
+                    return "retry", detail
+                return "failed", detail
+            try:
+                doc = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                return "failed", "Invalid chat completion JSON response"
+            choices = doc.get("choices") if isinstance(doc, dict) else None
+            if isinstance(choices, list) and choices:
+                return "ready", ""
+            usage = doc.get("usage") if isinstance(doc, dict) else None
+            if isinstance(usage, dict) and isinstance(usage.get("completion_tokens"), int):
+                return "ready", ""
+            if isinstance(doc, dict) and doc.get("error"):
+                return "failed", _extract_error_detail(raw, reply.status)
+            return "failed", "Model answered without choices"
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(_MAX_PROBE_BYTES) if exc.fp is not None else b""
+        detail = _extract_error_detail(raw, exc.code)
+        if exc.code in (429, 503) and not _FATAL_ERROR_RE.search(detail):
+            return "retry", detail
+        return "failed", detail
+    except (OSError, ValueError, urllib.error.URLError):
+        return "retry", ""
+
+
+def probe_ready(
+    owned: OwnedProcess,
+    abandoned: threading.Event,
+    *,
+    timeout_s: float = READY_TIMEOUT_S,
+    model_id: str | None = None,
+    shared: bool = False,
+) -> tuple[str, str]:
+    """Return ``(outcome, detail)`` where outcome is ready/failed/exited/timeout/abandoned."""
     deadline = owned.recorded_at + timeout_s
+    listed_raw: bytes | None = None
+    while listed_raw is None:
+        if abandoned.is_set():
+            return "abandoned", ""
+        if not alive(owned.pid):
+            return "exited", ""
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return "timeout", ""
+        status, value = _run_in_thread(
+            owned, abandoned, deadline, lambda t=max(0.5, min(2.0, remaining)): _probe_models_list(owned.port, t)
+        )
+        if status in ("abandoned", "exited", "timeout"):
+            return status, ""
+        if status == "done":
+            kind, payload = value  # type: ignore[misc]
+            if kind == "ok":
+                listed_raw = payload
+                break
+            if kind == "failed":
+                return "failed", str(payload)
+        if time.time() > deadline:
+            return "timeout", ""
+        abandoned.wait(_RETRY_DELAY_S)
+
+    target_model = _pick_served_model(listed_raw, model_id)
     while True:
         if abandoned.is_set():
-            return "abandoned"
+            return "abandoned", ""
         if not alive(owned.pid):
-            return "exited"
-        try:
-            with _OPENER.open(f"http://127.0.0.1:{owned.port}/v1/models", timeout=2) as reply:
-                if 200 <= reply.status < 300:
-                    return "ready"
-        except (OSError, ValueError, urllib.error.URLError):
-            pass
+            return "exited", ""
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return "timeout", ""
+        if shared:
+            call = lambda t=max(1.0, min(5.0, remaining)): _probe_shared_status(owned.port, t)  # noqa: E731
+        else:
+            chosen = target_model or model_id or owned.name
+            # Allow lazy weight loading to consume the remaining startup budget.
+            call = lambda t=max(1.0, remaining), m=chosen: _probe_completion(owned.port, m, t)  # noqa: E731
+        status, value = _run_in_thread(owned, abandoned, deadline, call)
+        if status in ("abandoned", "exited", "timeout"):
+            return status, ""
+        if status == "done":
+            kind, detail = value  # type: ignore[misc]
+            if kind == "ready":
+                return "ready", ""
+            if kind == "failed":
+                return "failed", detail
         if time.time() > deadline:
-            return "timeout"
-        abandoned.wait(0.5)
+            return "timeout", ""
+        abandoned.wait(_RETRY_DELAY_S)
+
+
+def wait_until_ready(
+    owned: OwnedProcess,
+    abandoned: threading.Event,
+    *,
+    timeout_s: float = READY_TIMEOUT_S,
+    model_id: str | None = None,
+    shared: bool = False,
+) -> str:
+    """Return ``ready``, ``failed``, ``exited``, ``timeout`` or ``abandoned``."""
+    outcome, _detail = probe_ready(owned, abandoned, timeout_s=timeout_s, model_id=model_id, shared=shared)
+    return outcome

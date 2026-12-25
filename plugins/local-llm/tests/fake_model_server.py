@@ -42,8 +42,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         wanted = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        with open(folder / "requests.log", "a") as log:
-            log.write(json.dumps(wanted) + "\n")
+        if self.headers.get("X-Readiness-Probe") != "1":
+            with open(folder / "requests.log", "a") as log:
+                log.write(json.dumps(wanted) + "\n")
         if not wanted.get("stream"):
             message = {"content": "hello", "role": "assistant"}
             choice = {"message": message, "finish_reason": "stop"}

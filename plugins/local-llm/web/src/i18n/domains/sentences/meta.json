@@ -80,8 +80,25 @@
     "local-llm.sentence.methods.ready": [
       "methods"
     ],
+    "local-llm.sentence.model.unsupported_asr_tts": [
+      "engine",
+      "model_type",
+      "suggested"
+    ],
+    "local-llm.sentence.model.unsupported_model_type": [
+      "engine",
+      "model_type"
+    ],
+    "local-llm.sentence.model.unsupported_non_chat": [
+      "engine",
+      "model_type"
+    ],
     "local-llm.sentence.operation.failed": [
       "detail"
+    ],
+    "local-llm.sentence.port_conflict": [
+      "names",
+      "port"
     ],
     "local-llm.sentence.port_occupied": [
       "port"
@@ -125,6 +142,10 @@
     ],
     "local-llm.sentence.scan.unreadable": [
       "paths"
+    ],
+    "local-llm.sentence.service.port_conflict_choice": [
+      "names",
+      "port"
     ],
     "local-llm.sentence.service.stops_first": [
       "names",

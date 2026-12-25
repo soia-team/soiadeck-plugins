@@ -99,6 +99,7 @@ def config_summary_from_cfg(cfg):
     arch = cfg.get("architectures")
     if isinstance(arch, list) and arch:
         out["architecture"] = arch[0]
+        out["architectures"] = [item for item in arch if isinstance(item, str)]
     q = cfg.get("quantization") or cfg.get("quantization_config")
     if isinstance(q, dict) and q.get("bits"):
         out["quantization"] = (

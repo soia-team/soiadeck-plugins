@@ -50,8 +50,13 @@ class Request:
 
 def model_start(request: Request):
     config, acknowledged = request.text("config"), request.names("acknowledged_models")
-    request.app.serving.check_start(config, acknowledged)
-    params = {"config": config, "acknowledged_models": acknowledged}
+    reassign_port = request.body.get("reassign_port", False)
+    if not isinstance(reassign_port, bool):
+        raise ApiError("request.invalid_body", "reassign_port must be a boolean", field="reassign_port")
+    request.app.serving.check_start(config, acknowledged, reassign_port=reassign_port)
+    params: dict[str, Any] = {"config": config, "acknowledged_models": acknowledged}
+    if reassign_port:
+        params["reassign_port"] = True
     return request.submit("model_start", config, _MODELS, params, request.app.serving.start)
 
 

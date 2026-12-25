@@ -6,9 +6,9 @@ import { refreshModels } from "../../state/store";
 import type { Model } from "../../types/dto";
 import { fetchModelsSnapshot, rescanModels } from "./api";
 import { failureText, localizeSentences } from "../../lib/sentence";
-import { rejectedNames, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
+import { rejectedConflict, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
 
-export type ModelsActionMsg = { text: string; bad?: boolean; error?: unknown } | null;
+export type ModelsActionMsg = { text: string; bad?: boolean; error?: unknown; logModel?: string } | null;
 
 /** Trigger directory rescan and poll `/api/models` snapshot until async scan settles. */
 async function pollModelsRescan(
@@ -105,11 +105,25 @@ export function useModelsActions(all: readonly Model[]) {
     setConfirming({ name: model.name, kind: "stop", others: sharedNames(model.service) });
   }
 
-  async function act(kind: "start" | "stop", config: string, name: string, acknowledged?: string[]) {
+  async function act(
+    kind: "start" | "stop",
+    config: string,
+    name: string,
+    acknowledged?: string[],
+    options?: { reassignPort?: boolean },
+  ) {
     const model = all.find((m) => m.config === config);
     const atRisk = sharedNames(model?.service);
-    if (!acknowledged && kind === "start" && atRisk.length > 0) {
-      setConfirming({ name, kind, others: atRisk });
+    if (!acknowledged && !options?.reassignPort && kind === "start" && atRisk.length > 0) {
+      const isSharedProc = model?.service?.shared_process === true;
+      setConfirming({
+        name,
+        kind,
+        others: atRisk,
+        port: model?.service?.port ?? model?.port ?? null,
+        conflictKind: isSharedProc ? "shared_service" : "port_conflict",
+        canReassignPort: !isSharedProc && model?.engine !== "omlx",
+      });
       return;
     }
     const agreed = acknowledged ?? [];
@@ -122,18 +136,44 @@ export function useModelsActions(all: readonly Model[]) {
     try {
       const r =
         kind === "start"
-          ? await startModel(config, agreed, startKeys.current.headers(`${config}:${agreed.join()}`))
+          ? await startModel(
+              config,
+              agreed,
+              startKeys.current.headers(`${config}:${agreed.join()}:${options?.reassignPort ? "rp" : ""}`),
+              options,
+            )
           : await stopModel(config, model?.runtime_generation, agreed, freshKey());
       if (kind === "start") startKeys.current.release();
-      setMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.models.act.done") });
+      if (kind === "start") {
+        if (r.reassigned_from_port != null && r.port != null) {
+          setMsg({
+            text: t("local-llm.models.act.started-reassigned", {
+              name,
+              old_port: r.reassigned_from_port,
+              port: r.port,
+            }),
+          });
+        } else {
+          setMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.models.act.started", { name }) });
+        }
+      } else {
+        setMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.models.act.stopped", { name }) });
+      }
     } catch (e) {
       if (kind === "start") startKeys.current.fail(e);
-      const latest = rejectedNames(e);
-      if (latest) {
-        setConfirming({ name, kind, others: latest });
+      const conflict = rejectedConflict(e);
+      if (conflict) {
+        setConfirming({
+          name,
+          kind,
+          others: conflict.others,
+          port: conflict.port,
+          conflictKind: conflict.conflictKind,
+          canReassignPort: conflict.canReassignPort,
+        });
         setMsg(null);
       } else {
-        setMsg({ text: failureText(e, t), bad: true, error: e });
+        setMsg({ text: failureText(e, t), bad: true, error: e, logModel: kind === "start" ? name : undefined });
       }
     } finally {
       refreshModels(true);

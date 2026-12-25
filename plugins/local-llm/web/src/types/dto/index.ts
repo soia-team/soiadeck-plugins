@@ -80,6 +80,11 @@ export interface Model {
   running: ModelRuntime | null;
   downloading: boolean;
   supports_thinking: boolean;
+  runnable?: boolean;
+  unsupported_reason?: string | null;
+  unsupported_reason_code?: string | null;
+  unsupported_reason_args?: Record<string, string | number> | null;
+  suggested_engines?: string[];
   shards: number | null;
   port: number | null;
   state: ModelState;

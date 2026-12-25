@@ -24,6 +24,10 @@ export interface NotStopped {
 
 export interface ModelActionResult {
   output?: string;
+  port?: number | null;
+  reassigned_from_port?: number | null;
+  reason?: string | null;
+  log_file?: string | null;
   stopped_models?: string[];
   not_stopped?: NotStopped[];
 }
@@ -35,13 +39,16 @@ export const testModel = async (config: string, headers: Record<string, string>)
 };
 
 /** `acknowledged` names the other models the user agreed to stop with this one. */
-export const startModel = async (config: string, acknowledged: readonly string[], headers: Record<string, string>) => {
+export const startModel = async (
+  config: string,
+  acknowledged: readonly string[],
+  headers: Record<string, string>,
+  options?: { reassignPort?: boolean },
+) => {
+  const body: Record<string, unknown> = { config, acknowledged_models: acknowledged };
+  if (options?.reassignPort) body.reassign_port = true;
   try {
-    return await runOperation<ModelActionResult>(
-      "/models/start",
-      { config, acknowledged_models: acknowledged },
-      headers,
-    );
+    return await runOperation<ModelActionResult>("/models/start", body, headers);
   } finally {
     await cacheInvalidate(["models"]);
   }

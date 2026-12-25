@@ -7,6 +7,7 @@ export interface ModelService {
   port: number | null;
   /** null when it cannot be determined. */
   shared: boolean | null;
+  shared_process?: boolean | null;
   other_models: Array<{ name: string }>;
   unknown_process: boolean;
 }
@@ -17,18 +18,35 @@ export interface ServiceConfirm {
   name: string;
   kind: ServiceActionKind;
   others: string[];
+  port?: number | null;
+  conflictKind?: "port_conflict" | "shared_service";
+  canReassignPort?: boolean;
 }
 
 export function sharedNames(service: ModelService | null | undefined): string[] {
   return service?.shared ? service.other_models.map((item) => item.name) : [];
 }
 
-/** The newer list the plugin sends when the confirmed one no longer covers everything it would stop. */
-export function rejectedNames(error: unknown): string[] | null {
+/** Conflict payload sent when starting or stopping would affect another model. */
+export function rejectedConflict(error: unknown): {
+  others: string[];
+  port: number | null;
+  conflictKind: "port_conflict" | "shared_service";
+  canReassignPort: boolean;
+} | null {
   if (!(error instanceof ApiError)) return null;
   if (error.code !== "shared_service" && error.details?.reason !== "shared_service") return null;
-  const others = error.details?.other_models;
-  return Array.isArray(others) ? others.map((item) => String((item as { name?: unknown }).name ?? "")) : [];
+  const raw = error.details?.other_models;
+  const others = Array.isArray(raw) ? raw.map((item) => String((item as { name?: unknown }).name ?? "")) : [];
+  const port = typeof error.details?.port === "number" ? error.details.port : null;
+  const conflictKind = error.details?.conflict_kind === "port_conflict" ? "port_conflict" : "shared_service";
+  const canReassignPort = error.details?.can_reassign_port === true;
+  return { others, port, conflictKind, canReassignPort };
+}
+
+/** The newer list the plugin sends when the confirmed one no longer covers everything it would stop. */
+export function rejectedNames(error: unknown): string[] | null {
+  return rejectedConflict(error)?.others ?? null;
 }
 
 export function serviceNotice(
@@ -36,12 +54,19 @@ export function serviceNotice(
   kind: ServiceActionKind,
   service: ModelService | null | undefined,
   others: readonly string[],
+  opts?: { port?: number | null; conflictKind?: "port_conflict" | "shared_service" },
 ): string {
   const parts: string[] = [];
   if (others.length > 0) {
-    const code = kind === "stop" ? "service.stops_together" : "service.stops_first";
-    const args = { port: service?.port ?? "?", names: others.join(t("local-llm.common.list-separator")) };
-    parts.push(sentence(t, code, args, others.join(", ")));
+    const names = others.join(t("local-llm.common.list-separator"));
+    const port = opts?.port ?? service?.port ?? "?";
+    const code =
+      kind === "stop"
+        ? "service.stops_together"
+        : opts?.conflictKind === "port_conflict"
+          ? "service.port_conflict_choice"
+          : "service.stops_first";
+    parts.push(sentence(t, code, { port, names }, names));
   } else if (kind === "stop" && service?.shared === null) {
     parts.push(sentence(t, "service.stop_unknown", null, ""));
   }

@@ -150,7 +150,8 @@ export function ModelDetailActions({
           variant="primary"
           leading={<SdPlay size={14} aria-hidden="true" />}
           onClick={() => onAct("start")}
-          disabled={busy !== null || !cfg}
+          disabled={busy !== null || !cfg || detail?.runnable === false}
+          title={detail?.runnable === false ? (detail.unsupported_reason ?? undefined) : undefined}
           data-testid="model-detail-start-btn"
         >
           {busy === "start" ? t("local-llm.model-detail.action.starting") : t("local-llm.model-detail.action.start")}

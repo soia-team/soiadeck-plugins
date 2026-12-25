@@ -318,7 +318,7 @@ export function Models({
         />
       )}
 
-      <ModelsActionMessage msg={msg} onClear={() => setMsg(null)} />
+      <ModelsActionMessage msg={msg} onClear={() => setMsg(null)} onOpenLogs={(name) => openPage("logs", name)} />
 
       <ListLayout data-testid="list-layout-llm-installed">
         <VStack xstyle={modelsStyles.list} data-testid="models-list">

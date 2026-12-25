@@ -6,6 +6,7 @@ import {
   DetailFrame,
   DetailState,
   EmptyState,
+  HStack,
   SdData,
   Skeleton,
   Stack,
@@ -182,11 +183,33 @@ export function ModelDetail({
             />
           )}
 
+          {vm.detail.runnable === false && !vm.detail.running && (
+            <Banner
+              tier="note"
+              status="warning"
+              title={vm.t("local-llm.models.row.unsupported")}
+              description={vm.detail.unsupported_reason ?? undefined}
+              data-testid="model-detail-unsupported-banner"
+            />
+          )}
+
           {vm.visibleActMsg && (
             <Banner
               tier="note"
               status={vm.visibleActMsg.bad ? "error" : "info"}
               title={vm.visibleActMsg.text}
+              endContent={
+                vm.visibleActMsg.bad && vm.visibleActMsg.logModel && onOpen ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onOpen("logs", vm.visibleActMsg!.logModel!)}
+                    data-testid="model-detail-message-logs"
+                  >
+                    {vm.t("local-llm.models.title.logs")}
+                  </Button>
+                ) : undefined
+              }
               isDismissable
               onDismiss={() => vm.setActMsg(null)}
             />
@@ -274,19 +297,51 @@ export function ModelDetail({
               title={vm.t(
                 vm.sharedConfirm.kind === "stop"
                   ? "local-llm.model-detail.action.confirm-stop"
-                  : "local-llm.model-detail.action.start",
+                  : vm.sharedConfirm.canReassignPort
+                    ? "local-llm.models.action.stop-and-start"
+                    : "local-llm.model-detail.action.start",
               )}
               cancelLabel={vm.t("local-llm.model-detail.action.cancel")}
               confirmLabel={vm.t(
                 vm.sharedConfirm.kind === "stop"
                   ? "local-llm.model-detail.action.confirm-stop"
-                  : "local-llm.model-detail.action.start",
+                  : vm.sharedConfirm.canReassignPort
+                    ? "local-llm.models.action.stop-and-start"
+                    : "local-llm.model-detail.action.start",
               )}
+              footer={
+                vm.sharedConfirm.kind === "start" && vm.sharedConfirm.canReassignPort ? (
+                  <HStack gap={2}>
+                    <Button size="sm" variant="ghost" onClick={() => vm.setSharedConfirm(null)}>
+                      {vm.t("local-llm.model-detail.action.cancel")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void vm.act("start", [], { reassignPort: true })}
+                      data-testid="model-detail-confirm-reassign-port"
+                    >
+                      {vm.t("local-llm.models.action.reassign-port-start")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => void vm.act("start", vm.sharedConfirm!.others)}
+                      data-testid="model-detail-confirm-stop-and-start"
+                    >
+                      {vm.t("local-llm.models.action.stop-and-start")}
+                    </Button>
+                  </HStack>
+                ) : undefined
+              }
               onConfirm={() => void vm.act(vm.sharedConfirm!.kind, vm.sharedConfirm!.others)}
               data-testid="model-detail-shared-confirm"
             >
               <Text>
-                {serviceNotice(vm.t, vm.sharedConfirm.kind, vm.detail?.service, vm.sharedConfirm.others)}
+                {serviceNotice(vm.t, vm.sharedConfirm.kind, vm.detail?.service, vm.sharedConfirm.others, {
+                  port: vm.sharedConfirm.port,
+                  conflictKind: vm.sharedConfirm.conflictKind,
+                })}
               </Text>
             </ActionConfirmDialog>
           )}

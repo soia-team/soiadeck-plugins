@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from ..domain.launch_command import default_text
+from ..domain.model_compatibility import assess_compatibility
 from ..domain.model_config import known_facts
 from ..domain.trust_remote_code import digests_match
 from ..ports.model_code_digest import ModelCodeDigestError
@@ -211,6 +212,7 @@ def scan(models_dir: Path) -> list[dict]:
                 "shards": len(ggufs or safes),
                 "size_gb": round(size / 2**30, 1),
                 "model_type": cfg.get("model_type", ""),
+                "architectures": cfg.get("architectures") or [],
                 "layers": cfg.get("num_hidden_layers") or cfg.get("n_layers") or 0,
                 "quant_bits": quant.get("bits"),
                 "supports_thinking": "enable_thinking" in tmpl_text,
@@ -399,6 +401,17 @@ def _configuration(model: dict, port: int, engine: str, *, trust_remote_code: bo
     }
     if engine == "omlx":
         entry["model_id"] = os.path.basename(model["path"])
+    compat = assess_compatibility(
+        model_type=model.get("model_type"),
+        engine=engine,
+        architectures=model.get("architectures"),
+        mlx_venv=current().mlx_venv,
+    )
+    if not compat["runnable"]:
+        entry["runnable"] = False
+        entry["unsupported_reason"] = compat["unsupported_reason"]
+        entry["unsupported_reason_code"] = compat["unsupported_reason_code"]
+        entry["suggested_engines"] = compat["suggested_engines"]
     return {**entry, "cmd": default_text(entry)}
 
 
@@ -428,30 +441,57 @@ def build_configs(
         port = _existing_port(existing_ports, m)
         if port:
             taken.add(port)
+    # Claimed ports track what this pass actually assigned so non-shared models never collide.
+    claimed = set(reserved)
     next_free = _base_port()
 
     def alloc_port() -> int:
         nonlocal next_free
-        while next_free in taken:
+        used = taken | claimed
+        while next_free in used:
             next_free += 1
         port = next_free
         taken.add(port)
+        claimed.add(port)
         next_free += 1
         return port
 
+    main_ports: dict[int, int] = {}
+    for idx, m in enumerate(mains):
+        live_port = _live_port(live, m)
+        if live_port and live_port not in reserved and live_port not in claimed:
+            main_ports[idx] = live_port
+            claimed.add(live_port)
+
+    group_ports: dict[str, int] = {}
+    for parent, group in omlx_groups.items():
+        group_port = next((p for m in group if (p := _live_port(live, m)) and p not in reserved), None)
+        if group_port is None:
+            group_port = next(
+                (p for m in group if (p := _existing_port(existing_ports, m)) and p not in reserved and p not in claimed),
+                None,
+            )
+        if group_port is None:
+            group_port = alloc_port()
+        group_ports[parent] = group_port
+        claimed.add(group_port)
+
     configs = []
-    for m in mains:
-        port = _live_port(live, m) or _existing_port(existing_ports, m) or alloc_port()
+    for idx, m in enumerate(mains):
+        port = main_ports.get(idx)
+        if port is None:
+            prev = _existing_port(existing_ports, m)
+            if prev and prev not in reserved and prev not in claimed:
+                port = prev
+                claimed.add(prev)
+            else:
+                port = alloc_port()
         engine = "dflash" if m["draft"] else "mlx_lm"
         trusted = engine == "mlx_lm" and _canonical_model_path(m["path"]) in trusted_paths
         configs.append(_configuration(m, port, engine, trust_remote_code=trusted))
 
-    for group in omlx_groups.values():
-        group_port = next((port for m in group if (port := _live_port(live, m))), None)
-        if group_port is None:
-            group_port = next((port for m in group if (port := _existing_port(existing_ports, m))), None)
-        if group_port is None:
-            group_port = alloc_port()
+    for parent, group in omlx_groups.items():
+        group_port = group_ports[parent]
         for m in group:
             # A sibling may still run in a server of its own; keep that port.
             configs.append(_configuration(m, _live_port(live, m) or group_port, "omlx"))

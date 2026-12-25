@@ -121,7 +121,18 @@
     "local-llm.model-detail.msg.rescanning": [
       "name"
     ],
+    "local-llm.model-detail.msg.started": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.started-reassigned": [
+      "name",
+      "old_port",
+      "port"
+    ],
     "local-llm.model-detail.msg.starting": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.stopped": [
       "name"
     ],
     "local-llm.model-detail.msg.stopping": [

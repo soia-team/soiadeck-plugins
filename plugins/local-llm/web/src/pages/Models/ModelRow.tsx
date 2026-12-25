@@ -169,6 +169,7 @@ function ModelSizeCell({ m }: { m: Model }) {
 function ModelStateCell({ m }: { m: Model }) {
   const { t } = usePluginMessages();
   const rt = m.running;
+  const unsupported = m.runnable === false && !rt;
   return (
     <StackItem xstyle={modelsStyles.state} data-testid="models-state">
       <Badge color={MODEL_STATE_COLOR[m.state]} soft xstyle={modelsStyles.statusBadge}>
@@ -179,9 +180,11 @@ function ModelStateCell({ m }: { m: Model }) {
         as="div"
         display="block"
         type="supporting"
-        color="disabled"
-        hasTruncateTooltip={false}
-        xstyle={[modelsStyles.rowSub, modelsStyles.mono] as StyleXStyles}
+        color={unsupported ? "secondary" : "disabled"}
+        hasTruncateTooltip={unsupported}
+        maxLines={unsupported ? 2 : undefined}
+        title={unsupported ? (m.unsupported_reason ?? undefined) : undefined}
+        xstyle={[modelsStyles.rowSub, !unsupported && modelsStyles.mono] as StyleXStyles}
       >
         {rt
           ? rt.role === "draft"
@@ -189,7 +192,9 @@ function ModelStateCell({ m }: { m: Model }) {
             : [rt.port ? `:${rt.port}` : null, rt.pid ? `pid ${rt.pid}` : null].filter(Boolean).join(" · ") ||
               rt.engine ||
               "—"
-          : m.engines_supported?.join(" / ") || "—"}
+          : unsupported
+            ? m.unsupported_reason || t("local-llm.models.row.unsupported")
+            : m.engines_supported?.join(" / ") || "—"}
       </Text>
     </StackItem>
   );
@@ -214,14 +219,25 @@ export function ModelRow({
   confirming: ServiceConfirm | null;
   onConfirm: () => void;
   onCancel: () => void;
-  onAct: (kind: "start" | "stop", config: string, name: string, acknowledged?: string[]) => void;
+  onAct: (
+    kind: "start" | "stop",
+    config: string,
+    name: string,
+    acknowledged?: string[],
+    options?: { reassignPort?: boolean },
+  ) => void;
   onTest: (config: string, name: string) => void;
   onUninstall: () => void;
   onOpen: (sub: "detail" | "chat" | "logs", name: string) => void;
 }) {
   const { t } = usePluginMessages();
   const confirmStop = confirming?.kind === "stop";
-  const notice = confirming ? serviceNotice(t, confirming.kind, m.service, confirming.others) : "";
+  const notice = confirming
+    ? serviceNotice(t, confirming.kind, m.service, confirming.others, {
+        port: confirming.port,
+        conflictKind: confirming.conflictKind,
+      })
+    : "";
   return (
     <Grid
       xstyle={
@@ -297,6 +313,17 @@ export function ModelRow({
             >
               {t("local-llm.models.action.cancel")}
             </Button>
+            {!confirmStop && confirming.canReassignPort && (
+              <Button
+                variant="secondary"
+                size="sm"
+                xstyle={modelsStyles.actionButton}
+                onClick={() => onAct("start", m.config!, m.name, [], { reassignPort: true })}
+                data-testid="models-confirm-reassign-port"
+              >
+                {t("local-llm.models.action.reassign-port-start")}
+              </Button>
+            )}
             <Button
               variant="destructive"
               size="sm"
@@ -304,7 +331,13 @@ export function ModelRow({
               onClick={() => onAct(confirming.kind, m.config!, m.name, confirming.others)}
               data-testid={confirmStop ? "models-confirm-stop" : "models-confirm-start"}
             >
-              {t(confirmStop ? "local-llm.models.action.confirm-stop" : "local-llm.models.action.start")}
+              {t(
+                confirmStop
+                  ? "local-llm.models.action.confirm-stop"
+                  : confirming.canReassignPort
+                    ? "local-llm.models.action.stop-and-start"
+                    : "local-llm.models.action.start",
+              )}
             </Button>
           </HStack>
         </HStack>
