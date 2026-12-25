@@ -20,10 +20,18 @@ _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def flag_value(tokens: list[str], *flags: str) -> str | None:
     for index, token in enumerate(tokens):
         if token in flags and index + 1 < len(tokens):
-            return tokens[index + 1]
+            end = index + 2
+            while end < len(tokens) and not tokens[end].startswith("-"):
+                end += 1
+            return " ".join(tokens[index + 1 : end])
         for flag in flags:
             if token.startswith(flag + "="):
-                return token[len(flag) + 1 :]
+                rest = [token[len(flag) + 1 :]]
+                end = index + 1
+                while end < len(tokens) and not tokens[end].startswith("-"):
+                    rest.append(tokens[end])
+                    end += 1
+                return " ".join(rest)
     return None
 
 
