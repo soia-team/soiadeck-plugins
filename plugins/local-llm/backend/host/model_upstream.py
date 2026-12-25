@@ -79,9 +79,13 @@ def _names(rest: str, path: str) -> bool:
     # A longer name that merely begins with this path must not pass, hence the option that follows.
     if any(rest == value or rest.startswith(f"{value} -") for value in (path, path + "/")):
         return True
-    first = rest.split(None, 1)[0] if rest else ""
-    after = rest[len(first) :].lstrip()
-    return first.startswith("/") and (not after or after.startswith("-")) and os.path.realpath(first) == os.path.realpath(path)
+    candidate, sep, _after = rest.partition(" -")
+    candidate = candidate.rstrip()
+    return (
+        candidate.startswith("/")
+        and (bool(sep) or candidate == rest.rstrip())
+        and os.path.realpath(candidate) == os.path.realpath(path)
+    )
 
 
 class ModelUpstream:

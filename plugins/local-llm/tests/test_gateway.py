@@ -213,6 +213,13 @@ class Models(GatewayCase):
             "tail -f /m/A",
         ):
             self.assertFalse(serves(command, target), command)
+        spaced = self.machine.models / "user home" / "Alpha"
+        spaced.mkdir(parents=True, exist_ok=True)
+        link = self.machine.models / "link dir"
+        link.symlink_to(self.machine.models / "user home")
+        spaced_target = Target("Alpha", 1, str(spaced.resolve()), str(spaced.resolve()), "mlx_lm")
+        self.assertTrue(serves(f"mlx_lm.server --model {link / 'Alpha'} --port 1", spaced_target))
+        self.assertFalse(serves(f"mlx_lm.server --model {link / 'Alpha'} extra --port 1", spaced_target))
 
 
 class Access(GatewayCase):
