@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import atexit
+import fcntl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -28,37 +30,98 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _PROTECTED_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21998, 21999})
 _RESERVED_LOCK = threading.Lock()
 _RESERVED_PORTS: set[int] = set()
+_RESERVED_BASES: list[int] = []
+_LEASE_DIR = Path(tempfile.gettempdir()) / "soiadeck-local-llm-test-ports"
+_LEASE_LOCK = _LEASE_DIR / ".lock"
+
+
+def _lease_file(pid: int) -> Path:
+    return _LEASE_DIR / f"pid-{pid}.json"
+
+
+def _pid_exists(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _clear_process_lease() -> None:
+    try:
+        _lease_file(os.getpid()).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+atexit.register(_clear_process_lease)
+
+
+def _read_other_leases(my_pid: int) -> set[int]:
+    taken: set[int] = set()
+    for path in _LEASE_DIR.glob("pid-*.json"):
+        stem = path.stem
+        try:
+            pid = int(stem.split("-", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        if pid == my_pid:
+            continue
+        if not _pid_exists(pid):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+        try:
+            bases = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(bases, list):
+            for base in bases:
+                if type(base) is int:
+                    taken.update(range(base, base + 4))
+    return taken
 
 
 def free_port() -> int:
-    """Ask the kernel for a free port whose next three ports are held free at the same time."""
+    """Ask the kernel for a free 4-port block leased exclusively across concurrent test processes."""
+    _LEASE_DIR.mkdir(parents=True, exist_ok=True)
+    my_pid = os.getpid()
     while True:
-        held: list[socket.socket] = []
-        try:
-            base = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            held.append(base)
-            base.bind(("127.0.0.1", 0))
-            port = int(base.getsockname()[1])
-            block = range(port, port + 4)
-            if port + 10 >= 65536 or any(p in _PROTECTED_PORTS for p in range(port, port + 10)):
-                continue
-            with _RESERVED_LOCK:
-                if any(p in _RESERVED_PORTS for p in block):
+        with _RESERVED_LOCK, open(_LEASE_LOCK, "a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            taken = _read_other_leases(my_pid) | _RESERVED_PORTS
+            held: list[socket.socket] = []
+            try:
+                base = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                held.append(base)
+                base.bind(("127.0.0.1", 0))
+                port = int(base.getsockname()[1])
+                block = range(port, port + 4)
+                if port + 10 >= 65536 or any(p in _PROTECTED_PORTS or p in taken for p in block):
                     continue
-            for offset in range(1, 4):
-                extra = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                held.append(extra)
-                extra.bind(("127.0.0.1", port + offset))
-            with _RESERVED_LOCK:
-                if any(p in _RESERVED_PORTS for p in block):
+                if any(p in _PROTECTED_PORTS for p in range(port + 4, port + 10)):
                     continue
+                for offset in range(1, 4):
+                    extra = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    held.append(extra)
+                    extra.bind(("127.0.0.1", port + offset))
                 _RESERVED_PORTS.update(block)
-            return port
-        except OSError:
-            continue
-        finally:
-            for sock in held:
-                sock.close()
+                _RESERVED_BASES.append(port)
+                lease_path = _lease_file(my_pid)
+                tmp_path = lease_path.with_name(f".{lease_path.name}.tmp")
+                tmp_path.write_text(json.dumps(_RESERVED_BASES), encoding="utf-8")
+                os.replace(tmp_path, lease_path)
+                return port
+            except OSError:
+                continue
+            finally:
+                for sock in held:
+                    sock.close()
+                fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 def request(port: int, method: str, path: str, body: dict | None = None, *, token: str | None = TOKEN, key: str | None = None):

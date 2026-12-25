@@ -608,7 +608,7 @@ class ModelRuntimeService:
         """Run or join the shared single-flight rescan and wait for completion."""
         return self._coordinator.trigger(self.run_rescan_sync, wait=True)
 
-    def _compose_models_response(self, assets, rt, meta, source, now):
+    def _compose_models_response(self, assets, rt, meta, source, now, *, rescan=None):
         latest_tests = latest_tests_safe(self._db, list(assets.keys()))
         active_downloads = active_downloads_by_path(self._download_tasks)
         specs = self._serve.specs()
@@ -631,7 +631,8 @@ class ModelRuntimeService:
             m["state_age_seconds"] for m in models if m["state_age_seconds"] is not None
         ]
         stamps = [m["state_updated_at"] for m in models if m["state_updated_at"]]
-        rescan = self._coordinator.status()
+        if rescan is None:
+            rescan = self._coordinator.status()
         gl = self._hw.gpu_limit()
         gpu_supported = isinstance(gl, dict) and bool(gl.get("supported"))
         return {
@@ -674,11 +675,12 @@ class ModelRuntimeService:
         if refresh:
             rescan = self._coordinator.trigger(self.run_rescan_sync, wait=False)
             assets, rt, meta, source = self._read_cached_snapshot(rescan.get("error"))
-            return self._compose_models_response(assets, rt, meta, source, time.time())
+            return self._compose_models_response(assets, rt, meta, source, time.time(), rescan=rescan)
 
-        if self._coordinator.status().get("state") == "running":
+        rescan = self._coordinator.status()
+        if rescan.get("state") == "running":
             assets, rt, meta, source = self._read_cached_snapshot()
-            return self._compose_models_response(assets, rt, meta, source, time.time())
+            return self._compose_models_response(assets, rt, meta, source, time.time(), rescan=rescan)
 
         assets, meta = self._assets(force=False)
         now = time.time()

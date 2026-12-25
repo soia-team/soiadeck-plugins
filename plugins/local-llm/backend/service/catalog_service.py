@@ -28,7 +28,7 @@ class CatalogService:
         self._serve = serve
         self._platform = platform
         self._service_rows = service_rows
-        self._list_gate = RefreshGate("models", min_interval_s=2.0, timeout_s=8.0)
+        self._list_gate = RefreshGate("models", min_interval_s=2.0, timeout_s=25.0)
         self._detail_gates: dict[str, RefreshGate] = {}
         self._detail_lock = threading.Lock()
 

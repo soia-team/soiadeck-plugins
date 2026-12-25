@@ -47,7 +47,7 @@ def _engine(command: str) -> str:
 
 def inference_processes() -> list[dict]:
     found = []
-    for line in run(["ps", "axo", "pid=,command="], timeout=5).splitlines():
+    for line in run(["ps", "axo", "pid=,command="], timeout=15).splitlines():
         if not any(pattern in line for pattern in INFER_PATTERNS):
             continue
         parts = line.strip().split(None, 1)
@@ -88,7 +88,7 @@ def _footprint_mb(pid: int) -> float | None:
 def proc_stats(pids: list[int]) -> dict[int, dict]:
     if not pids:
         return {}
-    out = run(["ps", "-o", "pid=,%cpu=,rss=,lstart=", "-p", ",".join(str(pid) for pid in pids)], timeout=8)
+    out = run(["ps", "-o", "pid=,%cpu=,rss=,lstart=", "-p", ",".join(str(pid) for pid in pids)], timeout=15)
     stats: dict[int, dict] = {}
     for line in out.splitlines():
         fields = line.split(None, 3)

@@ -244,7 +244,7 @@ class Services:
         return self.market_install.run(request, task)
 
     def _build_runtime(self) -> ModelRuntimeService:
-        load_probe = RefreshGate("models-load-probe", min_interval_s=2.0, timeout_s=8.0)
+        load_probe = RefreshGate("models-load-probe", min_interval_s=2.0, timeout_s=25.0)
         return ModelRuntimeService(
             fs=AssetFilesystemAdapter(),
             serve=self.serve,
