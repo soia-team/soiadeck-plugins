@@ -668,7 +668,7 @@ class BrowserHostLifecycleCleanupTests(unittest.TestCase):
                         except OSError:
                             pass
 
-    def test_parent_sigkill_triggers_plugin_and_browser_group_exit_within_10s(self) -> None:
+    def _run_parent_sigkill_case(self, *, pass_parent_pid_env: bool) -> None:
         with tempfile.TemporaryDirectory(prefix="sd-parent-") as tmp:
             root = Path(tmp)
             cfg_dir = root / "config"
@@ -686,11 +686,16 @@ class BrowserHostLifecycleCleanupTests(unittest.TestCase):
             port_file = rt_dir / "port.txt"
             info_file = root / "parent-info.json"
 
+            set_env_line = (
+                "env['PLUGIN_PARENT_PID'] = str(os.getpid())\n"
+                if pass_parent_pid_env
+                else "env.pop('PLUGIN_PARENT_PID', None)\n"
+            )
             parent_code = (
                 "import json, os, selectors, subprocess, sys, time\n"
                 "env = dict(os.environ)\n"
-                "env['PLUGIN_PARENT_PID'] = str(os.getpid())\n"
-                "child = subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)\n"
+                + set_env_line
+                + "child = subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)\n"
                 "sel = selectors.DefaultSelector()\n"
                 "sel.register(child.stdout, selectors.EVENT_READ)\n"
                 "line = ''\n"
@@ -773,6 +778,12 @@ class BrowserHostLifecycleCleanupTests(unittest.TestCase):
                             os.killpg(pid, signal.SIGKILL)
                         except OSError:
                             pass
+
+    def test_parent_sigkill_triggers_plugin_and_browser_group_exit_within_10s(self) -> None:
+        self._run_parent_sigkill_case(pass_parent_pid_env=True)
+
+    def test_parent_sigkill_without_plugin_parent_pid_env_still_exits_within_10s(self) -> None:
+        self._run_parent_sigkill_case(pass_parent_pid_env=False)
 
     def test_stale_ledger_cleanup_requires_orphan_ppid_and_matching_identity(self) -> None:
         with tempfile.TemporaryDirectory(prefix="sd-stale-") as tmp:
