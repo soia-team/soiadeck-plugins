@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
+
+from build_package import _collect_plugin_files, canonical_manifest_digest, compute_package_digest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", "dist", "build", ".claim-brief"}
@@ -336,6 +339,64 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
     return plugin_count
 
 
+def _git(repo_root: Path, *args: str) -> str:
+    proc = subprocess.run(["git", "-C", str(repo_root), *args], capture_output=True, text=True, check=True)
+    return proc.stdout
+
+
+def _known_manifests(repo_root: Path, manifest_path: Path) -> dict[str, dict[str, object]]:
+    """Index the current and every committed manifest of one plugin by manifest digest."""
+    rel = manifest_path.relative_to(repo_root).as_posix()
+    texts = [manifest_path.read_text(encoding="utf-8")]
+    for commit in _git(repo_root, "log", "--format=%H", "--diff-filter=AM", "--", rel).split():
+        texts.append(_git(repo_root, "show", f"{commit}:{rel}"))
+    manifests: dict[str, dict[str, object]] = {}
+    for text in texts:
+        manifest = json.loads(text)
+        manifests[f"sha256:{canonical_manifest_digest(manifest)}"] = manifest
+    return manifests
+
+
+def _check_released_packages(repo_root: Path, errors: list[str]) -> None:
+    """Released packages are immutable: neither the source nor the index may drift from them."""
+    for metadata_path in sorted((repo_root / "plugins").glob("*/release-metadata.json")):
+        plugin_dir = metadata_path.parent
+        name = f"plugins/{plugin_dir.name}"
+        manifest_path = plugin_dir / "soiadeck-plugin.json"
+        if not manifest_path.is_file():
+            continue
+        releases = json.loads(metadata_path.read_text(encoding="utf-8")).get("versions", [])
+        source_version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
+        try:
+            files = _collect_plugin_files(plugin_dir)
+        except ValueError as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+        source_digest = compute_package_digest(
+            {rel: hashlib.sha256(payload).hexdigest() for rel, payload in files.items()}
+        )
+        manifests = _known_manifests(repo_root, manifest_path)
+        for release in releases:
+            version = release.get("version")
+            if version == source_version and release.get("package_digest") != source_digest:
+                errors.append(
+                    f"{name} {version}: source differs from the released package; "
+                    "raise the plugin version and release a new package"
+                )
+            packaged = manifests.get(str(release.get("manifest_digest")))
+            if packaged is None:
+                errors.append(
+                    f"{name} {version}: no committed manifest matches manifest_digest (a full git history is required)"
+                )
+                continue
+            for field in sorted(release.keys() & packaged.keys()):
+                if release[field] != packaged[field]:
+                    errors.append(
+                        f"{name} {version}: release metadata says {field}={release[field]!r}, "
+                        f"the released package says {packaged[field]!r}"
+                    )
+
+
 def _check_repo_hygiene(repo_root: Path, errors: list[str]) -> int:
     files = _iter_repo_files(repo_root)
     for path in files:
@@ -359,8 +420,58 @@ def _check_repo_hygiene(repo_root: Path, errors: list[str]) -> int:
     return len(files)
 
 
+def _self_test_released_packages() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        plugin_dir = root / "plugins" / "sample"
+        plugin_dir.mkdir(parents=True)
+        manifest_path = plugin_dir / "soiadeck-plugin.json"
+        metadata_path = plugin_dir / "release-metadata.json"
+
+        def write(version: str, host_api: str) -> None:
+            manifest_path.write_text(json.dumps({"version": version, "host_api": host_api}), encoding="utf-8")
+
+        def publish(host_api: str) -> None:
+            metadata_path.write_text(
+                json.dumps({"versions": [dict(released, host_api=host_api)]}), encoding="utf-8"
+            )
+
+        def findings() -> list[str]:
+            errors: list[str] = []
+            _check_released_packages(root, errors)
+            return errors
+
+        write("0.1.0", ">=0.18.0 <1.0.0")
+        payload = manifest_path.read_bytes()
+        released = {
+            "version": "0.1.0",
+            "package_digest": compute_package_digest({manifest_path.name: hashlib.sha256(payload).hexdigest()}),
+            "manifest_digest": f"sha256:{canonical_manifest_digest(json.loads(payload))}",
+        }
+        publish(">=0.18.0 <1.0.0")
+        identity = ("-c", "user.name=self-test", "-c", "user.email=self-test@example.invalid")
+        _git(root, "init", "--quiet")
+        _git(root, "add", "plugins")
+        _git(root, *identity, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "release")
+        if findings():
+            raise AssertionError(f"Expected an unchanged release to pass, got: {findings()}")
+
+        write("0.1.0", ">=0.0.1 <1.0.0")
+        if not any("raise the plugin version" in msg for msg in findings()):
+            raise AssertionError("Expected a source change without a version change to be rejected")
+
+        write("0.1.1", ">=0.0.1 <1.0.0")
+        if findings():
+            raise AssertionError(f"Expected an unreleased new version to pass, got: {findings()}")
+
+        publish(">=0.0.1 <1.0.0")
+        if not any("the released package says" in msg for msg in findings()):
+            raise AssertionError("Expected index text that contradicts the package to be rejected")
+
+
 def run_self_test() -> None:
-    """Verify AST gate accepts stdlib os calls (open/chmod/pipe) and rejects unsafe calls."""
+    """Verify the AST and released-package gates with must-pass and must-block samples."""
+    _self_test_released_packages()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         safe_py = root / "safe_backend.py"
@@ -419,6 +530,7 @@ def main(argv: list[str] | None = None) -> int:
     _check_root_json_docs(REPO_ROOT, args.strict_release, errors)
     _check_jsonschema_if_available(REPO_ROOT, errors)
     plugin_count = _check_plugins(REPO_ROOT, errors)
+    _check_released_packages(REPO_ROOT, errors)
     file_count = _check_repo_hygiene(REPO_ROOT, errors)
 
     reg_proc = subprocess.run(
