@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.engine-dialog.blocker.brew-collateral": [
+      "hits"
+    ],
+    "local-llm.engine-dialog.blocker.in-use": [
+      "configs"
+    ],
+    "local-llm.engine-dialog.blocker.no-brew": [
+      "alt"
+    ],
+    "local-llm.engine-dialog.note.brew-orphans": [
+      "orphans"
+    ],
+    "local-llm.engine-dialog.note.venv-missing": [
+      "venv"
+    ],
+    "local-llm.engine-dialog.runs": [
+      "formats"
+    ],
+    "local-llm.engine-dialog.subtitle": [
+      "name"
+    ],
+    "local-llm.engine-dialog.subtitle.uninstalled": [
+      "name"
+    ],
+    "local-llm.engine-dialog.subtitle.version": [
+      "name",
+      "version"
+    ],
+    "local-llm.engines.accel.dflash.note-ready": [
+      "drafts"
+    ],
+    "local-llm.engines.accel.needs-line": [
+      "needs"
+    ],
+    "local-llm.engines.card.unknown-reason.method": [
+      "method"
+    ],
+    "local-llm.engines.fact.installed": [
+      "ready",
+      "total"
+    ],
+    "local-llm.engines.fact.installed-unknown": [
+      "ready",
+      "unknown"
+    ],
+    "local-llm.engines.fact.router-running": [
+      "port"
+    ],
+    "local-llm.engines.how.serve-missing": [
+      "configs"
+    ],
+    "local-llm.engines.last-refreshed": [
+      "time"
+    ],
+    "local-llm.engines.method.brew.impact-prefix": [
+      "prefix"
+    ],
+    "local-llm.engines.method.brew.note.ready": [
+      "version"
+    ],
+    "local-llm.engines.method.covers": [
+      "covers",
+      "impact"
+    ],
+    "local-llm.engines.method.pip.note.ready": [
+      "path"
+    ],
+    "local-llm.engines.msg.done": [
+      "action",
+      "name",
+      "seconds",
+      "version"
+    ],
+    "local-llm.engines.msg.replayed": [
+      "action",
+      "name",
+      "state"
+    ],
+    "local-llm.engines.msg.replaying": [
+      "action",
+      "name"
+    ],
+    "local-llm.engines.summary": [
+      "ready",
+      "total",
+      "venv"
+    ],
+    "local-llm.engines.venv.created": [
+      "path"
+    ],
+    "local-llm.engines.venv.meta.missing": [
+      "source"
+    ],
+    "local-llm.engines.venv.meta.source": [
+      "source"
+    ],
+    "local-llm.engines.venv.meta.source-packages": [
+      "count",
+      "source"
+    ]
+  }
+}

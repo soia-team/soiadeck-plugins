@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.detail.assets.files-count": [
+      "count"
+    ],
+    "local-llm.detail.assets.kv-heads": [
+      "kv"
+    ],
+    "local-llm.detail.assets.kv-heads-ratio": [
+      "heads",
+      "kv"
+    ],
+    "local-llm.detail.assets.layers": [
+      "count"
+    ],
+    "local-llm.detail.fit.badge": [
+      "label"
+    ],
+    "local-llm.detail.fit.curve-max": [
+      "max_ctx",
+      "need128",
+      "need32"
+    ],
+    "local-llm.detail.fit.curve-single": [
+      "ctx",
+      "max_ctx",
+      "need"
+    ],
+    "local-llm.detail.fit.max-ctx-only": [
+      "max_ctx"
+    ],
+    "local-llm.detail.fit.pct-only": [
+      "pct"
+    ],
+    "local-llm.detail.kpi.approx-tok": [
+      "rate"
+    ],
+    "local-llm.detail.kpi.mem-pct": [
+      "pct"
+    ],
+    "local-llm.detail.kpi.mem-stopped": [
+      "size"
+    ],
+    "local-llm.detail.kpi.recent-tests": [
+      "count"
+    ],
+    "local-llm.detail.router.attached-msg": [
+      "name",
+      "port"
+    ],
+    "local-llm.detail.router.bound": [
+      "port"
+    ],
+    "local-llm.detail.tests.runs-count": [
+      "count"
+    ],
+    "local-llm.model-detail.assets.shards": [
+      "count"
+    ],
+    "local-llm.model-detail.availability.aria": [
+      "days",
+      "ran",
+      "ok"
+    ],
+    "local-llm.model-detail.availability.legend": [
+      "days"
+    ],
+    "local-llm.model-detail.availability.summary": [
+      "ran",
+      "judged",
+      "pct"
+    ],
+    "local-llm.model-detail.availability.untested": [
+      "ran"
+    ],
+    "local-llm.model-detail.availability.window": [
+      "days"
+    ],
+    "local-llm.model-detail.chart.bucket": [
+      "seconds",
+      "count"
+    ],
+    "local-llm.model-detail.chart.points-only": [
+      "count"
+    ],
+    "local-llm.model-detail.chart.title": [
+      "range"
+    ],
+    "local-llm.model-detail.day-pop.fail": [
+      "count"
+    ],
+    "local-llm.model-detail.day-pop.slow": [
+      "count"
+    ],
+    "local-llm.model-detail.day-pop.tests": [
+      "count"
+    ],
+    "local-llm.model-detail.duration.hours": [
+      "hours"
+    ],
+    "local-llm.model-detail.events.count": [
+      "count"
+    ],
+    "local-llm.model-detail.events.level": [
+      "level"
+    ],
+    "local-llm.model-detail.history.notice": [
+      "reason"
+    ],
+    "local-llm.model-detail.machine-fit.pct": [
+      "pct"
+    ],
+    "local-llm.model-detail.meta.refreshed-at": [
+      "time"
+    ],
+    "local-llm.model-detail.msg.rescan-done": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.rescanning": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.starting": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.stopping": [
+      "name"
+    ],
+    "local-llm.model-detail.msg.test-failed": [
+      "error"
+    ],
+    "local-llm.model-detail.msg.test-passed": [
+      "ttft"
+    ],
+    "local-llm.model-detail.msg.test-passed-rate": [
+      "rate"
+    ],
+    "local-llm.model-detail.msg.testing": [
+      "name"
+    ],
+    "local-llm.model-detail.runtime.engines": [
+      "engines"
+    ],
+    "local-llm.model-detail.runtime.gateway-bound": [
+      "port"
+    ],
+    "local-llm.model-detail.runtime.gateway-error": [
+      "message"
+    ],
+    "local-llm.model-detail.runtime.gateway-unbound": [
+      "reason"
+    ],
+    "local-llm.model-detail.runtime.registry-mismatch": [
+      "name"
+    ],
+    "local-llm.model-detail.sessions.count": [
+      "count"
+    ],
+    "local-llm.model-detail.sessions.ended": [
+      "time"
+    ],
+    "local-llm.model-detail.sessions.started": [
+      "time"
+    ],
+    "local-llm.model-detail.tests.avg-latency": [
+      "value"
+    ],
+    "local-llm.model-detail.tests.avg-throughput": [
+      "value"
+    ],
+    "local-llm.model-detail.tests.avg-ttft": [
+      "value"
+    ],
+    "local-llm.model-detail.tests.pass-ratio": [
+      "ok",
+      "count"
+    ],
+    "local-llm.model-detail.tests.summary": [
+      "count",
+      "ok"
+    ],
+    "local-llm.model-detail.tests.total-title": [
+      "value"
+    ],
+    "local-llm.model-detail.trust.audit-entry": [
+      "action",
+      "outcome",
+      "time"
+    ],
+    "local-llm.model-detail.trust.dialog-subtitle": [
+      "name"
+    ],
+    "local-llm.model-detail.trust.msg-disabled": [
+      "name"
+    ],
+    "local-llm.model-detail.trust.msg-enabled": [
+      "name"
+    ],
+    "local-llm.model-detail.trust.msg-updating": [
+      "name"
+    ],
+    "local-llm.model-detail.trust.switch-aria": [
+      "name"
+    ]
+  }
+}

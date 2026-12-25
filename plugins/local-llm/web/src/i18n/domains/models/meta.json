@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.models.act.starting": [
+      "name"
+    ],
+    "local-llm.models.act.stopping": [
+      "name"
+    ],
+    "local-llm.models.confirm.question": [
+      "name"
+    ],
+    "local-llm.models.filter.all": [
+      "count"
+    ],
+    "local-llm.models.filter.draft": [
+      "count"
+    ],
+    "local-llm.models.filter.idle": [
+      "count"
+    ],
+    "local-llm.models.filter.running": [
+      "count"
+    ],
+    "local-llm.models.memory-bar.summary": [
+      "free",
+      "total",
+      "used"
+    ],
+    "local-llm.models.memory-bar.system": [
+      "size"
+    ],
+    "local-llm.models.memory-bar.system-short": [
+      "size"
+    ],
+    "local-llm.models.rescan.done": [
+      "models",
+      "running"
+    ],
+    "local-llm.models.rescan.failed": [
+      "error"
+    ],
+    "local-llm.models.row.download-eta": [
+      "eta"
+    ],
+    "local-llm.models.row.download-progress": [
+      "done",
+      "total"
+    ],
+    "local-llm.models.row.recent-tests": [
+      "count"
+    ],
+    "local-llm.models.row.resident": [
+      "size"
+    ],
+    "local-llm.models.row.shared-pid": [
+      "pid"
+    ],
+    "local-llm.models.summary-card.last-test.latency": [
+      "ms"
+    ],
+    "local-llm.models.summary-card.last-test.reply": [
+      "excerpt"
+    ],
+    "local-llm.models.summary-card.last-test.tokens": [
+      "count"
+    ],
+    "local-llm.models.summary-card.last-test.ttft": [
+      "ms"
+    ],
+    "local-llm.models.summary-card.memory.pct": [
+      "pct"
+    ],
+    "local-llm.models.summary-card.memory.sub": [
+      "limit",
+      "total"
+    ],
+    "local-llm.models.summary.memory": [
+      "size"
+    ],
+    "local-llm.models.summary.models": [
+      "count"
+    ],
+    "local-llm.models.summary.refreshed-at": [
+      "time"
+    ],
+    "local-llm.models.summary.running": [
+      "count"
+    ],
+    "local-llm.models.summary.state-age": [
+      "seconds"
+    ],
+    "local-llm.models.test.failed": [
+      "name",
+      "error"
+    ],
+    "local-llm.models.test.passed": [
+      "name"
+    ],
+    "local-llm.models.test.reply": [
+      "text"
+    ],
+    "local-llm.models.test.running": [
+      "name"
+    ],
+    "local-llm.models.uninstall.done": [
+      "name",
+      "size"
+    ]
+  }
+}

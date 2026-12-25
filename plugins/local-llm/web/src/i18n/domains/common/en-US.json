@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "en-US",
+  "messages": {
+    "local-llm.common.list-separator": ", ",
+    "local-llm.common.period": ".",
+    "local-llm.services.empty": "No service entries in the config file yet.",
+    "local-llm.services.engine": "Engine",
+    "local-llm.services.intro": "Reads the config file serve.sh uses, not a runtime scan — when the config and the actual models disagree (say the directory was deleted), only this view shows it. Start or stop models on the Installed models page.",
+    "local-llm.services.listening": "Listening",
+    "local-llm.services.loading": "Reading service configuration…",
+    "local-llm.services.not-listening": "Not listening",
+    "local-llm.services.port": "Port",
+    "local-llm.services.row-meta": "{engine} · :{port} · {size} G",
+    "local-llm.services.section": "Model services",
+    "local-llm.services.size": "Size",
+    "local-llm.services.size-value": "{size} G",
+    "local-llm.services.state": "Status",
+    "local-llm.services.subtitle": "Read-only · Reads serve.sh config directly",
+    "local-llm.source.cache": "Local cache",
+    "local-llm.source.hf": "HuggingFace",
+    "local-llm.source.ms": "ModelScope",
+    "local-llm.tabs.engines": "Run engines",
+    "local-llm.tabs.installed": "Installed",
+    "local-llm.tabs.label": "Local LLM sub-pages",
+    "local-llm.tabs.market": "Model market",
+    "local-llm.tabs.router": "Model forwarding"
+  }
+}

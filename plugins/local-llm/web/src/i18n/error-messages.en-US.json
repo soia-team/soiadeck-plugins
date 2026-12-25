@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "en-US",
+  "messages": {
+    "local-llm.error.provider.engine.already_installed": "This runtime engine is already installed.",
+    "local-llm.error.provider.engine.invalid_action": "This runtime engine action is not supported.",
+    "local-llm.error.provider.engine.not_installed": "This runtime engine is not installed.",
+    "local-llm.error.provider.engine.operation_blocked": "A safety check blocked this runtime engine operation.",
+    "local-llm.error.provider.engine.operation_failed": "The runtime engine could not be installed or removed.",
+    "local-llm.error.provider.engine.unknown": "The requested runtime engine was not found.",
+    "local-llm.error.provider.engine.venv_create_failed": "The Python environment for the runtime engine could not be created.",
+    "local-llm.error.provider.gateway.credentials_unavailable": "Local forwarding credentials are unavailable.",
+    "local-llm.error.provider.gateway.invalid_action": "This model forwarding action is not supported.",
+    "local-llm.error.provider.history.read_unavailable": "Model test history is temporarily unavailable.",
+    "local-llm.error.provider.market.download_failed": "Model download failed or did not complete cleanly. Partial files were kept so you can retry.",
+    "local-llm.error.provider.market.download_in_progress": "This model is already downloading.",
+    "local-llm.error.provider.market.download_verify_failed": "Downloaded model files failed integrity verification. Valid partial files were kept so you can retry.",
+    "local-llm.error.provider.market.empty_repository": "This model repository has no downloadable files.",
+    "local-llm.error.provider.market.install_directory_not_allowed": "The selected installation directory is not on the model directory allowlist.",
+    "local-llm.error.provider.market.no_model_directories": "No model directory is configured. Add one in Settings first.",
+    "local-llm.error.provider.market.source_timeout": "Source timed out. Showing results from the other sources only.",
+    "local-llm.error.provider.model.uninstall_blocked": "Can't uninstall. The model is running, loading or in use; stop it first.",
+    "local-llm.error.provider.model_not_found": "The requested model is not running on a local endpoint.",
+    "local-llm.error.provider.router.state_unavailable": "Routing status unavailable. Try again later; models on direct ports still work.",
+    "local-llm.error.provider.runtime_identity_unavailable": "The local serving process identity could not be verified; the request was rejected.",
+    "local-llm.error.provider.stream_truncated": "The model provider ended the stream before the response completed.",
+    "local-llm.error.provider.upstream_error": "The model provider did not accept this request.",
+    "local-llm.error.provider.upstream_unreachable": "The local model provider could not be reached."
+  }
+}

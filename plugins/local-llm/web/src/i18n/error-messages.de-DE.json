@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "locale": "de-DE",
+  "messages": {
+    "local-llm.error.provider.engine.already_installed": "Diese Laufzeit-Engine ist bereits installiert.",
+    "local-llm.error.provider.engine.invalid_action": "Diese Laufzeit-Engine-Aktion wird nicht unterstützt.",
+    "local-llm.error.provider.engine.not_installed": "Diese Laufzeit-Engine ist noch nicht installiert.",
+    "local-llm.error.provider.engine.operation_blocked": "Eine Sicherheitsprüfung hat diesen Laufzeit-Engine-Vorgang blockiert.",
+    "local-llm.error.provider.engine.operation_failed": "Die Laufzeit-Engine konnte nicht installiert oder entfernt werden.",
+    "local-llm.error.provider.engine.unknown": "Die angeforderte Laufzeit-Engine wurde nicht gefunden.",
+    "local-llm.error.provider.engine.venv_create_failed": "Die Python-Umgebung für die Laufzeit-Engine konnte nicht erstellt werden.",
+    "local-llm.error.provider.gateway.credentials_unavailable": "Lokale Gateway-Zugangsdaten sind nicht verfügbar.",
+    "local-llm.error.provider.gateway.invalid_action": "Diese Modell-Gateway-Aktion wird nicht unterstützt.",
+    "local-llm.error.provider.history.read_unavailable": "Der Modelltestverlauf ist vorübergehend nicht lesbar.",
+    "local-llm.error.provider.market.download_failed": "Der Modell-Download ist fehlgeschlagen oder wurde nicht vollständig abgeschlossen. Vorhandene Teildateien wurden zum Fortsetzen behalten.",
+    "local-llm.error.provider.market.download_in_progress": "Dieses Modell wird bereits heruntergeladen.",
+    "local-llm.error.provider.market.download_verify_failed": "Die Integritätsprüfung der heruntergeladenen Modelldateien ist fehlgeschlagen. Gültige Teildateien wurden zum erneuten Versuch behalten.",
+    "local-llm.error.provider.market.empty_repository": "Dieses Modell-Repository enthält keine herunterladbaren Dateien.",
+    "local-llm.error.provider.market.install_directory_not_allowed": "Das gewählte Installationsverzeichnis steht nicht auf der Zulassungsliste für Modellordner.",
+    "local-llm.error.provider.market.no_model_directories": "Es ist kein Modellordner konfiguriert. Fügen Sie zuerst einen in den Einstellungen hinzu.",
+    "local-llm.error.provider.market.source_timeout": "Abfrage lief in eine Zeitüberschreitung. Für diese Quelle lief die Anfrage in ein Timeout; es werden nur die Ergebnisse der anderen Quellen angezeigt.",
+    "local-llm.error.provider.model.uninstall_blocked": "Deinstallation nicht möglich. Das Modell läuft, wird geladen oder wird verwendet; stoppen Sie es zuerst.",
+    "local-llm.error.provider.model_not_found": "Das angeforderte Modell läuft derzeit auf keinem lokalen Endpunkt.",
+    "local-llm.error.provider.router.state_unavailable": "Lesen fehlgeschlagen. Der Status des Modell-Gateway ist vorübergehend nicht lesbar; versuchen Sie es später erneut. Modelle auf direkten Ports sind nicht betroffen.",
+    "local-llm.error.provider.runtime_identity_unavailable": "Die Identität des lokalen Serving-Prozesses konnte nicht bestätigt werden; die Anfrage wurde abgelehnt.",
+    "local-llm.error.provider.stream_truncated": "Der Modell-Dienst hat die Verbindung vor Abschluss der Antwort beendet.",
+    "local-llm.error.provider.upstream_error": "Der Modell-Dienst hat diese Anfrage nicht angenommen.",
+    "local-llm.error.provider.upstream_unreachable": "Der lokale Modell-Dienst war nicht erreichbar."
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "namespace": "local-llm",
+  "args": {
+    "local-llm.logs.columns.time": [
+      "offset"
+    ],
+    "local-llm.logs.dist.aria": [
+      "err",
+      "warn",
+      "info",
+      "debug",
+      "plain"
+    ],
+    "local-llm.logs.dist.tip": [
+      "count",
+      "pct"
+    ],
+    "local-llm.logs.dist.tip-read": [
+      "count",
+      "pct"
+    ],
+    "local-llm.logs.download.name": [
+      "name",
+      "lines"
+    ],
+    "local-llm.logs.export.done": [
+      "count"
+    ],
+    "local-llm.logs.export.rows-value": [
+      "count"
+    ],
+    "local-llm.logs.file.mine-section": [
+      "model"
+    ],
+    "local-llm.logs.footer.rows": [
+      "count"
+    ],
+    "local-llm.logs.footer.writing": [
+      "count"
+    ],
+    "local-llm.logs.head.errors": [
+      "count"
+    ],
+    "local-llm.logs.head.mine-files": [
+      "count"
+    ],
+    "local-llm.logs.head.rows": [
+      "count"
+    ],
+    "local-llm.logs.head.warnings": [
+      "count"
+    ],
+    "local-llm.logs.head.whitelist": [
+      "count"
+    ],
+    "local-llm.logs.histogram.activity": [
+      "count"
+    ],
+    "local-llm.logs.lines.option": [
+      "count"
+    ],
+    "local-llm.logs.reason.inferred-http": [
+      "code"
+    ],
+    "local-llm.logs.rotate.tail": [
+      "names",
+      "size"
+    ],
+    "local-llm.logs.session.parsed-lead": [
+      "tok",
+      "secs"
+    ],
+    "local-llm.logs.session.unknown-lines": [
+      "count"
+    ],
+    "local-llm.logs.side.read-value": [
+      "lines",
+      "rows",
+      "size"
+    ],
+    "local-llm.logs.side.rotated": [
+      "size"
+    ],
+    "local-llm.logs.tip.copy-failed": [
+      "path"
+    ]
+  }
+}
