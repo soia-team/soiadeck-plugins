@@ -46,7 +46,7 @@ soia-team/soiadeck-plugins/
 
 | 顺序 | `plugin_id`（规划） | 来源与目标 |
 |---|---|---|
-| 1 | `local-network` | 从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
+| 1 | `local-network` | 源码已迁入，还没上架（`release-metadata.json` 的 `versions` 为空，索引不收录）；从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
 | 2 | `local-llm` | 复用 `local-network` 跑通的宿主插件契约，从主仓迁出以大幅瘦身主安装包 |
 | 可选 | `soia-cleaner` | 外部 Agent 与开发工具空间清理可选插件（架构与安全边界审定后接入） |
 
@@ -54,9 +54,11 @@ soia-team/soiadeck-plugins/
 
 1. **Git 历史零二进制产物**：源码、`registry.json`、`revocations.json` 与公钥表进 Git；打包后的 `.zip` 与 `.sig` 一律挂 GitHub Releases，禁止提交进 Git 历史。
 2. **私钥绝对离线**：
-   - Ed25519 发布者密钥对仅由 Owner 离线生成与保管，严禁私钥进入仓库、CI 日志、测试夹具或任何 AI 代理会话。
+   - 正式的 Ed25519 发布者密钥对由 Owner 离线生成与保管。Owner 换上自己的密钥之前，授权总控代为生成并离线保管一把临时密钥（`soia-official-2026-interim-ed25519`）。其他人和 CI 一律不得生成或接触发布者私钥。
+   - 严禁私钥进入仓库、CI 日志、测试夹具或任何 AI 代理会话的对话内容。
+   - `soia-official-2026-ed25519` 已撤销：它的私钥由谁持有无法确认，不得再改回 `active`。
    - `keys/official-publishers.json` 只存放公钥、Key ID、状态与 26 字符指纹。
-   - 贡献者与 CI 只产出未签名包（`.zip`）与待签清单（`*.to-sign.json`）；正式发版签名由总控在 Owner 授权下通过 `tools/sign_release.py --sign` 离线签发。
+   - 贡献者与 CI 只产出未签名包（`.zip`）与待签清单（`*.to-sign.json`）；正式发版签名由总控在 Owner 授权下通过 `tools/sign_release.py --sign-market` 离线签发，步骤见「签名与更换密钥」。
 3. **插件后端纯标准库**：
    - `plugins/*/backend/` 严禁引入任何第三方 Python 依赖（禁止 `PyNaCl`、`requests`、`jsonschema` 等）。
    - `tools/requirements-dev.txt` 中的 `PyNaCl` 与 `jsonschema` 仅限 `tools/` 本地校验、CI 与离线签发脚本使用。
@@ -85,6 +87,44 @@ git diff --check
 # 5. 打包单个插件（产出 gitignored 的 dist/<plugin_id>-<version>.zip 与 .to-sign.json）
 python3 tools/build_package.py --plugin plugins/<plugin_id> --output-dir dist
 ```
+
+## 签名与更换密钥
+
+### 签一次
+
+一条命令签完市场索引、撤回清单和索引里列出的每个包，并逐个验过。只能由持有私钥的人运行，私钥文件必须在仓库之外。
+
+```bash
+# 1. 取回线上已发布的包。只签原文件，不要重新打包
+gh release list --repo soia-team/soiadeck-plugins --json tagName --jq '.[].tagName' \
+  | xargs -I{} gh release download {} --repo soia-team/soiadeck-plugins --pattern '*.zip' --dir dist/release --skip-existing
+
+# 2. 签名并验证，末行必须是 MARKET_SIGNATURES: OK
+python3 tools/sign_release.py --sign-market --zip-dir dist/release --key-file <仓库外的私钥文件> --sig-dir dist/signatures
+
+# 3. 只用公钥再验一遍（任何人都能跑）
+python3 tools/sign_release.py --verify-market --zip-dir dist/release --sig-dir dist/signatures
+```
+
+私钥文件内容是 32 字节种子的 base64 或 64 位十六进制。遇到以下情况会直接拒签，不写出任何文件：私钥与公钥表里 `active` 的公钥对不上，包与索引的摘要或大小不符，索引里的 `key_id` 或签名文件名不对，输出目录不是空的。
+
+### 上线顺序
+
+1. 把 `dist/signatures/<包名>.zip.<key_id>.sig` 传到各自的 GitHub Release。文件名带 `key_id`，不覆盖旧签名。
+2. 把 `registry.json.sig` 和 `revocations.json.sig` 复制到本仓根目录，提交到 PR，先不合入。
+3. 把 `registry.json`、`registry.json.sig`、`revocations.json`、`keys/official-publishers.json` 同步到 SoiaDeck 主仓的 `platform/backend/soiadeck_platform/plugin_runtime/bundled_market/`，发布新版应用。
+4. 新版应用发布后，再合入本仓 PR，市场随即切换。
+
+先换市场的话，还没升级的应用刷新市场会失败。已安装的插件不受影响，不会停用，也不丢数据。
+
+### 换成新的密钥
+
+1. 在 `keys/official-publishers.json` 加一条新公钥，`status` 写 `active`；旧的改为 `revoked`，条目保留。
+2. 把各插件 `release-metadata.json` 的 `key_id` 和 `signature_url` 结尾换成新的 `key_id`。
+3. 运行 `python3 tools/generate_registry.py --write`。
+4. 按「签一次」和「上线顺序」走完。
+
+指纹是公钥 32 字节的 SHA-256 做 base32 后取前 26 位。应用不再相信旧密钥签过的本地缓存，会改用随包的撤回清单，所以第 3 步同步的 `revocations.json` 必须是最新的。
 
 ## 分支保护与协作流程
 
