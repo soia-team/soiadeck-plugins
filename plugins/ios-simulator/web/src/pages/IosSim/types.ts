@@ -122,6 +122,10 @@ export type HardwareActionPayload =
   | { readonly action: "lock" }
   | { readonly action: "appearance"; readonly appearance: Appearance };
 
+export type HardwareActionResponse =
+  | SessionSimState
+  | { readonly ok?: boolean; readonly action?: string; readonly state?: SessionSimState };
+
 export interface NormalizedPoint {
   readonly x: number;
   readonly y: number;

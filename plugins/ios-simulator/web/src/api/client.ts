@@ -5,6 +5,7 @@ import type {
   DeviceRequestPayload,
   DevicesResponse,
   HardwareActionPayload,
+  HardwareActionResponse,
   InputRequestPayload,
   RuntimeStatusResponse,
   SessionSimState,
@@ -128,8 +129,8 @@ export function postHardwareAction(
   sessionId: string,
   payload: HardwareActionPayload,
   signal?: AbortSignal,
-): Promise<SessionSimState> {
-  return requestJson<SessionSimState>(`${sessionPath(sessionId)}/device-action`, {
+): Promise<HardwareActionResponse> {
+  return requestJson<HardwareActionResponse>(`${sessionPath(sessionId)}/device-action`, {
     method: "POST",
     body: JSON.stringify(payload),
     signal,

@@ -73,6 +73,7 @@ export function IosSimPane({
   const topBar = (
     <SimTopBar
       paneState={paneState}
+      loading={sim.initialLoading}
       sessionId={sessionId}
       devices={devices}
       activeUdid={sessionState.device_udid}

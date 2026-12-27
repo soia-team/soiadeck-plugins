@@ -58,6 +58,37 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function unwrapSessionState(value: unknown): SessionSimState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.pane_state === "string") {
+    return value as SessionSimState;
+  }
+  const nested = record.state;
+  if (
+    nested &&
+    typeof nested === "object" &&
+    !Array.isArray(nested) &&
+    typeof (nested as Record<string, unknown>).pane_state === "string"
+  ) {
+    return nested as SessionSimState;
+  }
+  return null;
+}
+
+function pickPreferredDevice(
+  devices: readonly SimulatorDevice[],
+  sessionId: string,
+): SimulatorDevice {
+  const isFree = (device: SimulatorDevice) =>
+    device.owner_session_id === null || device.owner_session_id === sessionId;
+  return (
+    devices.find((device) => isFree(device) && device.state === "Booted") ??
+    devices.find(isFree) ??
+    devices[0]!
+  );
+}
+
 function emitComposerAttachment(
   payload: ComposerAttachmentPayload,
   callback?: (attachment: ComposerAttachmentPayload) => void,
@@ -129,6 +160,7 @@ export function useIosSim({
   const [runtimeState, setRuntimeState] = useState<RuntimeState | null>(null);
   const [devices, setDevices] = useState<readonly SimulatorDevice[]>([]);
   const [sessionState, setSessionState] = useState<SessionSimState>(() => defaultSessionState(sessionId));
+  const [initialLoading, setInitialLoading] = useState(true);
   const [frame, setFrame] = useState<FramePayload | null>(null);
   const [zoom, setZoom] = useState<ZoomLevel>("fit");
   const [mode, setMode] = useState<InteractionMode>("point");
@@ -149,6 +181,10 @@ export function useIosSim({
   sessionStateRef.current = sessionState;
   const frameRef = useRef(frame);
   frameRef.current = frame;
+  const sessionTitleRef = useRef(sessionTitle);
+  sessionTitleRef.current = sessionTitle;
+  const actionFailedRef = useRef(toastMessages.actionFailed);
+  actionFailedRef.current = toastMessages.actionFailed;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -207,6 +243,7 @@ export function useIosSim({
   const loadSnapshot = useCallback(
     async (refresh = false, signal?: AbortSignal) => {
       const seq = ++loadSeqRef.current;
+      setInitialLoading(true);
       setSessionState((prev) => ({ ...prev, pane_state: "loading", error_code: null }));
       try {
         const runtime = await fetchRuntimeStatus(signal);
@@ -240,6 +277,27 @@ export function useIosSim({
         }
         setDevices(deviceResult.devices);
         setSessionState(stateResult);
+        if (deviceResult.devices.length > 0 && stateResult.device_udid === null) {
+          const preferred = pickPreferredDevice(deviceResult.devices, sessionId);
+          const currentTitle = sessionTitleRef.current;
+          try {
+            const selected = await postDeviceAction(
+              sessionId,
+              {
+                action: "select",
+                udid: preferred.udid,
+                ...(currentTitle ? { session_title: currentTitle } : {}),
+              },
+              signal,
+            );
+            if (!mountedRef.current || seq !== loadSeqRef.current) return;
+            const next = unwrapSessionState(selected);
+            if (next) applyServerState(next);
+          } catch (selectError) {
+            if (isAbortError(selectError) || !mountedRef.current || seq !== loadSeqRef.current) return;
+            handleActionError(selectError, actionFailedRef.current);
+          }
+        }
       } catch (error) {
         if (isAbortError(error) || !mountedRef.current || seq !== loadSeqRef.current) return;
         setRuntimeState("fail");
@@ -249,9 +307,13 @@ export function useIosSim({
           pane_state: "fail",
           error_code: error instanceof IosSimApiError ? error.code : "ios_simulator.list_failed",
         }));
+      } finally {
+        if (mountedRef.current && seq === loadSeqRef.current) {
+          setInitialLoading(false);
+        }
       }
     },
-    [sessionId],
+    [sessionId, applyServerState, handleActionError],
   );
 
   useEffect(() => {
@@ -398,8 +460,9 @@ export function useIosSim({
 
   const goHome = useCallback(async () => {
     try {
-      const next = await postHardwareAction(sessionId, { action: "home" });
-      applyServerState(next);
+      const res = await postHardwareAction(sessionId, { action: "home" });
+      const next = unwrapSessionState(res);
+      if (next) applyServerState(next);
       showToast(toastMessages.home);
     } catch (error) {
       handleActionError(error, toastMessages.actionFailed);
@@ -409,8 +472,9 @@ export function useIosSim({
   const rotate = useCallback(async () => {
     const target = sessionStateRef.current.orientation === "landscape" ? "portrait" : "landscape";
     try {
-      const next = await postHardwareAction(sessionId, { action: "rotate", orientation: target });
-      applyServerState(next);
+      const res = await postHardwareAction(sessionId, { action: "rotate", orientation: target });
+      const next = unwrapSessionState(res);
+      if (next) applyServerState(next);
     } catch (error) {
       handleActionError(error, toastMessages.actionFailed);
     }
@@ -418,8 +482,9 @@ export function useIosSim({
 
   const lockScreen = useCallback(async () => {
     try {
-      const next = await postHardwareAction(sessionId, { action: "lock" });
-      applyServerState(next);
+      const res = await postHardwareAction(sessionId, { action: "lock" });
+      const next = unwrapSessionState(res);
+      if (next) applyServerState(next);
       showToast(toastMessages.lock);
     } catch (error) {
       handleActionError(error, toastMessages.actionFailed);
@@ -429,8 +494,9 @@ export function useIosSim({
   const toggleAppearance = useCallback(async () => {
     const target = sessionStateRef.current.appearance === "dark" ? "light" : "dark";
     try {
-      const next = await postHardwareAction(sessionId, { action: "appearance", appearance: target });
-      applyServerState(next);
+      const res = await postHardwareAction(sessionId, { action: "appearance", appearance: target });
+      const next = unwrapSessionState(res);
+      if (next) applyServerState(next);
       showToast(target === "dark" ? toastMessages.appearanceDark : toastMessages.appearanceLight);
     } catch (error) {
       handleActionError(error, toastMessages.actionFailed);
@@ -635,6 +701,7 @@ export function useIosSim({
 
   return {
     paneState: effectivePaneState,
+    initialLoading,
     devices,
     sessionState,
     frame,

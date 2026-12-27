@@ -24,6 +24,7 @@ export interface SimTopBarLabels {
 
 export interface SimTopBarProps {
   readonly paneState: PaneState;
+  readonly loading?: boolean;
   readonly sessionId: string;
   readonly devices: readonly SimulatorDevice[];
   readonly activeUdid: string | null;
@@ -40,6 +41,7 @@ export interface SimTopBarProps {
 
 export function SimTopBar({
   paneState,
+  loading = false,
   sessionId,
   devices,
   activeUdid,
@@ -64,7 +66,8 @@ export function SimTopBar({
 
   const live = paneState === "ok";
   const emptyList = paneState === "noxcode" || paneState === "nosim";
-  const selectorDisabled = emptyList || paneState === "loading" || paneState === "fail";
+  const selectorDisabled =
+    emptyList || paneState === "fail" || loading || devices.length === 0;
   const displayName = emptyList ? labels.noDevice : (activeName ?? labels.noDevice);
   const displayVersion = emptyList ? null : activeVersion;
   const zi = Math.max(0, ZOOM_LEVELS.indexOf(zoom));
