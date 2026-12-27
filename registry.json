@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-27T15:17:39Z",
+  "generated_at": "2026-12-27T16:13:36Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -111,8 +111,22 @@
       "runtime": "subprocess",
       "display_name_key": "plugins.browser_host.title",
       "description_key": "plugins.browser_host.description",
-      "latest_version": "0.1.4",
+      "latest_version": "0.1.5",
       "versions": [
+        {
+          "version": "0.1.5",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:13:36Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.5/browser-host-0.1.5.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.5/browser-host-0.1.5.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 109847,
+          "archive_sha256": "68fc0827d5523584ec05c3c151f8091342fee9667122f397651ef30d960b9f3f",
+          "package_digest": "sha256:361b980daa73d163943ee1817c74c3c7b6b16bdebee76e009a54f1df995e251f",
+          "manifest_digest": "sha256:d60a168cebde7fbdd15be1ec8be6d8879e477208f3894bba5d74495ff864da9c",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        },
         {
           "version": "0.1.4",
           "host_api": ">=0.18.0 <1.0.0",
@@ -179,6 +193,32 @@
           "archive_sha256": "7117d37f29bfa7b30487edf0b84fbd92a6958a2b678da3d91123d6e1fddc9fd6",
           "package_digest": "sha256:92a7657ff06e4f4424006d29e30d672c6fc49b6e6a1b264604d382b85f7474b9",
           "manifest_digest": "sha256:807a1d42e8bb2e0c7397625075a7af99bc2f5cf465ad8ea9ca1661e129daac25",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ],
+      "memory_limit_mb": 384
+    },
+    {
+      "plugin_id": "ios-simulator",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "subprocess",
+      "display_name_key": "plugins.ios_simulator.title",
+      "description_key": "plugins.ios_simulator.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.20.0 <1.0.0",
+          "released_at": "2026-12-27T16:13:36Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 1012009,
+          "archive_sha256": "2c62f9f51b12cfbb256268675e015d84980c2f4f9782171ef6c8503e61c9b482",
+          "package_digest": "sha256:f97923b4c713305d26ed3b02583a026765d0d16a5462eaf80e033908d53d2048",
+          "manifest_digest": "sha256:bc027aa68e2f29feabb3daa626702d6b372e102a0bcb0039e135cc977ac8692d",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-interim-ed25519",
           "channel": "official"

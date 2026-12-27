@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -14,11 +15,63 @@ import sys
 import tempfile
 import threading
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from .mcp_tools import McpToolDispatcher
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.4"}
+SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.5"}
+MAX_REQUEST_LINE_BYTES = 1_048_576
+TCP_LOOPBACK_PREFIX = "tcp://"
+ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
+
+
+def _is_posix() -> bool:
+    return os.name != "nt"
+
+
+def _supports_af_unix() -> bool:
+    return hasattr(socket, "AF_UNIX")
+
+
+def _safe_chmod(path: Path, mode: int) -> None:
+    if _is_posix():
+        os.chmod(path, mode)
+
+
+def is_tcp_endpoint(endpoint: str) -> bool:
+    """Return True when the transport endpoint is a loopback TCP URI."""
+    return isinstance(endpoint, str) and endpoint.startswith(TCP_LOOPBACK_PREFIX)
+
+
+def validate_tcp_loopback_bind_host(host: str) -> str:
+    """Allow only literal IPv4/IPv6 loopback bind hosts; reject 0.0.0.0 and external hosts."""
+    cleaned = host.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    if cleaned not in ALLOWED_LOOPBACK_HOSTS:
+        raise ValueError(f"Refusing to bind non-loopback MCP host: {host!r}")
+    return cleaned
+
+
+def parse_tcp_loopback_endpoint(endpoint: str) -> tuple[str, int]:
+    """Parse and strictly validate a ``tcp://127.0.0.1:<port>`` or ``tcp://[::1]:<port>`` URI."""
+    if not is_tcp_endpoint(endpoint):
+        raise ValueError("Endpoint is not a tcp:// URI")
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != "tcp" or parsed.username is not None or parsed.password is not None:
+        raise ValueError("Invalid TCP loopback MCP endpoint")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise ValueError("Invalid TCP loopback MCP endpoint")
+    if not parsed.hostname or parsed.port is None:
+        raise ValueError("TCP loopback MCP endpoint must include host and port")
+    host = validate_tcp_loopback_bind_host(parsed.hostname)
+    ip_obj = ipaddress.ip_address(host)
+    if not ip_obj.is_loopback:
+        raise ValueError("TCP MCP endpoint must be loopback")
+    if not 1 <= int(parsed.port) <= 65535:
+        raise ValueError("TCP MCP endpoint port out of range")
+    return host, int(parsed.port)
 
 
 @dataclass(frozen=True)
@@ -81,7 +134,7 @@ class InMemoryTokenStore:
 
 
 class BrowserHostUdsServer:
-    """Local 0600 AF_UNIX NDJSON server enforcing token validation and enabled gate."""
+    """Local AF_UNIX (or Windows loopback TCP fallback) NDJSON server enforcing token validation."""
 
     def __init__(
         self,
@@ -92,6 +145,8 @@ class BrowserHostUdsServer:
         socket_dir: Path | None = None,
         socket_path: Path | None = None,
         bridge_token: str = "",
+        force_tcp_loopback: bool = False,
+        bind_host: str = "127.0.0.1",
     ) -> None:
         self._dispatcher = dispatcher
         self._token_store = token_store
@@ -99,8 +154,12 @@ class BrowserHostUdsServer:
         self._socket_dir = socket_dir
         self._configured_socket_path = Path(socket_path) if socket_path is not None else None
         self._bridge_token = bridge_token.strip()
+        self._force_tcp_loopback = bool(force_tcp_loopback)
+        self._bind_host = bind_host
         self._owns_dir = socket_dir is None and socket_path is None
         self._sock_path: Path | None = None
+        self._endpoint: str | None = None
+        self._transport_mode: str | None = None
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self._accept_thread: threading.Thread | None = None
@@ -123,15 +182,42 @@ class BrowserHostUdsServer:
 
     @property
     def socket_path(self) -> str:
-        """Return active UDS socket path after start()."""
-        if self._sock_path is None:
+        """Return active UDS socket path or loopback TCP URI after start()."""
+        if self._endpoint is None:
             raise RuntimeError("UDS server is not running")
-        return str(self._sock_path)
+        return self._endpoint
+
+    @property
+    def transport_mode(self) -> str | None:
+        """Return active transport mode ('af_unix' or 'tcp_loopback')."""
+        return self._transport_mode
+
+    def _start_tcp_loopback(self) -> str:
+        host = validate_tcp_loopback_bind_host(self._bind_host)
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.bind((host, 0))
+        sock.listen(32)
+        sock.settimeout(0.5)
+        port = int(sock.getsockname()[1])
+        host_wire = f"[{host}]" if ":" in host else host
+        endpoint = f"{TCP_LOOPBACK_PREFIX}{host_wire}:{port}"
+        self._sock = sock
+        self._sock_path = None
+        self._endpoint = endpoint
+        self._transport_mode = "tcp_loopback"
+        self._stop.clear()
+        self._accept_thread = threading.Thread(target=self._accept_loop, name="browser-host-mcp-tcp", daemon=True)
+        self._accept_thread.start()
+        self._log("uds_started", mode="tcp_loopback", port=port)
+        return endpoint
 
     def start(self) -> str:
-        """Bind a 0600 AF_UNIX socket inside a 0700 directory and begin accepting requests."""
-        if self._sock is not None:
-            return str(self._sock_path)
+        """Bind a 0600 AF_UNIX socket (POSIX) or safely fall back to loopback TCP on Windows."""
+        if self._sock is not None and self._endpoint is not None:
+            return self._endpoint
+        if self._force_tcp_loopback or not _supports_af_unix():
+            return self._start_tcp_loopback()
         if self._configured_socket_path is not None:
             sock_path = self._configured_socket_path
             parent_dir = sock_path.parent
@@ -141,21 +227,34 @@ class BrowserHostUdsServer:
             if self._socket_dir is None:
                 self._socket_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))
             self._socket_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(self._socket_dir, 0o700)
+            _safe_chmod(self._socket_dir, 0o700)
             sock_path = self._socket_dir / "b.sock"
         if sock_path.exists():
             sock_path.unlink()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.bind(str(sock_path))
-        os.chmod(sock_path, 0o600)
-        sock.listen(32)
-        sock.settimeout(0.5)
+        sock: socket.socket | None = None
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.bind(str(sock_path))
+            _safe_chmod(sock_path, 0o600)
+            sock.listen(32)
+            sock.settimeout(0.5)
+        except OSError:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            if _is_posix():
+                raise
+            return self._start_tcp_loopback()
         self._sock = sock
         self._sock_path = sock_path
+        self._endpoint = str(sock_path)
+        self._transport_mode = "af_unix"
         self._stop.clear()
         self._accept_thread = threading.Thread(target=self._accept_loop, name="browser-host-uds", daemon=True)
         self._accept_thread.start()
-        self._log("uds_started", mode="0600")
+        self._log("uds_started", mode="0600" if _is_posix() else "af_unix_win")
         return str(sock_path)
 
     def _accept_loop(self) -> None:
@@ -180,9 +279,15 @@ class BrowserHostUdsServer:
                 if not chunk:
                     break
                 buf += chunk
+                if len(buf) > MAX_REQUEST_LINE_BYTES and b"\n" not in buf:
+                    conn.sendall(b'{"ok": false, "error": "request_too_large"}\n')
+                    break
                 while b"\n" in buf:
                     raw_line, buf = buf.split(b"\n", 1)
                     if not raw_line.strip():
+                        continue
+                    if len(raw_line) > MAX_REQUEST_LINE_BYTES:
+                        conn.sendall(b'{"ok": false, "error": "request_too_large"}\n')
                         continue
                     reply = self._handle_line(raw_line)
                     conn.sendall((json.dumps(reply, ensure_ascii=False) + "\n").encode("utf-8"))
@@ -256,6 +361,8 @@ class BrowserHostUdsServer:
             except OSError:
                 pass
             self._sock_path = None
+        self._endpoint = None
+        self._transport_mode = None
         if self._owns_dir and self._socket_dir is not None and self._socket_dir.exists():
             try:
                 self._socket_dir.rmdir()
@@ -321,9 +428,19 @@ def _uds_roundtrip(
         "params": params or {},
     }
     raw = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    if is_tcp_endpoint(sock_path):
+        host, port = parse_tcp_loopback_endpoint(sock_path)
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        sock_ctx = socket.socket(family, socket.SOCK_STREAM)
+        target: Any = (host, port)
+    else:
+        if not _supports_af_unix():
+            return {"ok": False, "error": "af_unix_unavailable"}
+        sock_ctx = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        target = sock_path
+    with sock_ctx as conn:
         conn.settimeout(360.0)
-        conn.connect(sock_path)
+        conn.connect(target)
         conn.sendall(raw)
         buf = b""
         while b"\n" not in buf:

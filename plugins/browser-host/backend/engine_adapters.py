@@ -12,8 +12,29 @@ from .browser_engine import BrowserEngine, _TabState
 from .browser_host_p1_4.cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
+from .takeover_state import sanitize_debug_text, sanitize_debug_value, sanitize_network_entry
 
 _REF_RE = re.compile(r"e[0-9]{1,6}")
+
+_MODIFIER_BITS = {"alt": 1, "ctrl": 2, "meta": 4, "shift": 8}
+
+_KEY_VK_CODES: dict[str, tuple[str, int, str]] = {
+    "Enter": ("Enter", 13, "\r"),
+    "Escape": ("Escape", 27, ""),
+    "Tab": ("Tab", 9, ""),
+    "Backspace": ("Backspace", 8, ""),
+    "Delete": ("Delete", 46, ""),
+    "Space": ("Space", 32, " "),
+    "ArrowUp": ("ArrowUp", 38, ""),
+    "ArrowDown": ("ArrowDown", 40, ""),
+    "ArrowLeft": ("ArrowLeft", 37, ""),
+    "ArrowRight": ("ArrowRight", 39, ""),
+    "Home": ("Home", 36, ""),
+    "End": ("End", 35, ""),
+    "PageUp": ("PageUp", 33, ""),
+    "PageDown": ("PageDown", 34, ""),
+    **{f"F{i}": (f"F{i}", 111 + i, "") for i in range(1, 13)},
+}
 
 _SNAPSHOT_DOM_JS = """(() => {
   const out = [];
@@ -363,7 +384,8 @@ class EngineBrowserPageAdapter:
 
     def list_pages(self, session_id: str) -> list[dict[str, Any]]:
         tabs = self._engine.session_tabs(session_id)
-        active_tab = tabs[-1].tab_id if tabs else None
+        active = self._engine.active_tab_for_session(session_id)
+        active_tab = active.tab_id if active is not None else (tabs[-1].tab_id if tabs else None)
         out: list[dict[str, Any]] = []
         for tab in tabs:
             cur_url, title, _, _ = self._transport._history_summary(tab)
@@ -376,6 +398,126 @@ class EngineBrowserPageAdapter:
                 }
             )
         return out
+
+    def select_page(self, session_id: str, page_id: str) -> dict[str, Any]:
+        try:
+            tab = self._engine.select_tab(session_id, page_id)
+        except BrowserEngineError as exc:
+            raise self._map_tool_error(exc) from exc
+        cur_url, title, _, _ = self._transport._history_summary(tab)
+        return {"page_id": tab.tab_id, "url": cur_url, "title": title, "active": True}
+
+    def console_messages(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        level: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        try:
+            return self._engine.get_console_messages(session_id, page_id, level=level, limit=limit)
+        except BrowserEngineError as exc:
+            raise self._map_tool_error(exc) from exc
+
+    def network_requests(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        limit: int = 50,
+        resource_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        try:
+            rows = self._engine.get_network_requests(session_id, page_id, limit=limit, resource_type=resource_type)
+            return [sanitize_network_entry(row) for row in rows]
+        except BrowserEngineError as exc:
+            raise self._map_tool_error(exc) from exc
+
+    def press_key(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        key: str,
+        modifiers: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        tab = self._tab_for_session_page(session_id, page_id)
+        mod_mask = 0
+        for mod in modifiers:
+            mod_mask |= _MODIFIER_BITS.get(mod, 0)
+        if key in _KEY_VK_CODES:
+            code, vk, text = _KEY_VK_CODES[key]
+            cdp_key = " " if key == "Space" else key
+        else:
+            code = f"Key{key.upper()}" if key.isalpha() and key.isascii() else (f"Digit{key}" if key.isdigit() and key.isascii() else "")
+            vk = ord(key.upper()) if len(key) == 1 and key.isascii() else 0
+            text = key if (len(key) == 1 and not (mod_mask & (_MODIFIER_BITS["ctrl"] | _MODIFIER_BITS["meta"]))) else ""
+            cdp_key = key
+        try:
+            down_params: dict[str, Any] = {
+                "type": "keyDown",
+                "key": cdp_key,
+                "modifiers": mod_mask,
+            }
+            up_params: dict[str, Any] = {
+                "type": "keyUp",
+                "key": cdp_key,
+                "modifiers": mod_mask,
+            }
+            if code:
+                down_params["code"] = code
+                up_params["code"] = code
+            if vk:
+                down_params["windowsVirtualKeyCode"] = vk
+                up_params["windowsVirtualKeyCode"] = vk
+            if text and not (mod_mask & (_MODIFIER_BITS["ctrl"] | _MODIFIER_BITS["meta"] | _MODIFIER_BITS["alt"])):
+                down_params["text"] = text
+            self._engine.call_cdp("Input.dispatchKeyEvent", down_params, cdp_session_id=tab.cdp_session_id)
+            self._engine.call_cdp("Input.dispatchKeyEvent", up_params, cdp_session_id=tab.cdp_session_id)
+            return {"pressed": True, "page_id": tab.tab_id, "key": key, "modifiers": list(modifiers)}
+        except BrowserEngineError as exc:
+            raise self._map_tool_error(exc) from exc
+
+    def evaluate_js(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        expression: str,
+        timeout_seconds: float = 5.0,
+    ) -> dict[str, Any]:
+        tab = self._tab_for_session_page(session_id, page_id)
+        try:
+            res = self._engine.call_cdp(
+                "Runtime.evaluate",
+                {
+                    "expression": expression,
+                    "returnByValue": True,
+                    "awaitPromise": True,
+                    "userGesture": False,
+                    "silent": True,
+                },
+                cdp_session_id=tab.cdp_session_id,
+                timeout=max(0.1, min(float(timeout_seconds), 10.0)),
+            )
+        except BrowserEngineError as exc:
+            raise self._map_tool_error(exc) from exc
+        if isinstance(res, dict) and isinstance(res.get("exceptionDetails"), dict):
+            details = res["exceptionDetails"]
+            exc_obj = details.get("exception") if isinstance(details.get("exception"), dict) else {}
+            msg = sanitize_debug_text(str(exc_obj.get("description") or details.get("text") or "Evaluation failed."), limit=240)
+            raise BrowserToolError("evaluate_failed", msg)
+        remote = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else {}
+        val_type = str(remote.get("type") or "undefined")
+        raw_val = remote.get("value") if "value" in remote else None
+        sanitized, truncated = sanitize_debug_value(raw_val)
+        return {
+            "page_id": tab.tab_id,
+            "result": sanitized,
+            "type": val_type,
+            "truncated": truncated,
+        }
 
     def close_page(self, session_id: str, page_id: str) -> dict[str, Any]:
         tab = self._tab_for_session_page(session_id, page_id)

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "ios-simulator",
+  "locale": "ja-JP",
+  "messages": {
+    "ios-simulator.error.action_failed": "シミュレータの操作を完了できませんでした。しばらくしてから再試行してください。",
+    "ios-simulator.error.boot_failed": "シミュレータを起動できませんでした。Xcode で状態を確認してください。",
+    "ios-simulator.error.capture_failed": "スクリーンショットまたは録画に失敗しました。しばらくしてから再試行してください。",
+    "ios-simulator.error.device_busy": "このシミュレータは別の会話で使用中です。",
+    "ios-simulator.error.no_devices": "Xcode はインストールされていますが、シミュレータがありません。",
+    "ios-simulator.error.platform_unsupported": "iOS シミュレータは macOS でのみ利用できます。",
+    "ios-simulator.error.simctl_failed": "Xcode からデバイス一覧を読み取れませんでした。起動中のシミュレータには影響しません。",
+    "ios-simulator.error.stream_disconnected": "シミュレータの画面が切断されました。再接続しています。",
+    "ios-simulator.error.takeover_required": "操作する前に「操作を引き継ぐ」をクリックしてください。",
+    "ios-simulator.error.xcode_unavailable": "この Mac には Xcode がインストールされていません。"
+  }
+}
