@@ -33,7 +33,9 @@
       "resource_id": "agent-si.si",
       "agent_id": "si",
       "manifest_path": "agents/si/agent-manifest.json",
-      "manifest_sha256": "55fcbd57b5eac32932db8a591f21bfafa48317ac9a765ad4b81391e5fef9fb3a"
+      "manifest_sha256": "55fcbd57b5eac32932db8a591f21bfafa48317ac9a765ad4b81391e5fef9fb3a",
+      "icon_path": "assets/si-icon.svg",
+      "icon_sha256": "a4705b43a6e2251f126e0ac6bb810e623779bf5bb45c35bf7fea8c5b2586db14"
     }
   ],
   "storage": {
