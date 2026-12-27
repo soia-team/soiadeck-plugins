@@ -1,0 +1,60 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "agent-kimi",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_kimi.title",
+  "description_key": "plugins.agent_kimi.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "agent-kimi.acp.kimi",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "agent-kimi.kimi",
+      "agent_id": "kimi",
+      "manifest_path": "agents/kimi/agent-manifest.json",
+      "manifest_sha256": "4719df3f6c507ba92800e5f3884f181095b9eafdfb0c60b27ae7fbe4cbfbc43d"
+    }
+  ],
+  "storage": {
+    "namespace": "agent-kimi",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

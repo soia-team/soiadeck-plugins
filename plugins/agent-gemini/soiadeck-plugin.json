@@ -1,0 +1,60 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "agent-gemini",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_gemini.title",
+  "description_key": "plugins.agent_gemini.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "agent-gemini.acp.gemini",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "agent-gemini.gemini",
+      "agent_id": "gemini",
+      "manifest_path": "agents/gemini/agent-manifest.json",
+      "manifest_sha256": "2a2fc51af1ed3eb2bd7354e717a7f0cec6c1f5e0754fb8cd0147ff9589f1c4b9"
+    }
+  ],
+  "storage": {
+    "namespace": "agent-gemini",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

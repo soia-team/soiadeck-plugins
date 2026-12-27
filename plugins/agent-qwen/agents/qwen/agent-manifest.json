@@ -1,0 +1,200 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "qwen",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P2",
+  "priority": 6,
+  "display_name": "Qwen Code",
+  "login_command": null,
+  "host_identity": {
+    "command": "qwen"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "qwen-code",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "qwen",
+      "--version"
+    ],
+    "help_argv": [
+      "qwen",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "--acp"
+    ],
+    "forbidden_argv_tokens": [
+      "--auth-type"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "0.24.4",
+  "min_version_basis": "本机 0.24.4 只读握手（initialize 字段见本片回执）；更低版本的 ACP 面对拍未做，故下限锁在实测版",
+  "verified_versions": [
+    "0.24.4"
+  ],
+  "launch": {
+    "argv": [
+      "qwen",
+      "--acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "fallback_permission_tiers": [
+      "qwen:plan",
+      "qwen:default",
+      "qwen:auto-edit",
+      "qwen:auto",
+      "qwen:yolo"
+    ],
+    "permission_default": "qwen:auto",
+    "images": true,
+    "image_limits": {
+      "max_images_per_turn": 4,
+      "max_bytes": 10380902
+    },
+    "steer": false,
+    "compact": false,
+    "rewind": false,
+    "plan": true,
+    "usage_context": "live",
+    "balance": false,
+    "cost": false,
+    "approvals": "native",
+    "diffs": "agent_reported",
+    "resume": true,
+    "subagents": true,
+    "stream_granularity": "message",
+    "list_models": true,
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path"
+  },
+  "tool_map": {
+    "read_file": {
+      "kind": "read",
+      "path": "$.file_path"
+    },
+    "list_directory": {
+      "kind": "read",
+      "path": "$.path"
+    },
+    "write_file": {
+      "kind": "edit",
+      "path": "$.file_path"
+    },
+    "edit": {
+      "kind": "edit",
+      "path": "$.file_path",
+      "old_text": "$.old_string",
+      "new_text": "$.new_string"
+    },
+    "run_shell_command": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.directory"
+    },
+    "grep_search": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "glob": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "web_fetch": {
+      "kind": "fetch"
+    },
+    "web_search": {
+      "kind": "fetch"
+    },
+    "ask_user_question": {
+      "kind": "question"
+    },
+    "agent": {
+      "kind": "subagent"
+    },
+    "mcp__*": {
+      "kind": "mcp",
+      "mcp_from_name": "mcp__{server}__{tool}"
+    }
+  },
+  "usage_map": {
+    "source": "acp.usage_update",
+    "scope": "session",
+    "billing_class": "unknown",
+    "context_source": "reported",
+    "fields": {
+      "context_used": "$.used",
+      "context_size": "$.size"
+    }
+  },
+  "session_models": {
+    "context_window_keys": [
+      "contextLimit"
+    ]
+  },
+  "install_hint": "ai-workbench.agent-install-hint.qwen",
+  "compat": {
+    "model_listing": "ACP initialize -> session/new via generic ManifestAcpListingDriver (capabilities.list_models=true); reads models.availableModels[] and _meta.contextLimit without starting a product session and ignores _meta.baseUrl / _meta.envKey. No standalone CLI list-models subcommand."
+  },
+  "reference_support": {
+    "ref_a": false,
+    "ref_b": false,
+    "ref_c": false
+  },
+  "login_note": "Local qwen --help reports auth removed; use interactive Qwen OAuth or API-key environment configuration. No standalone login subcommand.",
+  "visible": true,
+  "distribution": "npm",
+  "auth": {
+    "mode": "interactive_only",
+    "status_argv": null,
+    "login_argv": null,
+    "credentials_missing_markers": [
+      "no api key",
+      "missing api key",
+      "api key is not set",
+      "no authentication information found"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "qwen:plan": "ask",
+      "qwen:default": "ask",
+      "qwen:auto-edit": "part",
+      "qwen:auto": "none",
+      "qwen:yolo": "full"
+    },
+    "full_access_tiers": [
+      "qwen:yolo"
+    ],
+    "default_confirm_class": "class_a",
+    "read_only_tiers": [
+      "qwen:plan"
+    ],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "npm_package": "@qwen-code/qwen-code",
+    "download_url": "https://github.com/QwenLM/qwen-code",
+    "ways": [
+      {
+        "method": "npm",
+        "command": "npm install -g @qwen-code/qwen-code",
+        "recommended": true
+      }
+    ]
+  }
+}

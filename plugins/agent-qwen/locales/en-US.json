@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qwen.title": "Qwen Code ACP Adapter",
+  "plugins.agent_qwen.description": "Experimental ACP plugin for Qwen Code (pending B-tier extension/IPC wiring for full cutover)."
+}
