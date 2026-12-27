@@ -1,0 +1,31 @@
+{
+  "agent_id": "si",
+  "display_name": "SoiaCode",
+  "driver": "acp",
+  "integration_kind": "subscription_cli",
+  "support_level": "experimental",
+  "host_identity": {
+    "command": "si",
+    "version_args": ["--version"]
+  },
+  "launch": {
+    "argv": ["si", "--mode", "acp"],
+    "env_isolation": {
+      "home_env": "SOIACODE_HOME"
+    }
+  },
+  "capabilities": {
+    "steer": false,
+    "compact": false,
+    "images": false,
+    "audio": false,
+    "file_attachments": false,
+    "questions": false,
+    "plan_review": false,
+    "session_goal": false,
+    "subtask_stop": [],
+    "orchestration_tools": false,
+    "fork": false
+  },
+  "handshake_notes": "A-tier declarative ACP plugin for si (SoiaCode). Stdio newline-delimited JSON-RPC 2.0 ACP via 'si --mode acp'. Uses SOIACODE_HOME for isolated session/config/audit storage. Update capabilities after live ACP capability handshake verification."
+}

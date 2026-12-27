@@ -1,9 +1,109 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-25T10:34:51Z",
+  "generated_at": "2026-12-27T15:17:39Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
+    {
+      "plugin_id": "agent-copilot",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_copilot.title",
+      "description_key": "plugins.agent_copilot.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T15:17:39Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-copilot-v0.1.0/agent-copilot-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-copilot-v0.1.0/agent-copilot-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 4009,
+          "archive_sha256": "3d469972d4028fd7beb0c157f3fdbab3cefaee461b9a1462240976a9ee62c3bc",
+          "package_digest": "sha256:acabde28f500e79f7a11783251e1be2a139f38c632ca1b1ef22b8f036349cd8d",
+          "manifest_digest": "sha256:1fb90770b22ded4da499c31099b89ee20077a707a6b8069b8c2bb2bdbf1de12e",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-cursor",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_cursor.title",
+      "description_key": "plugins.agent_cursor.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T15:17:39Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-cursor-v0.1.0/agent-cursor-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-cursor-v0.1.0/agent-cursor-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 4063,
+          "archive_sha256": "a1de0acce02f9e153d1f938226a60355750c73eacaa039eb971d639fba59602b",
+          "package_digest": "sha256:1c062887c2250bfb7dbcd5b790a295c133e1756b4dade1b5ebf27a827d7d6ed1",
+          "manifest_digest": "sha256:995acd521a8de24d07d184aac7633ead0c40a13948952b69ac3f3858c56e93c8",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-hermes",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_hermes.title",
+      "description_key": "plugins.agent_hermes.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T15:17:39Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-hermes-v0.1.0/agent-hermes-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-hermes-v0.1.0/agent-hermes-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 4186,
+          "archive_sha256": "e72f0fb1133db9d0502ba25b9600466dc740cdcb31261ac2117bda48ddd24bed",
+          "package_digest": "sha256:05baf9e77274385e5218f66cc3416a72c0a759c5342ae8b2f40421b12ae44903",
+          "manifest_digest": "sha256:38a9fe5e0431660d31dbd05eb90f2531699e734a2a140bd5efad463edec0f71a",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-si",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_si.title",
+      "description_key": "plugins.agent_si.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T15:17:39Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-si-v0.1.0/agent-si-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-si-v0.1.0/agent-si-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 4029,
+          "archive_sha256": "d55fb902cfcaf192798cee55245a3cb2915b5b4383431481c0d49488a57c7f41",
+          "package_digest": "sha256:521215090e368ff8a90511a17aea5afee6c73c607a5de087c9e4ba01627fb55b",
+          "manifest_digest": "sha256:bf3b9b78bb13142171407ae5a6e7bab0a83a524f9dcf2a18bbbe3422c2df2fd6",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
     {
       "plugin_id": "browser-host",
       "kind": "product",

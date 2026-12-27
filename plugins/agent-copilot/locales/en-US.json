@@ -1,0 +1,4 @@
+{
+  "plugins.agent_copilot.title": "GitHub Copilot ACP Adapter",
+  "plugins.agent_copilot.description": "Declarative ACP adapter plugin for GitHub Copilot with no third-party code loaded into the host daemon."
+}

@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-27T15:17:39Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-cursor-v0.1.0/agent-cursor-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-cursor-v0.1.0/agent-cursor-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 4063,
+      "archive_sha256": "a1de0acce02f9e153d1f938226a60355750c73eacaa039eb971d639fba59602b",
+      "package_digest": "sha256:1c062887c2250bfb7dbcd5b790a295c133e1756b4dade1b5ebf27a827d7d6ed1",
+      "manifest_digest": "sha256:995acd521a8de24d07d184aac7633ead0c40a13948952b69ac3f3858c56e93c8",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
+}

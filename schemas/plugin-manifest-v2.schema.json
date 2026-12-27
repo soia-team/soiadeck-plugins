@@ -447,6 +447,7 @@
           }
         },
         {"$ref": "#/$defs/composer_action"},
+        {"$ref": "#/$defs/acp_agent_adapter"},
         {"$ref": "#/$defs/page_contribution"},
         {"$ref": "#/$defs/menu_contribution"}
       ]
@@ -478,6 +479,58 @@
         },
         "scope": {"enum": ["session", "home", "both"]},
         "handler": {"$ref": "#/$defs/stable_id"}
+      }
+    },
+    "acp_agent_adapter": {
+      "type": "object",
+      "required": [
+        "contribution_id",
+        "contribution_type",
+        "resource_id",
+        "agent_id",
+        "manifest_path",
+        "manifest_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "contribution_id": {"$ref": "#/$defs/stable_id"},
+        "contribution_type": {"const": "acp_agent_adapter"},
+        "resource_id": {"$ref": "#/$defs/stable_id"},
+        "agent_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "manifest_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*\\.json$"
+        },
+        "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*$"
+              },
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "probe_handler": {"$ref": "#/$defs/stable_id"},
+        "icon_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*\\.(?:png|webp|svg)$"
+        },
+        "icon_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     },
     "storage": {
