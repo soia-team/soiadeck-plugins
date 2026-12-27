@@ -1,0 +1,246 @@
+"""HTTP contract, pane state machine, exclusivity lock, SSE stream, and ledger tests."""
+
+from __future__ import annotations
+
+import http.client
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+if str(PLUGIN_ROOT) not in sys.path:
+    sys.path.insert(0, str(PLUGIN_ROOT))
+
+from backend.http_server import IosSimHttpRuntime, IosSimRequestHandler, IosSimThreadingHTTPServer
+from backend.process_ledger import SimulatorProcessLedger
+from backend.session_manager import SimulatorSessionManager
+from backend.takeover_notifications import InMemoryNotificationSink, TakeoverNotificationBridge
+from backend.takeover_state import TakeoverStateMachine
+from tests.fakes import FakeInputDriver, FakeSimulatorBackend, UDID_A, UDID_B
+
+
+class TestSessionsAndHttp(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.data_root = Path(self._tmp.name)
+        self.backend = FakeSimulatorBackend()
+        self.input_driver = FakeInputDriver()
+        self.takeover = TakeoverStateMachine()
+        self.notifications = TakeoverNotificationBridge(sink=InMemoryNotificationSink())
+        self.ledger = SimulatorProcessLedger(self.data_root)
+        self.manager = SimulatorSessionManager(
+            backend=self.backend,
+            input_driver=self.input_driver,
+            takeover=self.takeover,
+            ledger=self.ledger,
+            data_root=self.data_root,
+            frame_fps=5,
+            stream_format="png",
+        )
+        self.token = "test-plugin-token-123"
+        self.runtime = IosSimHttpRuntime(
+            manager=self.manager,
+            takeover=self.takeover,
+            notifications=self.notifications,
+            proxy_token=self.token,
+            heartbeat_s=0.3,
+        )
+        self.server = IosSimThreadingHTTPServer(("127.0.0.1", 0), IosSimRequestHandler, self.runtime)
+        self.port = int(self.server.server_address[1])
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self) -> None:
+        self.runtime.shutdown_event.set()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2.0)
+        self.manager.shutdown_all(shutdown_managed_devices=True)
+        self._tmp.cleanup()
+
+    def _req(self, method: str, path: str, body: dict | None = None, *, token: str | None = None) -> tuple[int, dict]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        headers = {}
+        eff_token = self.token if token is None else token
+        if eff_token:
+            headers["X-SoiaDeck-Plugin-Token"] = eff_token
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+        return resp.status, json.loads(raw)
+
+    def test_auth_health_and_runtime_states(self) -> None:
+        status, payload = self._req("GET", "/api/plugins/ios-simulator/health", token="")
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["code"], "auth.proxy_token_invalid")
+
+        status, health = self._req("GET", "/api/plugins/ios-simulator/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(health["state"], "idle")
+        self.assertTrue(health["mcp_uds_ready"])
+
+        self.backend.runtime_mode = "noxcode"
+        _, st = self._req("GET", "/api/plugins/ios-simulator/runtime-status")
+        self.assertEqual(st["state"], "noxcode")
+        _, s_state = self._req("GET", "/api/plugins/ios-simulator/sessions/s-noxcode/state")
+        self.assertEqual(s_state["pane_state"], "noxcode")
+
+        self.backend.runtime_mode = "nosim"
+        _, st = self._req("GET", "/api/plugins/ios-simulator/runtime-status")
+        self.assertEqual(st["state"], "nosim")
+        _, s_state = self._req("GET", "/api/plugins/ios-simulator/sessions/s-nosim/state")
+        self.assertEqual(s_state["pane_state"], "nosim")
+
+        self.backend.runtime_mode = "ok"
+        _, s_load = self._req("GET", "/api/plugins/ios-simulator/sessions/s-load/state")
+        self.assertEqual(s_load["pane_state"], "loading")
+
+        self.backend.fail_boot = True
+        st_code, _ = self._req("POST", "/api/plugins/ios-simulator/sessions/s-fail/device", {"action": "boot", "udid": UDID_A})
+        self.assertEqual(st_code, 502)
+        _, s_fail = self._req("GET", "/api/plugins/ios-simulator/sessions/s-fail/state")
+        self.assertEqual(s_fail["pane_state"], "fail")
+
+    def test_device_lifecycle_busy_lock_and_human_barrier(self) -> None:
+        # Select shutdown device -> pane_state off.
+        code, st = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s1/device",
+            {"action": "select", "udid": UDID_A, "session_title": "Session One"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["pane_state"], "off")
+
+        # Boot -> pane_state ok and recorded in ledger.
+        code, st = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s1/device",
+            {"action": "boot", "udid": UDID_A, "session_title": "Session One"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(st["pane_state"], "ok")
+        self.assertIn(UDID_A, self.ledger.list_booted_devices())
+
+        # Second session selecting same UDID hits 409 busy.
+        code, busy_err = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s2/device",
+            {"action": "select", "udid": UDID_A, "session_title": "Session Two"},
+        )
+        self.assertEqual(code, 409)
+        self.assertEqual(busy_err["code"], "ios_simulator.device_busy")
+        self.assertEqual(busy_err["details"]["owner_session_id"], "s1")
+        _, s2_state = self._req("GET", "/api/plugins/ios-simulator/sessions/s2/state")
+        self.assertEqual(s2_state["pane_state"], "busy")
+        self.assertEqual(s2_state["busy_owner"]["session_id"], "s1")
+
+        # Switch s2 to idle device UDID_B succeeds.
+        code, s2_ok = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s2/device",
+            {"action": "select", "udid": UDID_B},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(s2_ok["device_udid"], UDID_B)
+
+        # Agent active rejects human input and device action with 409 takeover_required.
+        self.takeover.begin_tool_execution("s1", "ios_sim_tap")
+        code, err = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/input", {"type": "tap", "x": 0.5, "y": 0.5})
+        self.assertEqual(code, 409)
+        self.assertEqual(err["code"], "ios_simulator.takeover_required")
+        code, err = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s1/device-action",
+            {"action": "appearance", "appearance": "dark"},
+        )
+        self.assertEqual(code, 409)
+        self.assertEqual(err["code"], "ios_simulator.takeover_required")
+
+        # Manual takeover allows human input & device actions.
+        code, ctrl = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/control", {"action": "takeover"})
+        self.assertEqual(code, 200)
+        self.assertEqual(ctrl["control_state"], "human_takeover")
+        code, tap_res = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/input", {"type": "tap", "x": 0.4, "y": 0.6})
+        self.assertEqual(code, 200)
+        self.assertTrue(tap_res["ok"])
+        code, act_res = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s1/device-action",
+            {"action": "appearance", "appearance": "dark"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(act_res["appearance"], "dark")
+
+        # Screenshot is clamped <= 1600px.
+        code, shot = self._req(
+            "POST",
+            "/api/plugins/ios-simulator/sessions/s1/capture",
+            {"action": "screenshot", "note": "check"},
+        )
+        self.assertEqual(code, 200)
+        self.assertLessEqual(max(shot["width"], shot["height"]), 1600)
+
+        # Recording start/stop tracks process ledger and cleans up.
+        code, rec_start = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/capture", {"action": "record_start"})
+        self.assertEqual(code, 200)
+        self.assertTrue(rec_start["recording"])
+        self.assertEqual(len(self.ledger.read_recording_entries()), 1)
+        code, rec_stop = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/capture", {"action": "record_stop"})
+        self.assertEqual(code, 200)
+        self.assertFalse(rec_stop["recording"])
+        self.assertEqual(len(self.ledger.read_recording_entries()), 0)
+
+        # Logs and shutdown.
+        code, logs = self._req("GET", "/api/plugins/ios-simulator/sessions/s1/logs?last=20s&limit=3")
+        self.assertEqual(code, 200)
+        self.assertEqual(logs["count"], 3)
+
+        code, bad_logs = self._req("GET", "/api/plugins/ios-simulator/sessions/s1/logs?last=bad")
+        self.assertEqual(code, 400)
+
+        code, off_state = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/device", {"action": "shutdown"})
+        self.assertEqual(code, 200)
+        self.assertEqual(off_state["pane_state"], "off")
+
+    def test_sse_frames_heartbeat_and_lost_recovery(self) -> None:
+        self._req("POST", "/api/plugins/ios-simulator/sessions/s-sse/device", {"action": "boot", "udid": UDID_A})
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        conn.request(
+            "GET",
+            "/api/plugins/ios-simulator/sessions/s-sse/stream",
+            headers={"X-SoiaDeck-Plugin-Token": self.token},
+        )
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 200)
+        self.assertIn("text/event-stream", resp.getheader("Content-Type", ""))
+
+        seen_events: list[str] = []
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and not ({"state", "frame"} <= set(seen_events)):
+            line = resp.readline().decode("utf-8", errors="ignore")
+            if line.startswith("event: "):
+                seen_events.append(line[7:].strip())
+        self.assertIn("state", seen_events)
+        self.assertIn("frame", seen_events)
+        conn.close()
+
+        # Simulate repeated screenshot failures -> lost -> recovery -> ok.
+        self.backend.fail_screenshots_left = 3
+        for _ in range(3):
+            self.manager._capture_once("s-sse")
+        self.assertEqual(self.manager.get_session_state("s-sse")["pane_state"], "lost")
+        self.manager._capture_once("s-sse", force_publish=True)
+        self.assertEqual(self.manager.get_session_state("s-sse")["pane_state"], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
