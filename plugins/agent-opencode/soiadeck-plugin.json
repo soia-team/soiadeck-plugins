@@ -1,0 +1,67 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "agent-opencode",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_opencode.title",
+  "description_key": "plugins.agent_opencode.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "agent-opencode.acp.opencode",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "agent-opencode.opencode",
+      "agent_id": "opencode",
+      "manifest_path": "agents/opencode/agent-manifest.json",
+      "manifest_sha256": "b40940cfa645816acb30f9de62e9580482e003a9e944ca804c5f13dfa5d76c82",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "a303831ea42b750e7d29b0888e20364dda928c553ddb81d46d2602b658b03513"
+        }
+      ],
+      "probe_handler": "agent-opencode.ipc"
+    }
+  ],
+  "storage": {
+    "namespace": "agent-opencode",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

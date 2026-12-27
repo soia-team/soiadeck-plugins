@@ -1,0 +1,4 @@
+{
+  "plugins.agent_grok.title": "Grok ACP 适配器",
+  "plugins.agent_grok.description": "实验接入：Grok ACP 插件（待 B 档扩展/IPC 接线后完整切换）。"
+}

@@ -1,0 +1,105 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "gemini",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P3",
+  "priority": 1,
+  "display_name": "Gemini CLI",
+  "login_command": [
+    "gemini"
+  ],
+  "host_identity": {
+    "command": "gemini"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "gemini",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "gemini",
+      "--version"
+    ],
+    "help_argv": [
+      "gemini",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "--acp"
+    ],
+    "forbidden_argv_tokens": [
+      "--yolo",
+      "-y",
+      "--approval-mode"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "0.56.0",
+  "min_version_basis": "No local binary. Floor = the version pinned by the ACP registry snapshot (npx @google/gemini-cli@0.56.0 --acp, https://geminicli.com); a third-party report (google-gemini/gemini-cli users, blairham/sh#729) shows 0.58.0 answering initialize over --acp. No earlier-version evidence, so the registry pin is the floor and nothing is marked verified",
+  "verified_versions": [],
+  "launch": {
+    "argv": [
+      "gemini",
+      "--acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "images": true,
+    "list_models": true,
+    "steer": false,
+    "compact": false,
+    "resume": false,
+    "approvals": "native",
+    "balance": false,
+    "usage_context": "none",
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path"
+  },
+  "install_hint": "ai-workbench.agent-install-hint.gemini",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "unverified",
+    "handshake_basis": "third-party report of gemini 0.58.0 --acp initialize (blairham/sh#729); not observed locally",
+    "session_new": "unverified",
+    "list_models": "gemini --acp session/new returns models.{currentModelId, availableModels[]} via upstream acpUtils.buildAvailableModels (unverified locally on live credentials); auth failures return JSON-RPC -32000",
+    "launch_flag": "--acp (https://geminicli.com/docs/cli/acp-mode/); no local --help check",
+    "usage_context": "no ACP usage channel documented; unverified"
+  },
+  "reference_support": {
+    "ref_a": false,
+    "ref_b": false,
+    "ref_c": true
+  },
+  "login_note": "No standalone login subcommand. Official authentication guide uses first-start Google OAuth selection: https://geminicli.com/docs/get-started/authentication/",
+  "visible": true,
+  "distribution": "npm",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "gemini"
+    ]
+  },
+  "install": {
+    "npm_package": "@google/gemini-cli",
+    "download_url": "https://github.com/google-gemini/gemini-cli",
+    "ways": [
+      {
+        "method": "npm",
+        "command": "npm install -g @google/gemini-cli",
+        "recommended": true
+      }
+    ]
+  }
+}

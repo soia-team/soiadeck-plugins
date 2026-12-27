@@ -1,0 +1,205 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "kimi",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P2",
+  "priority": 5,
+  "display_name": "Kimi Code",
+  "login_command": [
+    "kimi",
+    "login"
+  ],
+  "host_identity": {
+    "command": "kimi"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "kimi",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "kimi",
+      "--version"
+    ],
+    "help_argv": [
+      "kimi",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "acp"
+    ],
+    "forbidden_argv_tokens": [
+      "--login"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "2.6.2",
+  "min_version_basis": "2026-11-25 本机 2.6.2 握手与回合取证（审批、档位门面、续接形状）；2026-11-26 本机 2.7.3 权限四档补测。2.0.2–2.6.1 未做 ACP 面对拍，下限锁在已取证版本。",
+  "verified_versions": [
+    "2.6.2",
+    "2.7.3"
+  ],
+  "launch": {
+    "argv": [
+      "kimi",
+      "acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "images": true,
+    "steer": false,
+    "interrupt_send": true,
+    "compact": true,
+    "rewind": false,
+    "plan": true,
+    "usage_context": "turn_end",
+    "balance": false,
+    "cost": false,
+    "approvals": "native",
+    "diffs": "agent_reported",
+    "resume": true,
+    "subagents": true,
+    "stream_granularity": "message",
+    "list_models": true,
+    "fallback_permission_tiers": [
+      "always_ask",
+      "read-only",
+      "kimi:auto",
+      "danger-full-access"
+    ],
+    "permission_default": "always_ask",
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true,
+    "session_delete": true
+  },
+  "file_input": {
+    "text": "inline",
+    "binary": "path",
+    "inline_max_bytes": 524288
+  },
+  "compact_transport": {
+    "kind": "prompt_command",
+    "command": "/compact",
+    "supports_instructions": true,
+    "completion": "async_text",
+    "timeout_seconds": 120,
+    "receipt": {
+      "started": [
+        "context compaction started",
+        "compaction started",
+        "already running"
+      ],
+      "completed": [
+        "compaction completed"
+      ],
+      "cancelled": [
+        "compaction cancelled",
+        "compaction canceled"
+      ],
+      "blocked": [
+        "compaction is blocked",
+        "blocked by the current turn",
+        "another turn is already in progress"
+      ],
+      "failed": [
+        "compaction failed",
+        "failed to compact"
+      ]
+    }
+  },
+  "tool_map": {
+    "read": {
+      "kind": "read",
+      "path": "$.path"
+    },
+    "edit": {
+      "kind": "edit",
+      "path": "$.path",
+      "old_text": "$.old_string",
+      "new_text": "$.new_string"
+    },
+    "execute": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.cwd"
+    },
+    "fetch": {
+      "kind": "fetch"
+    },
+    "think": {
+      "kind": "think"
+    }
+  },
+  "usage_map": {
+    "source": "acp.usage_update",
+    "scope": "session",
+    "billing_class": "unknown",
+    "context_source": "reported",
+    "fields": {
+      "context_used": "$.used",
+      "context_size": "$.size"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.kimi",
+  "official_usage_url": "https://www.kimi.com/code/console",
+  "compat": {},
+  "reference_support": {
+    "ref_a": true,
+    "ref_b": false,
+    "ref_c": true
+  },
+  "login_note": "Verified with local kimi login --help: Kimi Code device-code flow.",
+  "visible": true,
+  "distribution": "binary",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "kimi",
+      "login"
+    ],
+    "credentials_missing_markers": [
+      "api key is not set",
+      "missing api key",
+      "no api key",
+      "api_key is required",
+      "llm not set",
+      "provider not configured"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "always_ask": "ask",
+      "read-only": "ask",
+      "kimi:auto": "full",
+      "danger-full-access": "full"
+    },
+    "full_access_tiers": [
+      "kimi:auto",
+      "danger-full-access"
+    ],
+    "default_confirm_class": "none",
+    "read_only_tiers": [
+      "read-only"
+    ],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "download_url": "https://github.com/MoonshotAI/kimi-cli",
+    "ways": [
+      {
+        "method": "github_release",
+        "command": "https://github.com/MoonshotAI/kimi-cli/releases",
+        "recommended": true,
+        "auto_executable": false
+      }
+    ]
+  }
+}

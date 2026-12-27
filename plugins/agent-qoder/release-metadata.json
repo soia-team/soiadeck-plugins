@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-27T16:59:07Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qoder-v0.1.0/agent-qoder-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qoder-v0.1.0/agent-qoder-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 5431,
+      "archive_sha256": "1d109685cd161bb13bcb3991c7dd846b83d6cc3f8f6d0cf4e683d273f14b38dd",
+      "package_digest": "sha256:be1ac12a70913e73514536a40ea8d61680b147c6a7c8cb6f140d87b65e09bec7",
+      "manifest_digest": "sha256:161d3f3163197547aad9e15f57b7e46ab809df4032fe987a8fa76f1e361c1d67",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
+}

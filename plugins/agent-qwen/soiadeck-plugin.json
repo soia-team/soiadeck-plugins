@@ -1,0 +1,67 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "agent-qwen",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_qwen.title",
+  "description_key": "plugins.agent_qwen.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "agent-qwen.acp.qwen",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "agent-qwen.qwen",
+      "agent_id": "qwen",
+      "manifest_path": "agents/qwen/agent-manifest.json",
+      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "e178c0d053a997614e850ded221fd8a1f071d1569ecb01c666cc8589bfd540b8"
+        }
+      ],
+      "probe_handler": "agent-qwen.ipc"
+    }
+  ],
+  "storage": {
+    "namespace": "agent-qwen",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

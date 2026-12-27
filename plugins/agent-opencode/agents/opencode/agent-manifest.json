@@ -1,0 +1,244 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "opencode",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "integrated_harness",
+  "phase": "P2",
+  "priority": 1,
+  "display_name": "OpenCode",
+  "login_command": [
+    "opencode",
+    "auth",
+    "login"
+  ],
+  "host_identity": {
+    "command": "opencode"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "opencode",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "opencode",
+      "--version"
+    ],
+    "help_argv": [
+      "opencode",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "acp"
+    ],
+    "forbidden_argv_tokens": [
+      "acp",
+      "--auto"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "2.4.1",
+  "min_version_basis": "Verified initialize + session/new + permission turns on opencode 2.4.1 (2026-11-25 handshake; 2026-11-26 permission recheck). The 1.18.25 experimental pin spanned a major version whose permission-rule syntax is incompatible with 2.x; 2.0-2.3 were not retested.",
+  "verified_versions": [
+    "2.4.1"
+  ],
+  "launch": {
+    "argv": [
+      "opencode",
+      "acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "event_interpreter": "soiadeck_agent_adapter_opencode.event_interpreter:OpenCodeEventInterpreter",
+  "resources": [],
+  "capabilities": {
+    "local_model_endpoint_override": true,
+    "subagents": true,
+    "compact": true,
+    "steer": true,
+    "rewind": false,
+    "usage": "context",
+    "usage_context": "turn_end",
+    "cost": true,
+    "balance": false,
+    "list_models": true,
+    "stream_granularity": "message",
+    "approvals": "native",
+    "diffs": "agent_reported",
+    "resume": true,
+    "plan": false,
+    "images": true,
+    "fallback_permission_tiers": [
+      "opencode:build",
+      "opencode:plan"
+    ],
+    "permission_default": "opencode:build",
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true,
+    "attachment_outside_workspace": true,
+    "session_delete": true
+  },
+  "file_input": {
+    "text": "inline",
+    "binary": "path",
+    "inline_max_bytes": 524288
+  },
+  "steer_transport": {
+    "kind": "ext_method",
+    "method": "_session/steering",
+    "handshake_flag": "_meta.steering.supported",
+    "outcome": {
+      "field": "outcome",
+      "delivered": [
+        "injected"
+      ],
+      "prompt_required": [
+        "promptRequired"
+      ]
+    }
+  },
+  "compact_transport": {
+    "kind": "prompt_command",
+    "command": "/compact",
+    "supports_instructions": false,
+    "completion": "compaction_update",
+    "timeout_seconds": 120,
+    "receipt": {
+      "blocked": [
+        "blocked by the current turn",
+        "already has an active acp prompt",
+        "turn is already in progress"
+      ],
+      "failed": [
+        "compaction failed",
+        "failed to compact"
+      ]
+    }
+  },
+  "tool_map": {
+    "bash": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.cwd"
+    },
+    "shell": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.cwd"
+    },
+    "read": {
+      "kind": "read",
+      "path": "$.path"
+    },
+    "write": {
+      "kind": "edit",
+      "path": "$.path"
+    },
+    "edit": {
+      "kind": "edit",
+      "path": "$.path",
+      "old_text": "$.oldString",
+      "new_text": "$.newString"
+    },
+    "patch": {
+      "kind": "edit",
+      "path": "$.path"
+    },
+    "apply_patch": {
+      "kind": "edit",
+      "path": "$.path"
+    },
+    "grep": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "glob": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "webfetch": {
+      "kind": "fetch"
+    }
+  },
+  "usage_map": {
+    "source": "acp.usage_update",
+    "scope": "session",
+    "billing_class": "unknown",
+    "context_source": "reported",
+    "fields": {
+      "context_used": "$.used",
+      "context_size": "$.size"
+    },
+    "cost": {
+      "amount": "$.cost.amount",
+      "currency": "USD",
+      "source": "provider"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.opencode",
+  "official_usage_url": "https://opencode.ai/console",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "verified 2.4.1 (2026-11-25): initialize (agentInfo.version, sessionCapabilities.resume/close/list/fork/delete, promptCapabilities.image/embeddedContext, _meta.steering.supported, authMethods opencode-login)",
+    "session_new": "verified 2.4.1 (2026-11-25): configOptions model/mode/effort; session/set_model unsupported (-32601)",
+    "launch_flag": "acp (opencode acp; --auto is unrecognized and exits 1)",
+    "command_name": "verified binary is opencode (npm package opencode-ai)",
+    "tool_path_field": "rawInput.path on read/write/edit/patch/apply_patch (2.4.1); 1.x used filePath",
+    "usage_context": "usage_update used/size/cost at turn_end"
+  },
+  "reference_support": {
+    "ref_a": true,
+    "ref_b": true,
+    "ref_c": false
+  },
+  "login_note": "Verified with local opencode auth login --help and the kernel reference project's provider diagnostics. Interactive provider selection may be required.",
+  "visible": true,
+  "distribution": "binary",
+  "auth": {
+    "mode": "provider_keys",
+    "status_argv": null,
+    "login_argv": [
+      "opencode",
+      "auth",
+      "login"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "opencode:build": "none",
+      "opencode:plan": "ask"
+    },
+    "default_confirm_class": "class_a",
+    "read_only_tiers": [
+      "opencode:plan"
+    ],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "npm_package": "opencode-ai",
+    "self_update_argv": [
+      "opencode",
+      "upgrade"
+    ],
+    "download_url": "https://github.com/anomalyco/opencode",
+    "official_bin_dirs": [
+      ".opencode/bin"
+    ],
+    "ways": [
+      {
+        "method": "npm",
+        "command": "npm install -g opencode-ai",
+        "recommended": true
+      },
+      {
+        "method": "github_release",
+        "command": "https://github.com/anomalyco/opencode/releases",
+        "auto_executable": false
+      }
+    ]
+  }
+}
