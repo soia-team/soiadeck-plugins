@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-27T16:13:36Z",
+  "generated_at": "2026-12-27T16:59:07Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -55,6 +55,56 @@
       ]
     },
     {
+      "plugin_id": "agent-gemini",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_gemini.title",
+      "description_key": "plugins.agent_gemini.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-gemini-v0.1.0/agent-gemini-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-gemini-v0.1.0/agent-gemini-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 4954,
+          "archive_sha256": "22f9cb00051772300ba59e03ea9ea869df3938bf99af8f07fd1d7c59056d7dfd",
+          "package_digest": "sha256:5ed28c8b259a5200d5a90082b6da36d03266083f1b31b5a64e46e739c2e23a78",
+          "manifest_digest": "sha256:3c6d65404ef0ce53234a3b3dd1e9d1488f817751e0c4a0c3708d654f04cc4df9",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-grok",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_grok.title",
+      "description_key": "plugins.agent_grok.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-grok-v0.1.0/agent-grok-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-grok-v0.1.0/agent-grok-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 5613,
+          "archive_sha256": "3f8a858ebdad725e6aaf69596954ef5db3fd89afe70316a4c86af8dda710d94f",
+          "package_digest": "sha256:841600ddfbd7122ac6573bbde97e45cda91cb655d799eb75c7331c802440b0dc",
+          "manifest_digest": "sha256:0faade878c32e9b13690973cb9db33653aed0a74c9be6c14bfcd3456c5a83160",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
       "plugin_id": "agent-hermes",
       "kind": "product",
       "trust_tier": "verified-market",
@@ -73,6 +123,106 @@
           "archive_sha256": "e72f0fb1133db9d0502ba25b9600466dc740cdcb31261ac2117bda48ddd24bed",
           "package_digest": "sha256:05baf9e77274385e5218f66cc3416a72c0a759c5342ae8b2f40421b12ae44903",
           "manifest_digest": "sha256:38a9fe5e0431660d31dbd05eb90f2531699e734a2a140bd5efad463edec0f71a",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-kimi",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_kimi.title",
+      "description_key": "plugins.agent_kimi.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-kimi-v0.1.0/agent-kimi-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-kimi-v0.1.0/agent-kimi-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 5490,
+          "archive_sha256": "6530576eba9c805349b52437463356d56d2041cce3c5aaad4596dbd2099bd85f",
+          "package_digest": "sha256:1f5ab4ee77ebcabebaf0d2eac88678e0b29384bc4a15b589fb896b968043fe3e",
+          "manifest_digest": "sha256:003ae1877aec30963a5e56519d77554fad36bf6272bf22093e11285c38963640",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-opencode",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_opencode.title",
+      "description_key": "plugins.agent_opencode.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-opencode-v0.1.0/agent-opencode-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-opencode-v0.1.0/agent-opencode-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 5908,
+          "archive_sha256": "286f10d7346ff49db8c0dee7ed16ab35bfa66883b0b308bd5ebe05196c6b8f4f",
+          "package_digest": "sha256:7d989ef4a679ded21ab2329195e704c6afe24aeda1953ec1350e4969d120437f",
+          "manifest_digest": "sha256:8616d2c50f20304be3afa4576d12c8617273e6bd1683ba0eb03c4b993b04a88d",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-qoder",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_qoder.title",
+      "description_key": "plugins.agent_qoder.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qoder-v0.1.0/agent-qoder-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qoder-v0.1.0/agent-qoder-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 5431,
+          "archive_sha256": "1d109685cd161bb13bcb3991c7dd846b83d6cc3f8f6d0cf4e683d273f14b38dd",
+          "package_digest": "sha256:be1ac12a70913e73514536a40ea8d61680b147c6a7c8cb6f140d87b65e09bec7",
+          "manifest_digest": "sha256:161d3f3163197547aad9e15f57b7e46ab809df4032fe987a8fa76f1e361c1d67",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "agent-qwen",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_qwen.title",
+      "description_key": "plugins.agent_qwen.description",
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-27T16:59:07Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qwen-v0.1.0/agent-qwen-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-qwen-v0.1.0/agent-qwen-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 5483,
+          "archive_sha256": "70d527b67327f08676d22f9e6bfb39b5196e7c8d6dd9f61e3104fc34c4a2f646",
+          "package_digest": "sha256:861e8dc625003f9d0f444f7d689d0c949ffa45e72c2dd287c2bcac834b1c7659",
+          "manifest_digest": "sha256:ecde70e5fb4334fcc9787976eff97a7de962c615476f48d2b977d71651d48b26",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-interim-ed25519",
           "channel": "official"

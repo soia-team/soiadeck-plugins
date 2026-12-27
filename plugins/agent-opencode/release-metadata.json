@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-27T16:59:07Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-opencode-v0.1.0/agent-opencode-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-opencode-v0.1.0/agent-opencode-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 5908,
+      "archive_sha256": "286f10d7346ff49db8c0dee7ed16ab35bfa66883b0b308bd5ebe05196c6b8f4f",
+      "package_digest": "sha256:7d989ef4a679ded21ab2329195e704c6afe24aeda1953ec1350e4969d120437f",
+      "manifest_digest": "sha256:8616d2c50f20304be3afa4576d12c8617273e6bd1683ba0eb03c4b993b04a88d",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
+}

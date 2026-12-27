@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-27T16:59:07Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-gemini-v0.1.0/agent-gemini-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-gemini-v0.1.0/agent-gemini-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 4954,
+      "archive_sha256": "22f9cb00051772300ba59e03ea9ea869df3938bf99af8f07fd1d7c59056d7dfd",
+      "package_digest": "sha256:5ed28c8b259a5200d5a90082b6da36d03266083f1b31b5a64e46e739c2e23a78",
+      "manifest_digest": "sha256:3c6d65404ef0ce53234a3b3dd1e9d1488f817751e0c4a0c3708d654f04cc4df9",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
+}

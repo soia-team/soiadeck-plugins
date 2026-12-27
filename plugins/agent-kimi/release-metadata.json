@@ -1,0 +1,18 @@
+{
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-27T16:59:07Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-kimi-v0.1.0/agent-kimi-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/agent-kimi-v0.1.0/agent-kimi-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 5490,
+      "archive_sha256": "6530576eba9c805349b52437463356d56d2041cce3c5aaad4596dbd2099bd85f",
+      "package_digest": "sha256:1f5ab4ee77ebcabebaf0d2eac88678e0b29384bc4a15b589fb896b968043fe3e",
+      "manifest_digest": "sha256:003ae1877aec30963a5e56519d77554fad36bf6272bf22093e11285c38963640",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
+}
