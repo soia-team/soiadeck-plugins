@@ -1,0 +1,4 @@
+{
+  "plugins.agent_si.title": "SoiaCode (si) ACP 适配器",
+  "plugins.agent_si.description": "通过纯声明式 ACP 清单接入 SoiaCode (si --mode acp)，零第三方代码进入宿主主进程。"
+}

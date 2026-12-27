@@ -1,0 +1,254 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "hermes",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "integrated_harness",
+  "phase": "P3",
+  "priority": 3,
+  "display_name": "Hermes",
+  "login_command": [
+    "hermes",
+    "login"
+  ],
+  "host_identity": {
+    "command": "hermes"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": null,
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "hermes",
+      "--version"
+    ],
+    "help_argv": [
+      "hermes",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "acp"
+    ],
+    "forbidden_argv_tokens": [
+      "acp"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "0.20.0",
+  "min_version_basis": "Real initialize handshake on Hermes Agent v0.20.0 (2026.8.3) plus its installed acp_adapter source (2026-09-28). session/new needs a configured provider, so the verified build is the floor.",
+  "verified_versions": [
+    "0.20.0"
+  ],
+  "launch": {
+    "argv": [
+      "hermes",
+      "acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "subagents": true,
+    "compact": true,
+    "steer": true,
+    "rewind": false,
+    "usage": "context",
+    "usage_context": "turn_end",
+    "cost": false,
+    "balance": false,
+    "list_models": true,
+    "stream_granularity": "message",
+    "approvals": "native",
+    "diffs": "agent_reported",
+    "resume": true,
+    "plan": true,
+    "images": true,
+    "effort_locked_by_agent": true,
+    "fallback_permission_tiers": [
+      "hermes:default",
+      "hermes:accept_edits",
+      "hermes:dont_ask",
+      "hermes:full-access"
+    ],
+    "permission_default": "hermes:default",
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path_text"
+  },
+  "steer_transport": {
+    "kind": "prompt_command",
+    "template": "{text}",
+    "runs_queued_input": true,
+    "receipt": {
+      "delivered": [
+        "redirected the active turn",
+        "steer queued for the active turn"
+      ],
+      "next_turn": [
+        "queued for the next turn",
+        "queued for next turn"
+      ]
+    }
+  },
+  "compact_transport": {
+    "kind": "prompt_command",
+    "command": "/compress",
+    "supports_instructions": false,
+    "completion": "sync_reply",
+    "timeout_seconds": 120,
+    "receipt": {
+      "completed": [
+        "context compressed",
+        "nothing to compress"
+      ],
+      "cancelled": [
+        "compression cancelled",
+        "compression canceled"
+      ],
+      "blocked": [
+        "blocked by the current turn",
+        "turn is already in progress",
+        "already compressing",
+        "already running"
+      ],
+      "failed": [
+        "compression failed",
+        "failed to compress",
+        "cannot compress"
+      ]
+    }
+  },
+  "tool_map": {
+    "terminal": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.workdir"
+    },
+    "process": {
+      "kind": "execute"
+    },
+    "execute_code": {
+      "kind": "execute"
+    },
+    "read_file": {
+      "kind": "read",
+      "path": "$.path"
+    },
+    "write_file": {
+      "kind": "edit",
+      "path": "$.path"
+    },
+    "patch": {
+      "kind": "edit",
+      "path": "$.path",
+      "old_text": "$.old_string",
+      "new_text": "$.new_string"
+    },
+    "search_files": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "web_search": {
+      "kind": "fetch"
+    },
+    "web_extract": {
+      "kind": "fetch"
+    },
+    "browser_navigate": {
+      "kind": "fetch"
+    },
+    "browser_snapshot": {
+      "kind": "read"
+    },
+    "browser_vision": {
+      "kind": "read"
+    },
+    "browser_get_images": {
+      "kind": "read"
+    },
+    "vision_analyze": {
+      "kind": "read"
+    },
+    "image_generate": {
+      "kind": "execute"
+    },
+    "skill_view": {
+      "kind": "read"
+    },
+    "skills_list": {
+      "kind": "read"
+    },
+    "skill_manage": {
+      "kind": "edit"
+    },
+    "delegate_task": {
+      "kind": "execute"
+    },
+    "todo": {
+      "kind": "other"
+    },
+    "_thinking": {
+      "kind": "think"
+    },
+    "mcp__*": {
+      "kind": "mcp",
+      "mcp_from_name": "mcp__{server}__{tool}"
+    }
+  },
+  "usage_map": {
+    "source": "acp.usage_update",
+    "scope": "session",
+    "billing_class": "unknown",
+    "context_source": "estimated",
+    "fields": {
+      "context_used": "$.used",
+      "context_size": "$.size"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.hermes",
+  "compat": {},
+  "reference_support": {
+    "ref_a": false,
+    "ref_b": true,
+    "ref_c": false
+  },
+  "login_note": "Verified with local hermes login --help: deprecated but supported Portal OAuth login.",
+  "visible": true,
+  "distribution": "binary",
+  "auth": {
+    "mode": "provider_keys",
+    "status_argv": null,
+    "login_argv": [
+      "hermes",
+      "login"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "hermes:default": "none",
+      "hermes:accept_edits": "part",
+      "hermes:dont_ask": "part",
+      "hermes:full-access": "full",
+      "default": "none",
+      "accept_edits": "part",
+      "dont_ask": "part"
+    },
+    "full_access_tiers": [
+      "hermes:full-access"
+    ],
+    "default_confirm_class": "class_a",
+    "read_only_tiers": [],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "download_url": "https://github.com/NousResearch/hermes-agent",
+    "ways": []
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "plugins.agent_cursor.title": "Cursor ACP 适配器",
+  "plugins.agent_cursor.description": "通过纯声明式 ACP 清单接入 Cursor，零第三方代码进入宿主主进程。"
+}

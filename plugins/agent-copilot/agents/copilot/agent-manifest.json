@@ -1,0 +1,175 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "copilot",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P2",
+  "priority": 3,
+  "display_name": "GitHub Copilot",
+  "login_command": [
+    "copilot",
+    "login"
+  ],
+  "host_identity": {
+    "command": "copilot"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "github-copilot-cli",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "copilot",
+      "--version"
+    ],
+    "help_argv": [
+      "copilot",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "--acp"
+    ],
+    "forbidden_argv_tokens": [
+      "--allow-all-tools",
+      "--allow-all-paths",
+      "--allow-all-urls",
+      "--allow-all",
+      "--yolo",
+      "login"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "1.0.114",
+  "min_version_basis": "2026-11-25 real initialize + session/new on 1.0.114 (permission surface: three session-mode URLs and allow_all default off). 2026-11-26 rounds on 1.0.115 / 1.0.116 (approvals, allow_all toggle). 1.0.62 / 1.0.88 (2026-09-28) only completed initialize and sit below this floor.",
+  "verified_versions": [
+    "1.0.114",
+    "1.0.115",
+    "1.0.116"
+  ],
+  "launch": {
+    "argv": [
+      "copilot",
+      "--acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "images": true,
+    "steer": false,
+    "compact": false,
+    "resume": false,
+    "approvals": "native",
+    "balance": false,
+    "usage_context": "none",
+    "list_models": true,
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true,
+    "fallback_permission_tiers": [
+      "copilot:agent",
+      "copilot:plan",
+      "copilot:autopilot",
+      "copilot:allow_all"
+    ],
+    "permission_default": "copilot:agent"
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path"
+  },
+  "tool_map": {
+    "bash": {
+      "kind": "execute",
+      "command": "$.command"
+    },
+    "view": {
+      "kind": "read"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.copilot",
+  "official_usage_url": "https://github.com/settings/billing",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "verified 1.0.114 (2026-11-25): initialize (agentInfo.version, sessionCapabilities.close/list, loadSession, promptCapabilities.image, authMethods copilot-login); 1.0.115 / 1.0.116 same shape",
+    "session_new": "verified 1.0.114 (2026-11-25): sessionId, configOptions (mode agent/plan/autopilot URLs, allow_all default off), modes; 1.0.115 / 1.0.116 rounds used the same options",
+    "usage_context": "no ACP usage channel declared; /usage stays a slash-command prompt (1.0.114+ usage_update unverified, CP-3)"
+  },
+  "reference_support": {
+    "ref_a": true,
+    "ref_b": false,
+    "ref_c": true
+  },
+  "login_note": "Verified with local copilot login --help: OAuth device flow.",
+  "visible": true,
+  "distribution": "npm",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "copilot",
+      "login"
+    ],
+    "credentials_missing_markers": [
+      "no authentication information found",
+      "no api key"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "copilot:agent": "ask",
+      "copilot:plan": "part",
+      "copilot:autopilot": "full",
+      "copilot:allow_all": "full",
+      "https://agentclientprotocol.com/protocol/session-modes#agent": "ask",
+      "https://agentclientprotocol.com/protocol/session-modes#plan": "part",
+      "https://agentclientprotocol.com/protocol/session-modes#autopilot": "full",
+      "agent": "ask",
+      "plan": "part",
+      "autopilot": "full",
+      "allow_all": "full"
+    },
+    "full_access_tiers": [
+      "copilot:autopilot",
+      "copilot:allow_all",
+      "https://agentclientprotocol.com/protocol/session-modes#autopilot",
+      "autopilot"
+    ],
+    "full_access_options": [
+      {
+        "option_id": "allow_all",
+        "values": [
+          "on"
+        ]
+      },
+      {
+        "option_id": "mode",
+        "values": [
+          "https://agentclientprotocol.com/protocol/session-modes#autopilot",
+          "autopilot"
+        ]
+      }
+    ],
+    "untested_tiers": [
+      "copilot:plan"
+    ],
+    "default_confirm_class": "none",
+    "read_only_tiers": [],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "npm_package": "@github/copilot",
+    "download_url": "https://github.com/github/copilot-cli",
+    "ways": [
+      {
+        "method": "npm",
+        "command": "npm install -g @github/copilot",
+        "recommended": true
+      }
+    ]
+  }
+}

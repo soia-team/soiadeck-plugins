@@ -1,0 +1,4 @@
+{
+  "plugins.agent_copilot.title": "GitHub Copilot ACP 适配器",
+  "plugins.agent_copilot.description": "通过纯声明式 ACP 清单接入 GitHub Copilot，零第三方代码进入宿主主进程。"
+}
