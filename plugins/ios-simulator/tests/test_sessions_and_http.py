@@ -180,6 +180,17 @@ class TestSessionsAndHttp(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(act_res["appearance"], "dark")
 
+        for hw_action in ("home", "lock"):
+            code, hw_res = self._req(
+                "POST",
+                "/api/plugins/ios-simulator/sessions/s1/device-action",
+                {"action": hw_action},
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(hw_res["action"], hw_action)
+            self.assertEqual(hw_res["state"]["session_id"], "s1")
+            self.assertEqual(hw_res["state"]["device_udid"], UDID_A)
+
         # Screenshot is clamped <= 1600px.
         code, shot = self._req(
             "POST",
@@ -206,6 +217,11 @@ class TestSessionsAndHttp(unittest.TestCase):
 
         code, bad_logs = self._req("GET", "/api/plugins/ios-simulator/sessions/s1/logs?last=bad")
         self.assertEqual(code, 400)
+        self.assertEqual(bad_logs["code"], "request.invalid_payload")
+
+        code, bad_limit = self._req("GET", "/api/plugins/ios-simulator/sessions/s1/logs?limit=abc")
+        self.assertEqual(code, 400)
+        self.assertEqual(bad_limit["code"], "request.invalid_payload")
 
         code, off_state = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/device", {"action": "shutdown"})
         self.assertEqual(code, 200)

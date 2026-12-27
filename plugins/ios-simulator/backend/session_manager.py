@@ -16,7 +16,13 @@ import uuid
 from .errors import SimulatorError
 from .image_utils import MAX_SCREENSHOT_EDGE_PX, clamp_image_max_edge, clamp_png_max_edge
 from .process_ledger import SimulatorProcessLedger
-from .simctl_driver import SimulatorBackendPort, SimulatorInputDriver, validate_bundle_id, validate_open_url
+from .simctl_driver import (
+    SimulatorBackendPort,
+    SimulatorInputDriver,
+    validate_bundle_id,
+    validate_log_query,
+    validate_open_url,
+)
 from .takeover_state import TakeoverStateMachine
 
 _LOG = logging.getLogger("ios_simulator.sessions")
@@ -639,7 +645,7 @@ class SimulatorSessionManager:
             return {"ok": True, "action": action, "orientation": snap["orientation"], "state": snap}
         if action in ("home", "lock"):
             res = self._input_driver.press_key(udid, action)
-            return {"ok": True, "action": action, "result": res}
+            return {"ok": True, "action": action, "result": res, "state": self.get_session_state(session_id)}
         if from_agent and action == "open_url":
             url = validate_open_url(str(body.get("url") or ""))
             self._backend.open_url(udid, url)
@@ -771,7 +777,8 @@ class SimulatorSessionManager:
         udid, pane_state = self._require_selected_device(session_id)
         if pane_state == "off":
             raise SimulatorError("ios_simulator.device_off", "Simulator is shut down.", http_status=409)
-        return self._backend.read_logs(udid, last=last or "30s", limit=int(limit) if limit is not None else 100, predicate=predicate)
+        clean_last, clean_limit, clean_pred = validate_log_query(last=last, limit=limit, predicate=predicate)
+        return self._backend.read_logs(udid, last=clean_last, limit=clean_limit, predicate=clean_pred)
 
     def subscribe_stream(self, session_id: str) -> tuple[int, LatestFrameSlot, list[dict[str, Any]]]:
         slot = LatestFrameSlot()
