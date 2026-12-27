@@ -200,6 +200,25 @@ class TestTakeoverAndMcp(unittest.TestCase):
         self.assertNotIn("SOIADECK_IOS_SIM_MCP_TOKEN", os.environ)
         self.assertNotIn("SOIADECK_OTHER_SECRET", os.environ)
 
+    def test_numeric_argument_validation(self) -> None:
+        sid = "sess-num-1"
+        self.manager.device_operation(sid, action="boot", udid=UDID_A)
+        for tool_name, bad_args in (
+            ("ios_sim_tap", {"x": 0.5}),
+            ("ios_sim_tap", {"x": True, "y": 0.5}),
+            ("ios_sim_tap", {"x": "0.5", "y": 0.5}),
+            ("ios_sim_tap", {"x": float("nan"), "y": 0.5}),
+            ("ios_sim_swipe", {"from_x": 0.1, "from_y": 0.2, "to_x": 0.3}),
+            ("ios_sim_swipe", {"from_x": 0.1, "from_y": 0.2, "to_x": 0.3, "to_y": 0.4, "duration_ms": "fast"}),
+            ("ios_sim_swipe", {"from_x": 0.1, "from_y": 0.2, "to_x": 0.3, "to_y": 0.4, "duration_ms": True}),
+            ("ios_sim_request_human_takeover", {"reason": "login", "timeout_seconds": "bad"}),
+            ("ios_sim_request_human_takeover", {"reason": "login", "timeout_seconds": False}),
+            ("ios_sim_request_human_takeover", {"reason": "login", "timeout_seconds": float("inf")}),
+        ):
+            res = self.dispatcher.call_tool(sid, tool_name, bad_args)
+            self.assertTrue(res["isError"], f"{tool_name} {bad_args}")
+            self.assertEqual(res["structuredContent"]["error"]["code"], "request.invalid_payload")
+
 
 if __name__ == "__main__":
     unittest.main()

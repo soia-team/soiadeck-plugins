@@ -8,6 +8,7 @@ import hashlib
 import logging
 from pathlib import Path
 import subprocess
+import sys
 import threading
 import time
 from typing import Any
@@ -184,7 +185,7 @@ class SimulatorSessionManager:
             health_state = "degraded"
         return {
             "state": health_state,
-            "platform": runtime.get("platform_name") or __import__("sys").platform,
+            "platform": runtime.get("platform_name") or sys.platform,
             "xcode_available": bool(runtime.get("xcode_available")),
             "simctl_path": runtime.get("simctl_path"),
             "active_sessions": active_sessions,
@@ -500,16 +501,22 @@ class SimulatorSessionManager:
         try:
             self._backend.boot_device(target)
         except SimulatorError as exc:
+            should_publish = False
             with self._lock:
                 rec = self._get_or_create_locked(session_id)
-                rec.pane_state = "fail"
-                rec.error_code = exc.code
-            self.publish_session_state(session_id)
+                if rec.device_udid == target:
+                    rec.pane_state = "fail"
+                    rec.error_code = exc.code
+                    should_publish = True
+            if should_publish:
+                self.publish_session_state(session_id)
             raise
         if not was_booted:
             self._ledger.record_booted_device(target)
         with self._lock:
             rec = self._get_or_create_locked(session_id)
+            if rec.device_udid != target:
+                return self._snapshot_locked(rec)
             rec.pane_state = "ok"
             rec.error_code = None
             rec.capture_failures = 0
@@ -541,8 +548,13 @@ class SimulatorSessionManager:
             fy = self._require_norm(body.get("from_y"), "from_y")
             tx = self._require_norm(body.get("to_x"), "to_x")
             ty = self._require_norm(body.get("to_y"), "to_y")
-            duration_ms = int(body.get("duration_ms", 250))
-            duration_ms = max(50, min(5000, duration_ms))
+            raw_duration = body.get("duration_ms", 250)
+            if raw_duration is None:
+                duration_ms = 250
+            elif isinstance(raw_duration, bool) or not isinstance(raw_duration, int):
+                raise SimulatorError("request.invalid_payload", "Argument 'duration_ms' must be an integer.", http_status=400)
+            else:
+                duration_ms = max(50, min(5000, raw_duration))
             return self._input_driver.swipe(udid, fx, fy, tx, ty, duration_ms)
         if input_type == "text":
             text = body.get("text")

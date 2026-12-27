@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -17,6 +18,7 @@ if str(TOOLS_DIR) not in sys.path:
 if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
+from backend.image_utils import sanitized_subprocess_env
 from backend.simctl_driver import parse_os_version, validate_bundle_id, validate_log_query, validate_open_url
 from backend.errors import SimulatorError
 
@@ -128,6 +130,17 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertEqual(validate_bundle_id("com.apple.Preferences"), "com.apple.Preferences")
         with self.assertRaises(SimulatorError):
             validate_bundle_id("bad;id")
+
+    def test_sanitized_subprocess_env_strips_tokens(self) -> None:
+        os.environ["PLUGIN_PROXY_TOKEN"] = "proxy-secret"
+        os.environ["SOIADECK_TEST_SECRET"] = "soiadeck-secret"
+        try:
+            cleaned = sanitized_subprocess_env()
+            self.assertNotIn("PLUGIN_PROXY_TOKEN", cleaned)
+            self.assertNotIn("SOIADECK_TEST_SECRET", cleaned)
+        finally:
+            os.environ.pop("PLUGIN_PROXY_TOKEN", None)
+            os.environ.pop("SOIADECK_TEST_SECRET", None)
 
 
 if __name__ == "__main__":

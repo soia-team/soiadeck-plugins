@@ -21,8 +21,12 @@ _JPEG_SOF_MARKERS = frozenset(
 
 
 def sanitized_subprocess_env() -> dict[str, str]:
-    """Return a copy of the process environment with all SOIADECK_* variables stripped."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("SOIADECK_")}
+    """Return a copy of the process environment without SOIADECK_* or PLUGIN_PROXY_TOKEN."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith("SOIADECK_") and k != "PLUGIN_PROXY_TOKEN"
+    }
 
 
 def encode_solid_png(width: int, height: int, *, rgba: tuple[int, int, int, int] = (24, 32, 48, 255)) -> bytes:

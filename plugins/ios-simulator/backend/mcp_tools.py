@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 from typing import Any, Protocol
 
@@ -198,6 +199,24 @@ class IosSimMcpDispatcher:
             raise SimulatorError("request.invalid_payload", f"Argument '{key}' must be a non-empty string.", http_status=400)
         return val.strip()
 
+    def _require_number(self, args: dict[str, Any], key: str, *, default: float | None = None) -> float:
+        if key not in args or args[key] is None:
+            if default is not None:
+                return float(default)
+            raise SimulatorError("request.invalid_payload", f"Argument '{key}' is required and must be a number.", http_status=400)
+        val = args[key]
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(float(val)):
+            raise SimulatorError("request.invalid_payload", f"Argument '{key}' must be a finite number.", http_status=400)
+        return float(val)
+
+    def _require_int(self, args: dict[str, Any], key: str, *, default: int) -> int:
+        if key not in args or args[key] is None:
+            return int(default)
+        val = args[key]
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise SimulatorError("request.invalid_payload", f"Argument '{key}' must be an integer.", http_status=400)
+        return int(val)
+
     def call_tool(self, session_id: str, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         args = dict(arguments or {})
         try:
@@ -268,19 +287,19 @@ class IosSimMcpDispatcher:
             }
 
         if tool_name == "ios_sim_tap":
-            res = self._manager.agent_tap(session_id, float(args["x"]), float(args["y"]))
+            x = self._require_number(args, "x")
+            y = self._require_number(args, "y")
+            res = self._manager.agent_tap(session_id, x, y)
             self._log("mcp_tool_ok", sid=session_id, tool=tool_name)
             return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "structuredContent": res, "isError": False}
 
         if tool_name == "ios_sim_swipe":
-            res = self._manager.agent_swipe(
-                session_id,
-                float(args["from_x"]),
-                float(args["from_y"]),
-                float(args["to_x"]),
-                float(args["to_y"]),
-                int(args.get("duration_ms", 250)),
-            )
+            from_x = self._require_number(args, "from_x")
+            from_y = self._require_number(args, "from_y")
+            to_x = self._require_number(args, "to_x")
+            to_y = self._require_number(args, "to_y")
+            duration_ms = self._require_int(args, "duration_ms", default=250)
+            res = self._manager.agent_swipe(session_id, from_x, from_y, to_x, to_y, duration_ms)
             self._log("mcp_tool_ok", sid=session_id, tool=tool_name)
             return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}], "structuredContent": res, "isError": False}
 
@@ -311,7 +330,7 @@ class IosSimMcpDispatcher:
 
     def _handle_request_takeover(self, session_id: str, args: dict[str, Any]) -> dict[str, Any]:
         reason = self._require_str(args, "reason")
-        timeout_seconds = float(args.get("timeout_seconds", 300.0))
+        timeout_seconds = max(0.05, min(1800.0, self._require_number(args, "timeout_seconds", default=300.0)))
         self._takeover.trigger_awaiting_human(session_id, reason=reason)
         if self._notifications is not None:
             self._notifications.emit_takeover_required(session_id, reason=reason)

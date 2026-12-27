@@ -172,6 +172,14 @@ class TestSessionsAndHttp(unittest.TestCase):
         code, tap_res = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/input", {"type": "tap", "x": 0.4, "y": 0.6})
         self.assertEqual(code, 200)
         self.assertTrue(tap_res["ok"])
+        for bad_dur in ("fast", True, 12.5):
+            code, bad_swipe = self._req(
+                "POST",
+                "/api/plugins/ios-simulator/sessions/s1/input",
+                {"type": "swipe", "from_x": 0.2, "from_y": 0.8, "to_x": 0.2, "to_y": 0.2, "duration_ms": bad_dur},
+            )
+            self.assertEqual(code, 400)
+            self.assertEqual(bad_swipe["code"], "request.invalid_payload")
         code, act_res = self._req(
             "POST",
             "/api/plugins/ios-simulator/sessions/s1/device-action",
@@ -256,6 +264,30 @@ class TestSessionsAndHttp(unittest.TestCase):
         self.assertEqual(self.manager.get_session_state("s-sse")["pane_state"], "lost")
         self.manager._capture_once("s-sse", force_publish=True)
         self.assertEqual(self.manager.get_session_state("s-sse")["pane_state"], "ok")
+
+    def test_boot_completion_does_not_overwrite_released_session(self) -> None:
+        entered = threading.Event()
+        proceed = threading.Event()
+        orig_boot = self.backend.boot_device
+
+        def _slow_boot(udid: str, *, timeout_s: float = 120.0) -> None:
+            entered.set()
+            proceed.wait(timeout=3.0)
+            orig_boot(udid, timeout_s=timeout_s)
+
+        self.backend.boot_device = _slow_boot  # type: ignore[method-assign]
+        t = threading.Thread(
+            target=lambda: self.manager.device_operation("s-race", action="boot", udid=UDID_A),
+        )
+        t.start()
+        self.assertTrue(entered.wait(timeout=2.0))
+        self.manager.device_operation("s-race", action="release")
+        proceed.set()
+        t.join(timeout=3.0)
+        self.assertFalse(t.is_alive())
+        state = self.manager.get_session_state("s-race")
+        self.assertIsNone(state["device_udid"])
+        self.assertNotEqual(state["pane_state"], "ok")
 
 
 if __name__ == "__main__":

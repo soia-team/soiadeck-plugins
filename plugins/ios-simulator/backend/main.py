@@ -157,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     host = os.environ.get("PLUGIN_BIND_HOST", "127.0.0.1")
     port_file_env = os.environ.get("PLUGIN_PORT_FILE", "").strip()
     port_file = Path(port_file_env) if port_file_env else None
-    proxy_token = os.environ.get("PLUGIN_PROXY_TOKEN", "")
+    proxy_token = os.environ.pop("PLUGIN_PROXY_TOKEN", "")
     bridge_token = os.environ.pop("SOIADECK_IOS_SIM_MCP_BRIDGE_TOKEN", "").strip()
 
     ledger = SimulatorProcessLedger(data_root)
