@@ -33,7 +33,14 @@
       "resource_id": "agent-qoder.qoder",
       "agent_id": "qoder",
       "manifest_path": "agents/qoder/agent-manifest.json",
-      "manifest_sha256": "2a096f2943d2d51e793342cc0b3fb446dad716a84e5cc55cbc614064f15757a5"
+      "manifest_sha256": "2a096f2943d2d51e793342cc0b3fb446dad716a84e5cc55cbc614064f15757a5",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "2278219fe69c228ed1b7725cb7b7206afa65e28c15ccaf184562c9ed7f90d05a"
+        }
+      ],
+      "probe_handler": "agent-qoder.ipc"
     }
   ],
   "storage": {

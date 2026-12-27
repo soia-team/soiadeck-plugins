@@ -33,7 +33,14 @@
       "resource_id": "agent-qwen.qwen",
       "agent_id": "qwen",
       "manifest_path": "agents/qwen/agent-manifest.json",
-      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f"
+      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "e178c0d053a997614e850ded221fd8a1f071d1569ecb01c666cc8589bfd540b8"
+        }
+      ],
+      "probe_handler": "agent-qwen.ipc"
     }
   ],
   "storage": {

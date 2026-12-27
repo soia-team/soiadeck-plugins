@@ -33,7 +33,14 @@
       "resource_id": "agent-gemini.gemini",
       "agent_id": "gemini",
       "manifest_path": "agents/gemini/agent-manifest.json",
-      "manifest_sha256": "2a2fc51af1ed3eb2bd7354e717a7f0cec6c1f5e0754fb8cd0147ff9589f1c4b9"
+      "manifest_sha256": "2a2fc51af1ed3eb2bd7354e717a7f0cec6c1f5e0754fb8cd0147ff9589f1c4b9",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "f0a73c0b905326c08f179a61de6ad28ab501ccc33c2a3a6343a17686a7aa5322"
+        }
+      ],
+      "probe_handler": "agent-gemini.ipc"
     }
   ],
   "storage": {
