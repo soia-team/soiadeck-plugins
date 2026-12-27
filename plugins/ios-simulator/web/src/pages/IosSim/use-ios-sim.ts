@@ -1,0 +1,678 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  fetchDevices,
+  fetchRuntimeStatus,
+  fetchSessionState,
+  IosSimApiError,
+  postCapture,
+  postControl,
+  postDeviceAction,
+  postHardwareAction,
+  postInput,
+} from "../../api/client";
+import { consumeSimulatorStream } from "../../api/stream";
+import { renderAnnotatedImage } from "./SimAnnotationOverlay";
+import type {
+  AnnotationShape,
+  ComposerAttachmentPayload,
+  FramePayload,
+  InputRequestPayload,
+  InteractionMode,
+  PaneState,
+  RuntimeState,
+  SessionSimState,
+  SimulatorDevice,
+  ToastNotice,
+  ZoomLevel,
+} from "./types";
+
+const MAX_RECONNECT_DELAY_MS = 8000;
+const BASE_RECONNECT_DELAY_MS = 1000;
+const TOAST_DURATION_MS = 2600;
+
+function defaultSessionState(sessionId: string): SessionSimState {
+  return {
+    session_id: sessionId,
+    pane_state: "loading",
+    device_udid: null,
+    device_name: null,
+    os_version: null,
+    device_family: "iphone",
+    screen_width: 393,
+    screen_height: 852,
+    orientation: "portrait",
+    appearance: "light",
+    recording: false,
+    recording_started_at: null,
+    control_state: "idle",
+    control_reason: null,
+    agent_action: null,
+    busy_owner: null,
+    stream_connected: false,
+    error_code: null,
+    updated_at: 0,
+  };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+function emitComposerAttachment(
+  payload: ComposerAttachmentPayload,
+  callback?: (attachment: ComposerAttachmentPayload) => void,
+): void {
+  callback?.(payload);
+  try {
+    window.dispatchEvent(new CustomEvent("soiadeck:composer-attach", { detail: payload }));
+  } catch {
+    // Ignore restricted event environments.
+  }
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "soiadeck:composer-attach", payload }, "*");
+    }
+  } catch {
+    // Ignore cross-origin postMessage restrictions.
+  }
+}
+
+function emitOpenSession(sessionId: string, callback?: (targetSessionId: string) => void): void {
+  callback?.(sessionId);
+  try {
+    window.dispatchEvent(new CustomEvent("soiadeck:open-session", { detail: { sessionId } }));
+  } catch {
+    // Ignore restricted event environments.
+  }
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "soiadeck:open-session", sessionId }, "*");
+    }
+  } catch {
+    // Ignore cross-origin postMessage restrictions.
+  }
+}
+
+export interface UseIosSimOptions {
+  readonly sessionId: string;
+  readonly sessionTitle?: string;
+  readonly onAttachToComposer?: (payload: ComposerAttachmentPayload) => void;
+  readonly onOpenSession?: (sessionId: string) => void;
+  readonly toastMessages: {
+    readonly recheck: string;
+    readonly reconnect: string;
+    readonly booting: string;
+    readonly home: string;
+    readonly screenshot: string;
+    readonly recordStart: string;
+    readonly recordStop: string;
+    readonly markSent: string;
+    readonly lock: string;
+    readonly appearanceDark: string;
+    readonly appearanceLight: string;
+    readonly shutdown: string;
+    readonly takeover: string;
+    readonly handback: string;
+    readonly cancelWait: string;
+    readonly actionFailed: string;
+    readonly captureFailed: string;
+  };
+}
+
+export function useIosSim({
+  sessionId,
+  sessionTitle,
+  onAttachToComposer,
+  onOpenSession,
+  toastMessages,
+}: UseIosSimOptions) {
+  const [runtimeState, setRuntimeState] = useState<RuntimeState | null>(null);
+  const [devices, setDevices] = useState<readonly SimulatorDevice[]>([]);
+  const [sessionState, setSessionState] = useState<SessionSimState>(() => defaultSessionState(sessionId));
+  const [frame, setFrame] = useState<FramePayload | null>(null);
+  const [zoom, setZoom] = useState<ZoomLevel>("fit");
+  const [mode, setMode] = useState<InteractionMode>("point");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [hintVisible, setHintVisible] = useState(false);
+  const [annotations, setAnnotations] = useState<readonly AnnotationShape[]>([]);
+  const [annotationNote, setAnnotationNote] = useState("");
+  const [sendingAnnotation, setSendingAnnotation] = useState(false);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [streamGeneration, setStreamGeneration] = useState(0);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const sessionStateRef = useRef(sessionState);
+  sessionStateRef.current = sessionState;
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showToast = useCallback((text: string, tone: "info" | "warn" = "info") => {
+    if (!mountedRef.current) return;
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastSeqRef.current += 1;
+    setToast({ id: toastSeqRef.current, text, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      if (mountedRef.current) setToast(null);
+    }, TOAST_DURATION_MS);
+  }, []);
+
+  const applyServerState = useCallback((next: SessionSimState) => {
+    if (!mountedRef.current) return;
+    setSessionState(next);
+    if (next.control_state === "human_takeover" || next.control_state === "idle") {
+      setHintVisible(false);
+    }
+  }, []);
+
+  const handleActionError = useCallback(
+    (error: unknown, fallbackMessage: string) => {
+      if (isAbortError(error)) return;
+      if (error instanceof IosSimApiError) {
+        if (error.code === "ios_simulator.takeover_required") {
+          setHintVisible(true);
+          return;
+        }
+        if (error.code === "ios_simulator.device_busy") {
+          const details = error.details;
+          const ownerId =
+            typeof details?.owner_session_id === "string" ? details.owner_session_id : "";
+          const ownerTitle =
+            typeof details?.owner_session_title === "string" ? details.owner_session_title : null;
+          setSessionState((prev) => ({
+            ...prev,
+            pane_state: "busy",
+            busy_owner: { session_id: ownerId, session_title: ownerTitle },
+            error_code: error.code,
+          }));
+          return;
+        }
+      }
+      showToast(fallbackMessage, "warn");
+    },
+    [showToast],
+  );
+
+  const loadSnapshot = useCallback(
+    async (refresh = false, signal?: AbortSignal) => {
+      const seq = ++loadSeqRef.current;
+      setSessionState((prev) => ({ ...prev, pane_state: "loading", error_code: null }));
+      try {
+        const runtime = await fetchRuntimeStatus(signal);
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        setRuntimeState(runtime.state);
+        if (runtime.state !== "ok") {
+          setDevices([]);
+          setSessionState((prev) => ({
+            ...prev,
+            session_id: sessionId,
+            pane_state: runtime.state,
+            error_code: runtime.error_code,
+          }));
+          return;
+        }
+        const [deviceResult, stateResult] = await Promise.all([
+          fetchDevices(refresh, signal),
+          fetchSessionState(sessionId, signal),
+        ]);
+        if (!mountedRef.current || seq !== loadSeqRef.current) return;
+        if (deviceResult.status !== "ok") {
+          setRuntimeState(deviceResult.status);
+          setDevices(deviceResult.devices);
+          setSessionState((prev) => ({
+            ...prev,
+            session_id: sessionId,
+            pane_state: deviceResult.status,
+            error_code: deviceResult.error_code,
+          }));
+          return;
+        }
+        setDevices(deviceResult.devices);
+        setSessionState(stateResult);
+      } catch (error) {
+        if (isAbortError(error) || !mountedRef.current || seq !== loadSeqRef.current) return;
+        setRuntimeState("fail");
+        setSessionState((prev) => ({
+          ...prev,
+          session_id: sessionId,
+          pane_state: "fail",
+          error_code: error instanceof IosSimApiError ? error.code : "ios_simulator.list_failed",
+        }));
+      }
+    },
+    [sessionId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setFrame(null);
+    setHintVisible(false);
+    setAnnotations([]);
+    setAnnotationNote("");
+    setMode("point");
+    void loadSnapshot(false, controller.signal);
+    return () => controller.abort();
+  }, [sessionId, loadSnapshot]);
+
+  useEffect(() => {
+    if (runtimeState !== "ok") return undefined;
+    const controller = new AbortController();
+    let reconnectTimer: number | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (controller.signal.aborted) return;
+      void consumeSimulatorStream(sessionId, controller.signal, {
+        onOpen: () => {
+          attempt = 0;
+        },
+        onState: (next) => {
+          applyServerState(next);
+        },
+        onFrame: (nextFrame) => {
+          if (!mountedRef.current) return;
+          setFrame((prev) => (prev && nextFrame.seq < prev.seq ? prev : nextFrame));
+        },
+        onHeartbeat: () => {
+          if (!mountedRef.current) return;
+          setSessionState((prev) => (prev.stream_connected ? prev : { ...prev, stream_connected: true }));
+        },
+        onDisconnect: () => {
+          if (!mountedRef.current || controller.signal.aborted) return;
+          setSessionState((prev) =>
+            prev.pane_state === "ok"
+              ? { ...prev, pane_state: "lost", stream_connected: false }
+              : { ...prev, stream_connected: false },
+          );
+        },
+      }).catch(() => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        setSessionState((prev) =>
+          prev.pane_state === "ok"
+            ? { ...prev, pane_state: "lost", stream_connected: false }
+            : { ...prev, stream_connected: false },
+        );
+        const delay = Math.min(MAX_RECONNECT_DELAY_MS, BASE_RECONNECT_DELAY_MS * 2 ** Math.min(attempt, 3));
+        attempt += 1;
+        reconnectTimer = window.setTimeout(connect, delay);
+      });
+    };
+
+    connect();
+    return () => {
+      controller.abort();
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+    };
+  }, [runtimeState, sessionId, streamGeneration, applyServerState]);
+
+  const recheck = useCallback(() => {
+    showToast(toastMessages.recheck);
+    void loadSnapshot(true);
+  }, [loadSnapshot, showToast, toastMessages.recheck]);
+
+  const selectDevice = useCallback(
+    async (udid: string) => {
+      try {
+        const next = await postDeviceAction(sessionId, {
+          action: "select",
+          udid,
+          ...(sessionTitle ? { session_title: sessionTitle } : {}),
+        });
+        applyServerState(next);
+        setFrame(null);
+        setStreamGeneration((n) => n + 1);
+      } catch (error) {
+        handleActionError(error, toastMessages.actionFailed);
+      }
+    },
+    [sessionId, sessionTitle, applyServerState, handleActionError, toastMessages.actionFailed],
+  );
+
+  const bootDevice = useCallback(async () => {
+    showToast(toastMessages.booting);
+    try {
+      const udid = sessionStateRef.current.device_udid ?? undefined;
+      const next = await postDeviceAction(sessionId, {
+        action: "boot",
+        ...(udid ? { udid } : {}),
+        ...(sessionTitle ? { session_title: sessionTitle } : {}),
+      });
+      applyServerState(next);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, sessionTitle, applyServerState, handleActionError, showToast, toastMessages.booting, toastMessages.actionFailed]);
+
+  const shutdownDevice = useCallback(async () => {
+    try {
+      const udid = sessionStateRef.current.device_udid ?? undefined;
+      const next = await postDeviceAction(sessionId, {
+        action: "shutdown",
+        ...(udid ? { udid } : {}),
+      });
+      applyServerState(next);
+      setFrame(null);
+      showToast(toastMessages.shutdown);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.shutdown, toastMessages.actionFailed]);
+
+  const reconnectStream = useCallback(async () => {
+    showToast(toastMessages.reconnect);
+    try {
+      const udid = sessionStateRef.current.device_udid ?? undefined;
+      const next = await postDeviceAction(sessionId, {
+        action: "reconnect",
+        ...(udid ? { udid } : {}),
+      });
+      applyServerState(next);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    } finally {
+      setStreamGeneration((n) => n + 1);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.reconnect, toastMessages.actionFailed]);
+
+  const sendInput = useCallback(
+    async (payload: InputRequestPayload) => {
+      try {
+        await postInput(sessionId, payload);
+      } catch (error) {
+        handleActionError(error, toastMessages.actionFailed);
+      }
+    },
+    [sessionId, handleActionError, toastMessages.actionFailed],
+  );
+
+  const goHome = useCallback(async () => {
+    try {
+      const next = await postHardwareAction(sessionId, { action: "home" });
+      applyServerState(next);
+      showToast(toastMessages.home);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.home, toastMessages.actionFailed]);
+
+  const rotate = useCallback(async () => {
+    const target = sessionStateRef.current.orientation === "landscape" ? "portrait" : "landscape";
+    try {
+      const next = await postHardwareAction(sessionId, { action: "rotate", orientation: target });
+      applyServerState(next);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, toastMessages.actionFailed]);
+
+  const lockScreen = useCallback(async () => {
+    try {
+      const next = await postHardwareAction(sessionId, { action: "lock" });
+      applyServerState(next);
+      showToast(toastMessages.lock);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.lock, toastMessages.actionFailed]);
+
+  const toggleAppearance = useCallback(async () => {
+    const target = sessionStateRef.current.appearance === "dark" ? "light" : "dark";
+    try {
+      const next = await postHardwareAction(sessionId, { action: "appearance", appearance: target });
+      applyServerState(next);
+      showToast(target === "dark" ? toastMessages.appearanceDark : toastMessages.appearanceLight);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [
+    sessionId,
+    applyServerState,
+    handleActionError,
+    showToast,
+    toastMessages.appearanceDark,
+    toastMessages.appearanceLight,
+    toastMessages.actionFailed,
+  ]);
+
+  const captureScreenshot = useCallback(async () => {
+    try {
+      const result = await postCapture(sessionId, { action: "screenshot" });
+      const current = sessionStateRef.current;
+      const mimeType = result.mime_type || "image/png";
+      const dataUrl = result.data_b64 ? `data:${mimeType};base64,${result.data_b64}` : undefined;
+      emitComposerAttachment(
+        {
+          kind: "screenshot",
+          source: "ios-simulator",
+          sessionId,
+          deviceUdid: current.device_udid,
+          deviceName: current.device_name,
+          mimeType,
+          ...(dataUrl ? { dataUrl } : {}),
+          path: result.path ?? null,
+          width: result.width ?? current.screen_width,
+          height: result.height ?? current.screen_height,
+        },
+        onAttachToComposer,
+      );
+      showToast(toastMessages.screenshot);
+    } catch (error) {
+      handleActionError(error, toastMessages.captureFailed);
+    }
+  }, [sessionId, onAttachToComposer, handleActionError, showToast, toastMessages.screenshot, toastMessages.captureFailed]);
+
+  const toggleRecord = useCallback(async () => {
+    const wasRecording = sessionStateRef.current.recording;
+    try {
+      const result = await postCapture(sessionId, {
+        action: wasRecording ? "record_stop" : "record_start",
+      });
+      setSessionState((prev) => ({
+        ...prev,
+        recording: typeof result.recording === "boolean" ? result.recording : !wasRecording,
+      }));
+      if (wasRecording) {
+        const current = sessionStateRef.current;
+        emitComposerAttachment(
+          {
+            kind: "recording",
+            source: "ios-simulator",
+            sessionId,
+            deviceUdid: current.device_udid,
+            deviceName: current.device_name,
+            mimeType: result.mime_type || "video/mp4",
+            path: result.path ?? null,
+            durationMs: result.duration_ms ?? null,
+          },
+          onAttachToComposer,
+        );
+        showToast(toastMessages.recordStop);
+      } else {
+        showToast(toastMessages.recordStart);
+      }
+    } catch (error) {
+      handleActionError(error, toastMessages.captureFailed);
+    }
+  }, [
+    sessionId,
+    onAttachToComposer,
+    handleActionError,
+    showToast,
+    toastMessages.recordStart,
+    toastMessages.recordStop,
+    toastMessages.captureFailed,
+  ]);
+
+  const addAnnotation = useCallback((shape: AnnotationShape) => {
+    setAnnotations((prev) => [...prev, shape]);
+  }, []);
+
+  const undoAnnotation = useCallback(() => {
+    setAnnotations((prev) => prev.slice(0, -1));
+  }, []);
+
+  const clearAnnotations = useCallback(() => {
+    setAnnotations([]);
+    setAnnotationNote("");
+  }, []);
+
+  const cancelAnnotation = useCallback(() => {
+    setAnnotations([]);
+    setAnnotationNote("");
+    setMode("point");
+  }, []);
+
+  const sendAnnotation = useCallback(async () => {
+    if (sendingAnnotation) return;
+    setSendingAnnotation(true);
+    try {
+      const current = sessionStateRef.current;
+      const trimmedNote = annotationNote.trim();
+      const rendered = await renderAnnotatedImage(
+        frameRef.current,
+        annotations,
+        trimmedNote,
+        current.screen_width,
+        current.screen_height,
+      );
+      const capture = await postCapture(sessionId, {
+        action: "screenshot",
+        annotations,
+        ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
+      });
+      const mimeType = rendered?.mimeType ?? capture.mime_type ?? "image/png";
+      const dataUrl =
+        rendered?.dataUrl ??
+        (capture.data_b64 ? `data:${mimeType};base64,${capture.data_b64}` : undefined);
+      emitComposerAttachment(
+        {
+          kind: "annotation",
+          source: "ios-simulator",
+          sessionId,
+          deviceUdid: current.device_udid,
+          deviceName: current.device_name,
+          mimeType,
+          ...(dataUrl ? { dataUrl } : {}),
+          path: capture.path ?? null,
+          ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
+          annotations,
+          width: rendered?.width ?? capture.width ?? current.screen_width,
+          height: rendered?.height ?? capture.height ?? current.screen_height,
+        },
+        onAttachToComposer,
+      );
+      setAnnotations([]);
+      setAnnotationNote("");
+      setMode("point");
+      showToast(toastMessages.markSent);
+    } catch (error) {
+      handleActionError(error, toastMessages.captureFailed);
+    } finally {
+      if (mountedRef.current) setSendingAnnotation(false);
+    }
+  }, [
+    sendingAnnotation,
+    annotationNote,
+    annotations,
+    sessionId,
+    onAttachToComposer,
+    handleActionError,
+    showToast,
+    toastMessages.markSent,
+    toastMessages.captureFailed,
+  ]);
+
+  const takeover = useCallback(async () => {
+    try {
+      const next = await postControl(sessionId, { action: "takeover" });
+      applyServerState(next);
+      setHintVisible(false);
+      showToast(toastMessages.takeover);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.takeover, toastMessages.actionFailed]);
+
+  const handback = useCallback(async () => {
+    try {
+      const next = await postControl(sessionId, { action: "handback" });
+      applyServerState(next);
+      setHintVisible(false);
+      showToast(toastMessages.handback);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.handback, toastMessages.actionFailed]);
+
+  const cancelWait = useCallback(async () => {
+    try {
+      const next = await postControl(sessionId, { action: "cancel_wait" });
+      applyServerState(next);
+      setHintVisible(false);
+      showToast(toastMessages.cancelWait);
+    } catch (error) {
+      handleActionError(error, toastMessages.actionFailed);
+    }
+  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.cancelWait, toastMessages.actionFailed]);
+
+  const openOwner = useCallback(() => {
+    const ownerId = sessionStateRef.current.busy_owner?.session_id;
+    if (ownerId) emitOpenSession(ownerId, onOpenSession);
+  }, [onOpenSession]);
+
+  const effectivePaneState: PaneState = sessionState.pane_state;
+
+  return {
+    paneState: effectivePaneState,
+    devices,
+    sessionState,
+    frame,
+    zoom,
+    setZoom,
+    mode,
+    setMode,
+    menuOpen,
+    setMenuOpen,
+    moreOpen,
+    setMoreOpen,
+    hintVisible,
+    setHintVisible,
+    annotations,
+    annotationNote,
+    setAnnotationNote,
+    sendingAnnotation,
+    toast,
+    recheck,
+    selectDevice,
+    bootDevice,
+    shutdownDevice,
+    reconnectStream,
+    sendInput,
+    goHome,
+    rotate,
+    lockScreen,
+    toggleAppearance,
+    captureScreenshot,
+    toggleRecord,
+    addAnnotation,
+    undoAnnotation,
+    clearAnnotations,
+    cancelAnnotation,
+    sendAnnotation,
+    takeover,
+    handback,
+    cancelWait,
+    openOwner,
+  };
+}

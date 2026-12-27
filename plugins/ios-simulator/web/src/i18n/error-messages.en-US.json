@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "ios-simulator",
+  "locale": "en-US",
+  "messages": {
+    "ios-simulator.error.action_failed": "The simulator action did not finish. Try again shortly.",
+    "ios-simulator.error.boot_failed": "The simulator failed to boot. Check this device in Xcode.",
+    "ios-simulator.error.capture_failed": "Screenshot or recording failed. Try again shortly.",
+    "ios-simulator.error.device_busy": "This simulator is currently in use by another session.",
+    "ios-simulator.error.list_failed": "Could not read the device list from Xcode. Running simulators are unaffected.",
+    "ios-simulator.error.no_devices": "Xcode is installed, but no simulators exist yet.",
+    "ios-simulator.error.platform_unsupported": "The iOS simulator is only available on macOS.",
+    "ios-simulator.error.stream_disconnected": "The simulator video stream disconnected. Reconnecting.",
+    "ios-simulator.error.takeover_required": "Click \"Take over\" before interacting.",
+    "ios-simulator.error.xcode_missing": "Xcode is not installed on this Mac."
+  }
+}
