@@ -33,7 +33,14 @@
       "resource_id": "agent-grok.grok",
       "agent_id": "grok",
       "manifest_path": "agents/grok/agent-manifest.json",
-      "manifest_sha256": "24d0f7e05571e15aff7370d851fd3da7bf1cbb319ba3b60a6f79075cc8399b9e"
+      "manifest_sha256": "24d0f7e05571e15aff7370d851fd3da7bf1cbb319ba3b60a6f79075cc8399b9e",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "aa53ad11463201860946119a185e9080d597ba3231c8fd33b17229e234b5c72e"
+        }
+      ],
+      "probe_handler": "agent-grok.ipc"
     }
   ],
   "storage": {
