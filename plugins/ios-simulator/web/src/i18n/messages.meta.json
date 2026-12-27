@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "namespace": "ios-simulator",
+  "args": {
+    "ios-simulator.mark.count": [
+      "count"
+    ],
+    "ios-simulator.state.boot.title": [
+      "device"
+    ],
+    "ios-simulator.state.busy.body": [
+      "owner"
+    ],
+    "ios-simulator.state.off.title": [
+      "device"
+    ]
+  }
+}

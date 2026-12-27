@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
@@ -23,10 +24,14 @@ from .security_policy import (
     ensure_isolated_download_dir,
     sanitize_download_filename,
 )
+from .takeover_state import sanitize_debug_text, sanitize_url
 
 MAX_TABS_PER_SESSION = 3
 DEFAULT_IDLE_TIMEOUT_S = 120.0
 DEFAULT_SESSION_IDLE_TIMEOUT_S = 1800.0
+MAX_CONSOLE_BUFFER = 200
+MAX_NETWORK_BUFFER = 200
+MAX_NETWORK_INFLIGHT = 500
 
 
 def build_chromium_launch_args(
@@ -104,6 +109,7 @@ class _SessionState:
     browser_context_id: str
     owner_mode: str
     tab_ids: list[str] = field(default_factory=list)
+    active_tab_id: str | None = None
 
 
 @dataclass
@@ -122,6 +128,9 @@ class _TabState:
     last_blocked_reason: str | None = None
     last_download: dict[str, Any] | None = None
     security_events: list[dict[str, Any]] = field(default_factory=list)
+    console_messages: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_CONSOLE_BUFFER))
+    network_requests: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_NETWORK_BUFFER))
+    network_inflight: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class BrowserEngine:
@@ -511,6 +520,7 @@ class BrowserEngine:
                     owner_mode=owner_mode,
                 )
                 sess.tab_ids.append(tab_id)
+                sess.active_tab_id = tab_id
                 self._tabs[tab_id] = tab
                 self._tabs_by_cdp_sid[cdp_sid] = tab
 
@@ -526,6 +536,11 @@ class BrowserEngine:
         self._client.call("Page.enable", session_id=sid)
         self._client.call("Network.enable", session_id=sid)
         self._client.call("Security.enable", session_id=sid)
+        for domain in ("Runtime.enable", "Log.enable"):
+            try:
+                self._client.call(domain, session_id=sid)
+            except BrowserEngineError:
+                pass
         self._client.call("Security.setIgnoreCertificateErrors", {"ignore": False}, session_id=sid)
         self._client.call("Page.setInterceptFileChooserDialog", {"enabled": True}, session_id=sid)
         self._client.call(
@@ -585,16 +600,90 @@ class BrowserEngine:
         return _unsubscribe
 
     def active_tab_for_session(self, chat_session_id: str) -> _TabState | None:
-        """Return the latest open tab for ``chat_session_id`` if one exists."""
+        """Return the selected or latest open tab for ``chat_session_id`` if one exists."""
         with self._lock:
             sess = self._sessions.get(chat_session_id)
             if sess is None or not sess.tab_ids:
                 return None
+            if sess.active_tab_id and sess.active_tab_id in sess.tab_ids and sess.active_tab_id in self._tabs:
+                return self._tabs[sess.active_tab_id]
             for tid in reversed(sess.tab_ids):
                 tab = self._tabs.get(tid)
                 if tab is not None:
+                    sess.active_tab_id = tid
                     return tab
             return None
+
+    def select_tab(self, chat_session_id: str, tab_id: str) -> _TabState:
+        """Switch the active tab for ``chat_session_id`` after verifying ownership."""
+        self.touch_activity()
+        with self._lock:
+            sess = self._sessions.get(chat_session_id)
+            tab = self._tabs.get(tab_id)
+            if sess is None or tab is None or tab.chat_session_id != chat_session_id or tab_id not in sess.tab_ids:
+                raise BrowserEngineError(
+                    "page_not_found",
+                    "Tab does not exist for this session.",
+                    details={"page_id": tab_id},
+                )
+            sess.active_tab_id = tab_id
+            client = self._client
+        if client is not None:
+            try:
+                client.call("Target.activateTarget", {"targetId": tab.target_id}, timeout=3.0)
+            except BrowserEngineError:
+                pass
+        return tab
+
+    def get_console_messages(
+        self,
+        chat_session_id: str,
+        tab_id: str,
+        *,
+        level: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Return bounded, redacted console messages collected for a session tab."""
+        clamped = max(1, min(int(limit), MAX_CONSOLE_BUFFER))
+        norm_level = (level or "").strip().lower()
+        if norm_level == "warn":
+            norm_level = "warning"
+        with self._lock:
+            tab = self._tabs.get(tab_id)
+            if tab is None or tab.chat_session_id != chat_session_id:
+                raise BrowserEngineError(
+                    "page_not_found",
+                    "Tab does not exist for this session.",
+                    details={"page_id": tab_id},
+                )
+            items = list(tab.console_messages)
+        if norm_level and norm_level != "all":
+            items = [item for item in items if item.get("level") == norm_level]
+        return [dict(item) for item in items[-clamped:]]
+
+    def get_network_requests(
+        self,
+        chat_session_id: str,
+        tab_id: str,
+        *,
+        limit: int = 50,
+        resource_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return bounded network request summaries without headers, cookies, or bodies."""
+        clamped = max(1, min(int(limit), MAX_NETWORK_BUFFER))
+        norm_type = (resource_type or "").strip().lower()
+        with self._lock:
+            tab = self._tabs.get(tab_id)
+            if tab is None or tab.chat_session_id != chat_session_id:
+                raise BrowserEngineError(
+                    "page_not_found",
+                    "Tab does not exist for this session.",
+                    details={"page_id": tab_id},
+                )
+            items = list(tab.network_requests)
+        if norm_type and norm_type != "all":
+            items = [item for item in items if str(item.get("resource_type", "")).lower() == norm_type]
+        return [dict(item) for item in items[-clamped:]]
 
     def session_tabs(self, chat_session_id: str) -> list[_TabState]:
         """Return ordered open tabs belonging to ``chat_session_id``."""
@@ -712,10 +801,15 @@ class BrowserEngine:
             tab = self._tabs.pop(tab_id, None)
             if tab is None:
                 return
+            tab.console_messages.clear()
+            tab.network_requests.clear()
+            tab.network_inflight.clear()
             self._tabs_by_cdp_sid.pop(tab.cdp_session_id, None)
             sess = self._sessions.get(tab.chat_session_id)
             if sess is not None and tab_id in sess.tab_ids:
                 sess.tab_ids.remove(tab_id)
+                if sess.active_tab_id == tab_id:
+                    sess.active_tab_id = sess.tab_ids[-1] if sess.tab_ids else None
                 if not sess.tab_ids:
                     revoke_sid = tab.chat_session_id
         if revoke_sid is not None:
@@ -751,8 +845,21 @@ class BrowserEngine:
                 self._on_fetch_paused(tab, params)
             elif method == "Fetch.authRequired":
                 self._on_fetch_auth_required(tab, params)
+            elif method == "Network.requestWillBeSent":
+                self._on_network_request_will_be_sent(tab, params)
             elif method == "Network.responseReceived":
                 self._on_network_response(tab, params)
+            elif method == "Network.loadingFinished":
+                req_id = str(params.get("requestId") or "")
+                if req_id:
+                    with self._lock:
+                        tab.network_inflight.pop(req_id, None)
+            elif method == "Runtime.consoleAPICalled":
+                self._on_console_api_called(tab, params)
+            elif method == "Runtime.exceptionThrown":
+                self._on_runtime_exception(tab, params)
+            elif method == "Log.entryAdded":
+                self._on_log_entry_added(tab, params)
             elif method == "Page.frameNavigated":
                 frame = params.get("frame")
                 if isinstance(frame, dict) and not frame.get("parentId"):
@@ -761,6 +868,7 @@ class BrowserEngine:
                         tab.top_level_url = frame_url
                         tab.current_url = frame_url
             elif method == "Network.loadingFailed":
+                self._on_network_loading_failed(tab, params)
                 err_text = str(params.get("errorText") or "")
                 if "CERT" in err_text.upper():
                     tab.last_security_error = BrowserEngineError(
@@ -880,8 +988,138 @@ class BrowserEngine:
         else:
             self._client.send_async("Fetch.continueRequest", {"requestId": request_id}, session_id=tab.cdp_session_id)
 
+    def _normalize_console_level(self, raw_level: str) -> str:
+        level = raw_level.strip().lower()
+        if level in ("warn", "warning"):
+            return "warning"
+        if level in ("error", "assert"):
+            return "error"
+        if level in ("debug", "trace"):
+            return "debug"
+        if level == "info":
+            return "info"
+        return "log"
+
+    def _on_console_api_called(self, tab: _TabState, params: dict[str, Any]) -> None:
+        raw_type = str(params.get("type") or "log")
+        raw_args = params.get("args") if isinstance(params.get("args"), list) else []
+        parts: list[str] = []
+        for arg in raw_args[:10]:
+            if not isinstance(arg, dict):
+                continue
+            if "value" in arg and arg["value"] is not None:
+                parts.append(str(arg["value"]))
+            elif arg.get("description"):
+                parts.append(str(arg["description"]))
+            elif arg.get("type"):
+                parts.append(f"[{arg['type']}]")
+        text = sanitize_debug_text(" ".join(parts), limit=512)
+        entry = {
+            "level": self._normalize_console_level(raw_type),
+            "text": text,
+            "timestamp": params.get("timestamp"),
+            "source": "console",
+        }
+        with self._lock:
+            tab.console_messages.append(entry)
+
+    def _on_runtime_exception(self, tab: _TabState, params: dict[str, Any]) -> None:
+        details = params.get("exceptionDetails") if isinstance(params.get("exceptionDetails"), dict) else {}
+        exc_obj = details.get("exception") if isinstance(details.get("exception"), dict) else {}
+        raw_text = str(exc_obj.get("description") or details.get("text") or "Uncaught exception")
+        entry = {
+            "level": "error",
+            "text": sanitize_debug_text(raw_text, limit=512),
+            "timestamp": params.get("timestamp"),
+            "source": "exception",
+        }
+        with self._lock:
+            tab.console_messages.append(entry)
+
+    def _on_log_entry_added(self, tab: _TabState, params: dict[str, Any]) -> None:
+        raw_entry = params.get("entry") if isinstance(params.get("entry"), dict) else {}
+        entry = {
+            "level": self._normalize_console_level(str(raw_entry.get("level") or "log")),
+            "text": sanitize_debug_text(str(raw_entry.get("text") or ""), limit=512),
+            "timestamp": raw_entry.get("timestamp"),
+            "source": sanitize_debug_text(str(raw_entry.get("source") or "browser"), limit=32),
+        }
+        with self._lock:
+            tab.console_messages.append(entry)
+
+    def _on_network_request_will_be_sent(self, tab: _TabState, params: dict[str, Any]) -> None:
+        req_id = str(params.get("requestId") or "")
+        req = params.get("request") if isinstance(params.get("request"), dict) else {}
+        if not req_id:
+            return
+        # Never capture headers, cookies, Authorization values, or request bodies.
+        rec = {
+            "request_id": req_id[:80],
+            "url": sanitize_url(str(req.get("url") or "")),
+            "method": sanitize_debug_text(str(req.get("method") or "GET").upper(), limit=16),
+            "resource_type": sanitize_debug_text(str(params.get("type") or "Other"), limit=32),
+            "start_mono": time.monotonic(),
+        }
+        with self._lock:
+            if len(tab.network_inflight) >= MAX_NETWORK_INFLIGHT and req_id not in tab.network_inflight:
+                oldest_key = next(iter(tab.network_inflight))
+                tab.network_inflight.pop(oldest_key, None)
+            tab.network_inflight[req_id] = rec
+
+    def _record_network_response_summary(self, tab: _TabState, params: dict[str, Any]) -> None:
+        req_id = str(params.get("requestId") or "")
+        resp = params.get("response") if isinstance(params.get("response"), dict) else {}
+        if not req_id:
+            return
+        with self._lock:
+            inflight = tab.network_inflight.pop(req_id, None)
+        start_mono = inflight.get("start_mono") if inflight else None
+        duration_ms = round(max(0.0, (time.monotonic() - float(start_mono)) * 1000.0), 1) if isinstance(start_mono, float) else None
+        status_raw = resp.get("status", 0)
+        status = int(status_raw) if isinstance(status_raw, (int, float)) and not isinstance(status_raw, bool) else 0
+        summary = {
+            "request_id": req_id[:80],
+            "url": sanitize_url(str(resp.get("url") or (inflight.get("url") if inflight else ""))),
+            "method": str(inflight.get("method") if inflight else "GET"),
+            "status": status,
+            "resource_type": sanitize_debug_text(
+                str(params.get("type") or (inflight.get("resource_type") if inflight else "Other")),
+                limit=32,
+            ),
+            "duration_ms": duration_ms,
+            "failed": False,
+        }
+        with self._lock:
+            tab.network_requests.append(summary)
+
+    def _on_network_loading_failed(self, tab: _TabState, params: dict[str, Any]) -> None:
+        req_id = str(params.get("requestId") or "")
+        if not req_id:
+            return
+        with self._lock:
+            inflight = tab.network_inflight.pop(req_id, None)
+        start_mono = inflight.get("start_mono") if inflight else None
+        duration_ms = round(max(0.0, (time.monotonic() - float(start_mono)) * 1000.0), 1) if isinstance(start_mono, float) else None
+        err_text = sanitize_debug_text(str(params.get("errorText") or "loading_failed"), limit=160)
+        summary = {
+            "request_id": req_id[:80],
+            "url": str(inflight.get("url") if inflight else ""),
+            "method": str(inflight.get("method") if inflight else "GET"),
+            "status": 0,
+            "resource_type": sanitize_debug_text(
+                str(params.get("type") or (inflight.get("resource_type") if inflight else "Other")),
+                limit=32,
+            ),
+            "duration_ms": duration_ms,
+            "failed": True,
+            "error_text": err_text,
+        }
+        with self._lock:
+            tab.network_requests.append(summary)
+
     def _on_network_response(self, tab: _TabState, params: dict[str, Any]) -> None:
         assert self._client is not None
+        self._record_network_response_summary(tab, params)
         resp = params.get("response") if isinstance(params.get("response"), dict) else {}
         remote_ip = resp.get("remoteIPAddress")
         remote_port = resp.get("remotePort")

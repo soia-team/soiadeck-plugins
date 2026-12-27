@@ -1,0 +1,6 @@
+{
+  "plugins.ios_simulator.title": "iOS 模拟器",
+  "plugins.ios_simulator.description": "基于 macOS xcrun simctl 的 iOS 模拟器作业台面板、实时画面流、录屏截图、单设备会话互斥、MCP 工具集与人工接管全屏障。",
+  "notifications.ios-simulator.takeover-required.title": "需要人工接管 iOS 模拟器",
+  "notifications.ios-simulator.takeover-required.body": "当前任务遇到需要人工介入的模拟器操作（{{reason}}），请点击进入会话接管并在完成后交还 Agent。"
+}

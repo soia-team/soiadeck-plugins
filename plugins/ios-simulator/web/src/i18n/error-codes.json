@@ -1,0 +1,104 @@
+{
+  "schema": "soiadeck.error-code-declaration/1",
+  "namespace": {
+    "prefix": "IOS",
+    "layer": "plugin",
+    "status": "active",
+    "subspaces": [
+      {
+        "family_range": [
+          10,
+          99
+        ],
+        "number_space": [
+          1000,
+          9998
+        ],
+        "owner": "ios-simulator",
+        "fallback_code": "IOS-9999"
+      }
+    ]
+  },
+  "entries": [
+    {
+      "code": "ios_simulator.platform_unsupported",
+      "display_code": "IOS-1001",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.platform_unsupported",
+      "semantic_summary": "iOS simulator is only available on macOS",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.xcode_unavailable",
+      "display_code": "IOS-1002",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.xcode_unavailable",
+      "semantic_summary": "Xcode is not installed or unavailable on this Mac",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.no_devices",
+      "display_code": "IOS-1003",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.no_devices",
+      "semantic_summary": "No iOS simulator devices exist on this Mac",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.simctl_failed",
+      "display_code": "IOS-1004",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.simctl_failed",
+      "semantic_summary": "Failed to read the simulator device list from Xcode",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.device_busy",
+      "display_code": "IOS-1101",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.device_busy",
+      "semantic_summary": "The simulator is currently held by another session",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.takeover_required",
+      "display_code": "IOS-1102",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.takeover_required",
+      "semantic_summary": "Human takeover is required before sending input to the simulator",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.stream_disconnected",
+      "display_code": "IOS-1201",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.stream_disconnected",
+      "semantic_summary": "The live simulator frame stream disconnected",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.boot_failed",
+      "display_code": "IOS-1202",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.boot_failed",
+      "semantic_summary": "Failed to boot the simulator device",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.action_failed",
+      "display_code": "IOS-1203",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.action_failed",
+      "semantic_summary": "Simulator action failed to complete",
+      "status": "active"
+    },
+    {
+      "code": "ios_simulator.capture_failed",
+      "display_code": "IOS-1204",
+      "owner": "ios-simulator",
+      "message_key": "ios-simulator.error.capture_failed",
+      "semantic_summary": "Failed to capture screenshot or screen recording",
+      "status": "active"
+    }
+  ]
+}

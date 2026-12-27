@@ -1,0 +1,9 @@
+{
+  "source_digest": "sha256:58778f61bc79e9d61a25d112b6e13d9b1076a93c9f93739a6ed7e03fb7eca48e",
+  "host_commit": "426daa567f359bd7b4c27024fc154d619e3af70a",
+  "files": {
+    "THIRD_PARTY_LICENSES.txt": "7a117110ff5d3d5f7e33d6c3215678a47e1827f31ccc26941e6b4dc76b0e2691",
+    "index.css": "2b2e0ee361546a09ef9b44398d75b68d5336a0091b327a9e50042578e3d0f841",
+    "index.js": "a2cc8b90ed770f6b7f2e308feedc027980dc531a6d096ea441e1110aa04a8070"
+  }
+}

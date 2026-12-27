@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "ios-simulator",
+  "locale": "zh-CN",
+  "messages": {
+    "ios-simulator.error.action_failed": "模拟器操作未完成，请稍后重试。",
+    "ios-simulator.error.boot_failed": "模拟器没能开机，请在 Xcode 里检查这台设备的状态。",
+    "ios-simulator.error.capture_failed": "截图或录屏失败，请稍后重试。",
+    "ios-simulator.error.device_busy": "这台模拟器正被别的对话用着。",
+    "ios-simulator.error.no_devices": "Xcode 装好了，但里面一台模拟器都没有。",
+    "ios-simulator.error.platform_unsupported": "iOS 模拟器只在 macOS 上可用。",
+    "ios-simulator.error.simctl_failed": "没能从 Xcode 读到设备列表，不影响已经开着的模拟器。",
+    "ios-simulator.error.stream_disconnected": "模拟器画面断了，正在尝试重连。",
+    "ios-simulator.error.takeover_required": "先点「接管」再操作。",
+    "ios-simulator.error.xcode_unavailable": "这台 Mac 上没有装 Xcode。"
+  }
+}

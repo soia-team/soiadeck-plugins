@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import json
+import math
 import re
 import threading
 import time
@@ -53,15 +55,58 @@ SENSITIVE_QUERY_KEYS = frozenset(
         "pwd",
         "secret",
         "session",
+        "session_id",
+        "sessionid",
         "sid",
         "cookie",
+        "set-cookie",
         "auth",
+        "authorization",
+        "api_key",
+        "apikey",
+        "csrf",
+        "jwt",
+    }
+)
+
+SENSITIVE_DEBUG_KEYS = frozenset(
+    {
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "proxy-authorization",
+        "password",
+        "passwd",
+        "pwd",
+        "secret",
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "api_key",
+        "apikey",
+        "x-api-key",
+        "x-auth-token",
+        "x-csrf-token",
+        "session",
+        "session_id",
+        "sessionid",
+        "sid",
+        "otp",
+        "cvv",
+        "private_key",
     }
 )
 
 _SENSITIVE_TEXT_PATTERNS = (
-    (re.compile(r"(?i)(password|passwd|pwd|otp|secret|token|cookie)\s*[:=]\s*\S+"), "[REDACTED]"),
+    (re.compile(r"(?i)\b(authorization|proxy-authorization|cookie|set-cookie)\s*:\s*[^\r\n]+"), "[REDACTED]"),
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"), "[REDACTED]"),
+    (
+        re.compile(
+            r"(?i)\b(password|passwd|pwd|otp|secret|access_token|refresh_token|id_token|token|api[-_]?key|set-cookie|cookie|authorization|session(?:_?id)?|sid)\s*[:=]\s*(?:\"[^\"]*\"|'[^']*'|[^\s,;\"']+)"
+        ),
+        "[REDACTED]",
+    ),
 )
 
 
@@ -136,6 +181,96 @@ def _scrub_text(text: str, *, limit: int = 240) -> str:
     if len(cleaned) > limit:
         return cleaned[:limit] + "..."
     return cleaned
+
+
+def sanitize_debug_text(text: str, *, limit: int = 512) -> str:
+    """Redact credentials, cookies, and bearer tokens from debug output and cap length."""
+    return _scrub_text(str(text), limit=limit)
+
+
+def _is_sensitive_key(key: str) -> bool:
+    norm = key.strip().lower().replace("_", "-")
+    raw = key.strip().lower()
+    return raw in SENSITIVE_DEBUG_KEYS or norm in SENSITIVE_DEBUG_KEYS
+
+
+def sanitize_debug_value(
+    value: Any,
+    *,
+    max_depth: int = 5,
+    max_items: int = 50,
+    max_str_len: int = 512,
+    max_bytes: int = 16384,
+) -> tuple[Any, bool]:
+    """Return a JSON-serializable, redacted, and size-bounded copy plus truncation flag."""
+    truncated = False
+
+    def _walk(item: Any, depth: int) -> Any:
+        nonlocal truncated
+        if item is None or isinstance(item, (bool, int)):
+            return item
+        if isinstance(item, float):
+            return item if math.isfinite(item) else str(item)
+        if isinstance(item, str):
+            scrubbed = sanitize_debug_text(item, limit=max_str_len)
+            if len(item) > max_str_len:
+                truncated = True
+            return scrubbed
+        if depth >= max_depth:
+            truncated = True
+            return "[TRUNCATED]"
+        if isinstance(item, (list, tuple)):
+            out_list: list[Any] = []
+            for idx, child in enumerate(item):
+                if idx >= max_items:
+                    truncated = True
+                    break
+                out_list.append(_walk(child, depth + 1))
+            return out_list
+        if isinstance(item, dict):
+            out_dict: dict[str, Any] = {}
+            for idx, (k, v) in enumerate(item.items()):
+                if idx >= max_items:
+                    truncated = True
+                    break
+                key_str = sanitize_debug_text(str(k), limit=120)
+                if _is_sensitive_key(str(k)):
+                    out_dict[key_str] = "[REDACTED]"
+                else:
+                    out_dict[key_str] = _walk(v, depth + 1)
+            return out_dict
+        return sanitize_debug_text(repr(item), limit=max_str_len)
+
+    normalized = _walk(value, 0)
+    encoded = json.dumps(normalized, ensure_ascii=False).encode("utf-8")
+    if len(encoded) > max_bytes:
+        truncated = True
+        preview = encoded[: max(0, max_bytes - 32)].decode("utf-8", errors="ignore")
+        normalized = preview + "...[TRUNCATED]"
+    return normalized, truncated
+
+
+def sanitize_network_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Project only safe network metadata fields; drop headers, cookies, and request bodies."""
+    failed = bool(entry.get("failed", False))
+    duration_raw = entry.get("duration_ms")
+    duration_ms: float | None = None
+    if isinstance(duration_raw, (int, float)) and not isinstance(duration_raw, bool) and math.isfinite(float(duration_raw)):
+        duration_ms = round(max(0.0, float(duration_raw)), 1)
+    status_raw = entry.get("status", 0)
+    status = int(status_raw) if isinstance(status_raw, (int, float)) and not isinstance(status_raw, bool) else 0
+    out: dict[str, Any] = {
+        "request_id": sanitize_debug_text(str(entry.get("request_id", "")), limit=80),
+        "url": sanitize_url(str(entry.get("url", ""))),
+        "method": sanitize_debug_text(str(entry.get("method", "GET")).upper(), limit=16),
+        "status": status,
+        "resource_type": sanitize_debug_text(str(entry.get("resource_type", "Other")), limit=32),
+        "duration_ms": duration_ms,
+        "failed": failed,
+    }
+    if failed and entry.get("error_text"):
+        out["error_text"] = sanitize_debug_text(str(entry.get("error_text")), limit=160)
+    return out
 
 
 def sanitize_element_for_agent(elem: dict[str, Any]) -> dict[str, Any]:

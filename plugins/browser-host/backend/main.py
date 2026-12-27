@@ -82,8 +82,13 @@ def _load_startup_settings(config_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _is_posix() -> bool:
+    return os.name != "nt"
+
+
 def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
     """Resolve 0600 MCP socket path within sun_path limit without creating world-writable paths."""
+    is_posix = _is_posix()
     override = os.environ.get("SOIADECK_BROWSER_MCP_SOCKET", "").strip()
     if override:
         target = Path(override)
@@ -91,12 +96,14 @@ def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
             target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         return target, None
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(runtime_dir, 0o700)
+    if is_posix:
+        os.chmod(runtime_dir, 0o700)
     candidate = runtime_dir / "mcp.sock"
     if len(str(candidate).encode("utf-8")) <= 95:
         return candidate, None
     fallback_dir = Path(tempfile.mkdtemp(prefix="sdm-bh-"))
-    os.chmod(fallback_dir, 0o700)
+    if is_posix:
+        os.chmod(fallback_dir, 0o700)
     return fallback_dir / "mcp.sock", fallback_dir
 
 
@@ -475,6 +482,7 @@ def main(argv: list[str] | None = None) -> int:
                 "event": "ready",
                 "port": port,
                 "mcp_socket": mcp_socket_path,
+                "mcp_transport": service.uds_server.transport_mode,
                 "health": engine.health_status(),
             }
         ),
