@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import ast
 import base64
+from collections import deque
+from dataclasses import dataclass, field
 import json
+import re
 import struct
 import threading
 import time
@@ -17,14 +20,106 @@ from .takeover_state import (
     TakeoverStateMachine,
     build_sanitized_handback_summary,
     detect_sensitive_reason,
+    sanitize_debug_text,
+    sanitize_debug_value,
     sanitize_element_for_agent,
+    sanitize_network_entry,
     sanitize_url,
 )
 
 MAX_SCREENSHOT_EDGE_PX = 1600
 MAX_WAIT_STEP_MS = 10000
 MAX_PAGES_PER_SESSION = 3
+MAX_DEBUG_BUFFER_SIZE = 200
+MAX_EVAL_EXPRESSION_LEN = 4096
+MAX_EVAL_RESULT_BYTES = 16384
+MAX_EVAL_TIMEOUT_SECONDS = 10.0
+MIN_EVAL_TIMEOUT_SECONDS = 0.1
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+ALLOWED_CONSOLE_LEVELS = frozenset({"all", "log", "info", "warning", "error", "debug"})
+ALLOWED_MODIFIERS = frozenset({"ctrl", "alt", "shift", "meta"})
+ALLOWED_NAMED_KEYS = frozenset(
+    {
+        "Enter",
+        "Escape",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "Space",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        *(f"F{i}" for i in range(1, 13)),
+    }
+)
+
+_BLOCKED_EVAL_PATTERNS = (
+    re.compile(r"\bdocument\s*\.\s*cookie\b"),
+    re.compile(r"\blocalStorage\b"),
+    re.compile(r"\bsessionStorage\b"),
+    re.compile(r"\bindexedDB\b"),
+    re.compile(r"\bcaches\s*\."),
+    re.compile(r"\bfetch\s*\("),
+    re.compile(r"\bXMLHttpRequest\b"),
+    re.compile(r"\bWebSocket\b"),
+    re.compile(r"\bEventSource\b"),
+    re.compile(r"\bsendBeacon\b"),
+    re.compile(r"\bnavigator\s*\.\s*(?:clipboard|credentials)\b"),
+    re.compile(r"\bwindow\s*\.\s*open\b"),
+    re.compile(r"\beval\s*\("),
+    re.compile(r"\bnew\s+Function\b"),
+    re.compile(r"\bimport\s*\("),
+    re.compile(r"""\[\s*['"`](?:cookie|localStorage|sessionStorage|indexedDB)['"`]\s*\]"""),
+)
+
+
+def validate_press_key_args(key: Any, modifiers: Any) -> tuple[str, tuple[str, ...]]:
+    """Validate named or single printable key and modifier allowlist."""
+    if not isinstance(key, str) or not key or any(c in key for c in ("\r", "\n", "\x00")):
+        raise BrowserToolError("invalid_argument", "Argument 'key' must be a non-empty valid key name or printable character.", details={"field": "key"})
+    if key not in ALLOWED_NAMED_KEYS and not (len(key) == 1 and key.isprintable()):
+        raise BrowserToolError("invalid_argument", f"Unsupported key: {key}", details={"field": "key"})
+    if modifiers is None:
+        return key, ()
+    if not isinstance(modifiers, (list, tuple)):
+        raise BrowserToolError("invalid_argument", "Argument 'modifiers' must be a list of strings.", details={"field": "modifiers"})
+    norm: list[str] = []
+    for raw in modifiers:
+        if not isinstance(raw, str):
+            raise BrowserToolError("invalid_argument", "Each modifier must be a string.", details={"field": "modifiers"})
+        m = raw.strip().lower()
+        if m not in ALLOWED_MODIFIERS:
+            raise BrowserToolError("invalid_argument", f"Unsupported modifier: {raw}", details={"field": "modifiers"})
+        if m not in norm:
+            norm.append(m)
+    return key, tuple(norm)
+
+
+def validate_evaluate_expression(expression: Any) -> str:
+    """Reject empty, oversized, or credential-accessing/network-capable JS expressions."""
+    if not isinstance(expression, str) or not expression.strip():
+        raise BrowserToolError("invalid_argument", "Argument 'expression' must be a non-empty string.", details={"field": "expression"})
+    cleaned = expression.strip()
+    if len(cleaned) > MAX_EVAL_EXPRESSION_LEN:
+        raise BrowserToolError(
+            "invalid_argument",
+            f"Expression exceeds maximum length ({MAX_EVAL_EXPRESSION_LEN}).",
+            details={"field": "expression"},
+        )
+    for pattern in _BLOCKED_EVAL_PATTERNS:
+        if pattern.search(cleaned):
+            raise BrowserToolError(
+                "evaluate_blocked",
+                "Expression accesses a restricted API or credential store.",
+                details={"reason": "blocked_api"},
+            )
+    return cleaned
 
 
 class NotificationCoordinator(Protocol):
@@ -88,6 +183,44 @@ class BrowserPageEngine(Protocol):
     ) -> dict[str, Any]: ...
 
     def get_page_summary(self, session_id: str, page_id: str | None = None) -> dict[str, Any]: ...
+
+    def console_messages(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        level: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]: ...
+
+    def network_requests(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        limit: int = 50,
+        resource_type: str | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    def select_page(self, session_id: str, page_id: str) -> dict[str, Any]: ...
+
+    def press_key(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        key: str,
+        modifiers: tuple[str, ...] = (),
+    ) -> dict[str, Any]: ...
+
+    def evaluate_js(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        expression: str,
+        timeout_seconds: float = 5.0,
+    ) -> dict[str, Any]: ...
 
 
 def encode_solid_png(width: int, height: int, *, rgba: tuple[int, int, int, int] = (24, 32, 48, 255)) -> bytes:
@@ -232,6 +365,9 @@ class _StubPageRecord:
     history_idx: int = 0
     scroll_y: int = 0
     screenshot_size: tuple[int, int] = (1280, 720)
+    console_messages: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_DEBUG_BUFFER_SIZE))
+    network_requests: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=MAX_DEBUG_BUFFER_SIZE))
+    pressed_keys: list[dict[str, Any]] = field(default_factory=list)
 
 
 class InMemoryStubPageEngine:
@@ -242,13 +378,46 @@ class InMemoryStubPageEngine:
         *,
         url_validator: Callable[[str], None] | None = None,
         route_catalog: dict[str, dict[str, Any]] | None = None,
+        eval_handler: Callable[[str, str, str, float], Any] | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._url_validator = url_validator
         self._route_catalog = dict(route_catalog or {})
+        self._eval_handler = eval_handler
         self._pages: dict[str, _StubPageRecord] = {}
         self._session_pages: dict[str, list[str]] = {}
+        self._active_page: dict[str, str] = {}
         self._next_id = 1
+
+    def record_console_message(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        level: str = "log",
+        text: str,
+        source: str = "console",
+    ) -> None:
+        """Append a synthetic console message to the page's bounded ring buffer."""
+        norm_level = level.strip().lower()
+        if norm_level == "warn":
+            norm_level = "warning"
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            rec.console_messages.append(
+                {
+                    "level": norm_level,
+                    "text": text,
+                    "timestamp": time.time(),
+                    "source": source,
+                }
+            )
+
+    def record_network_request(self, session_id: str, page_id: str, entry: dict[str, Any]) -> None:
+        """Append a synthetic network request entry to the page's bounded ring buffer."""
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            rec.network_requests.append(dict(entry))
 
     def register_route(self, url: str, page_spec: dict[str, Any]) -> None:
         """Configure synthetic DOM/elements/screenshot dimensions returned for a URL."""
@@ -303,6 +472,7 @@ class InMemoryStubPageEngine:
             )
             self._pages[page_id] = rec
             ids.append(page_id)
+            self._active_page[session_id] = page_id
             return {"page_id": page_id, "url": spec["url"], "title": spec["title"]}
 
     def navigate_page(
@@ -359,8 +529,11 @@ class InMemoryStubPageEngine:
     def list_pages(self, session_id: str) -> list[dict[str, Any]]:
         with self._lock:
             ids = list(self._session_pages.get(session_id, ()))
+            active_id = self._active_page.get(session_id)
+            if active_id not in ids:
+                active_id = ids[-1] if ids else None
             out: list[dict[str, Any]] = []
-            for idx, pid in enumerate(ids):
+            for pid in ids:
                 rec = self._pages[pid]
                 cur = rec.history[rec.history_idx]
                 out.append(
@@ -368,7 +541,7 @@ class InMemoryStubPageEngine:
                         "page_id": pid,
                         "url": cur["url"],
                         "title": cur["title"],
-                        "active": idx == len(ids) - 1,
+                        "active": pid == active_id,
                     }
                 )
             return out
@@ -380,6 +553,11 @@ class InMemoryStubPageEngine:
             ids = self._session_pages.get(session_id, [])
             if page_id in ids:
                 ids.remove(page_id)
+            if self._active_page.get(session_id) == page_id:
+                if ids:
+                    self._active_page[session_id] = ids[-1]
+                else:
+                    self._active_page.pop(session_id, None)
             return {"closed": True, "page_id": page_id}
 
     def click_ref(
@@ -442,7 +620,8 @@ class InMemoryStubPageEngine:
     def get_page_summary(self, session_id: str, page_id: str | None = None) -> dict[str, Any]:
         with self._lock:
             ids = list(self._session_pages.get(session_id, ()))
-            target_id = page_id if (page_id and page_id in self._pages) else (ids[-1] if ids else None)
+            active_id = self._active_page.get(session_id) if self._active_page.get(session_id) in ids else (ids[-1] if ids else None)
+            target_id = page_id if (page_id and page_id in self._pages) else active_id
             if target_id is None:
                 return {"page_id": None, "url": "about:blank", "title": "No Open Page", "elements": []}
             rec = self._get_page(session_id, target_id)
@@ -453,6 +632,92 @@ class InMemoryStubPageEngine:
                 "title": cur["title"],
                 "elements": [dict(e) for e in cur["elements"]],
             }
+
+    def console_messages(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        level: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clamped = max(1, min(int(limit), MAX_DEBUG_BUFFER_SIZE))
+        norm = (level or "").strip().lower()
+        if norm == "warn":
+            norm = "warning"
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            items = list(rec.console_messages)
+        if norm and norm != "all":
+            items = [item for item in items if item.get("level") == norm]
+        return [dict(item) for item in items[-clamped:]]
+
+    def network_requests(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        limit: int = 50,
+        resource_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clamped = max(1, min(int(limit), MAX_DEBUG_BUFFER_SIZE))
+        norm_type = (resource_type or "").strip().lower()
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            items = list(rec.network_requests)
+        if norm_type and norm_type != "all":
+            items = [item for item in items if str(item.get("resource_type", "")).lower() == norm_type]
+        return [dict(item) for item in items[-clamped:]]
+
+    def select_page(self, session_id: str, page_id: str) -> dict[str, Any]:
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            self._active_page[session_id] = page_id
+            cur = rec.history[rec.history_idx]
+            return {"page_id": page_id, "url": cur["url"], "title": cur["title"], "active": True}
+
+    def press_key(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        key: str,
+        modifiers: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            rec.pressed_keys.append({"key": key, "modifiers": list(modifiers)})
+            return {"pressed": True, "page_id": page_id, "key": key, "modifiers": list(modifiers)}
+
+    def evaluate_js(
+        self,
+        session_id: str,
+        page_id: str,
+        *,
+        expression: str,
+        timeout_seconds: float = 5.0,
+    ) -> dict[str, Any]:
+        with self._lock:
+            rec = self._get_page(session_id, page_id)
+            cur = rec.history[rec.history_idx]
+        if self._eval_handler is not None:
+            raw_val = self._eval_handler(session_id, page_id, expression, timeout_seconds)
+        elif expression in ("document.title", "String(document.title || '')"):
+            raw_val = cur["title"]
+        elif expression in ("window.location.href", "location.href"):
+            raw_val = cur["url"]
+        else:
+            try:
+                raw_val = ast.literal_eval(expression)
+            except (ValueError, SyntaxError):
+                raw_val = f"stub:{expression}"
+        sanitized, truncated = sanitize_debug_value(raw_val, max_bytes=MAX_EVAL_RESULT_BYTES)
+        return {
+            "page_id": page_id,
+            "result": sanitized,
+            "type": type(raw_val).__name__,
+            "truncated": truncated,
+        }
 
 
 def phase1_tool_definitions() -> list[dict[str, Any]]:
@@ -592,6 +857,80 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
                 "additionalProperties": False,
             },
         },
+        {
+            "name": "browser_console_messages",
+            "description": "Read redacted console messages from the page's bounded ring buffer.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_id"],
+                "properties": {
+                    "page_id": {"type": "string", "minLength": 1},
+                    "level": {
+                        "type": "string",
+                        "enum": ["all", "log", "info", "warning", "error", "debug"],
+                        "default": "all",
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+                },
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "browser_network_requests",
+            "description": "Read recent network request summaries (URL/method/status/type/duration) without cookies, Authorization, or bodies.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_id"],
+                "properties": {
+                    "page_id": {"type": "string", "minLength": 1},
+                    "resource_type": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+                },
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "browser_select_page",
+            "description": "Switch the active tab within the current workbench session.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_id"],
+                "properties": {"page_id": {"type": "string", "minLength": 1}},
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "browser_press_key",
+            "description": "Send a keyboard key or shortcut to the currently focused element.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_id", "key"],
+                "properties": {
+                    "page_id": {"type": "string", "minLength": 1},
+                    "key": {"type": "string", "minLength": 1},
+                    "modifiers": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["ctrl", "alt", "shift", "meta"]},
+                        "default": [],
+                    },
+                },
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "browser_evaluate",
+            "description": "Evaluate a bounded read-only JavaScript expression and return a redacted serializable summary.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["page_id", "expression"],
+                "properties": {
+                    "page_id": {"type": "string", "minLength": 1},
+                    "expression": {"type": "string", "minLength": 1, "maxLength": 4096},
+                    "timeout_seconds": {"type": "number", "minimum": 0.1, "maximum": 10.0, "default": 5.0},
+                },
+                "additionalProperties": False,
+            },
+        },
     ]
 
 
@@ -696,8 +1035,14 @@ class McpToolDispatcher:
                         url=sc.get("url"),
                         title=sc.get("title"),
                     )
-            elif completed and tool_name == "browser_close":
-                self._emit_session_state(session_id)
+            elif completed and tool_name in ("browser_close", "browser_select_page"):
+                sc = payload.get("structuredContent") if isinstance(payload.get("structuredContent"), dict) else {}
+                self._emit_session_state(
+                    session_id,
+                    page_id=sc.get("page_id") if tool_name == "browser_select_page" else None,
+                    url=sc.get("url") if tool_name == "browser_select_page" else None,
+                    title=sc.get("title") if tool_name == "browser_select_page" else None,
+                )
             return payload
         except BrowserToolError as exc:
             self._log("mcp_tool_error", sid=session_id, tool=tool_name, code=exc.code)
@@ -868,6 +1213,84 @@ class McpToolDispatcher:
                 "structuredContent": {"waited": True, "page_id": page_id, "ms": wait_ms},
                 "isError": False,
             }
+
+        if tool_name == "browser_console_messages":
+            page_id = self._require_str(args, "page_id")
+            raw_level = str(args.get("level") or "all").strip().lower()
+            if raw_level == "warn":
+                raw_level = "warning"
+            if raw_level not in ALLOWED_CONSOLE_LEVELS:
+                raise BrowserToolError("invalid_argument", f"Unsupported console level: {raw_level}", details={"field": "level"})
+            raw_limit = args.get("limit", 50)
+            if isinstance(raw_limit, bool) or not isinstance(raw_limit, int):
+                raise BrowserToolError("invalid_argument", "Argument 'limit' must be an integer.", details={"field": "limit"})
+            limit = max(1, min(raw_limit, MAX_DEBUG_BUFFER_SIZE))
+            rows = self._engine.console_messages(session_id, page_id, level=raw_level, limit=limit)
+            sanitized_rows = [
+                {
+                    "level": sanitize_debug_text(str(item.get("level", "log")), limit=16),
+                    "text": sanitize_debug_text(str(item.get("text", "")), limit=512),
+                    "timestamp": item.get("timestamp"),
+                    "source": sanitize_debug_text(str(item.get("source", "console")), limit=32),
+                }
+                for item in rows
+            ]
+            out = {"page_id": page_id, "messages": sanitized_rows, "count": len(sanitized_rows)}
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, count=len(sanitized_rows))
+            return {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], "structuredContent": out, "isError": False}
+
+        if tool_name == "browser_network_requests":
+            page_id = self._require_str(args, "page_id")
+            resource_type = args.get("resource_type") if isinstance(args.get("resource_type"), str) else None
+            raw_limit = args.get("limit", 50)
+            if isinstance(raw_limit, bool) or not isinstance(raw_limit, int):
+                raise BrowserToolError("invalid_argument", "Argument 'limit' must be an integer.", details={"field": "limit"})
+            limit = max(1, min(raw_limit, MAX_DEBUG_BUFFER_SIZE))
+            rows = self._engine.network_requests(session_id, page_id, limit=limit, resource_type=resource_type)
+            sanitized_rows = [sanitize_network_entry(item) for item in rows]
+            out = {"page_id": page_id, "requests": sanitized_rows, "count": len(sanitized_rows)}
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, count=len(sanitized_rows))
+            return {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], "structuredContent": out, "isError": False}
+
+        if tool_name == "browser_select_page":
+            page_id = self._require_str(args, "page_id")
+            res = self._engine.select_page(session_id, page_id)
+            self._takeover.mark_agent_active(session_id, page_id=res["page_id"])
+            out = {
+                "page_id": res["page_id"],
+                "url": sanitize_url(str(res.get("url", "about:blank"))),
+                "title": sanitize_debug_text(str(res.get("title", "")), limit=160),
+                "active": True,
+            }
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id)
+            return {"content": [{"type": "text", "text": f"Selected page {page_id}."}], "structuredContent": out, "isError": False}
+
+        if tool_name == "browser_press_key":
+            page_id = self._require_str(args, "page_id")
+            key, modifiers = validate_press_key_args(args.get("key"), args.get("modifiers"))
+            res = self._engine.press_key(session_id, page_id, key=key, modifiers=modifiers)
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, mods=len(modifiers))
+            return {"content": [{"type": "text", "text": f"Pressed {key}."}], "structuredContent": res, "isError": False}
+
+        if tool_name == "browser_evaluate":
+            page_id = self._require_str(args, "page_id")
+            expression = validate_evaluate_expression(args.get("expression"))
+            raw_timeout = args.get("timeout_seconds", 5.0)
+            if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+                raise BrowserToolError("invalid_argument", "Argument 'timeout_seconds' must be a number.", details={"field": "timeout_seconds"})
+            timeout_s = max(MIN_EVAL_TIMEOUT_SECONDS, min(float(raw_timeout), MAX_EVAL_TIMEOUT_SECONDS))
+            res = self._engine.evaluate_js(session_id, page_id, expression=expression, timeout_seconds=timeout_s)
+            if cancel_event.is_set():
+                raise BrowserToolError("user_takeover", "Evaluation cancelled due to human takeover.", retryable=True)
+            sanitized_result, extra_truncated = sanitize_debug_value(res.get("result"), max_bytes=MAX_EVAL_RESULT_BYTES)
+            out = {
+                "page_id": page_id,
+                "result": sanitized_result,
+                "type": sanitize_debug_text(str(res.get("type", "undefined")), limit=32),
+                "truncated": bool(res.get("truncated", False)) or extra_truncated,
+            }
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, truncated=out["truncated"])
+            return {"content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}], "structuredContent": out, "isError": False}
 
         raise BrowserToolError("method_not_found", f"Unknown tool: {tool_name}", details={"tool": tool_name})
 
