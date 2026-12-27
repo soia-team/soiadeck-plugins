@@ -1,0 +1,4 @@
+{
+  "plugins.agent_kimi.title": "Kimi Code ACP Adapter",
+  "plugins.agent_kimi.description": "Experimental ACP plugin for Kimi Code (pending B-tier extension/IPC wiring for full cutover)."
+}

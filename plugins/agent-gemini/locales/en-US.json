@@ -1,0 +1,4 @@
+{
+  "plugins.agent_gemini.title": "Gemini CLI ACP Adapter",
+  "plugins.agent_gemini.description": "Experimental ACP plugin for Gemini CLI (pending B-tier extension/IPC wiring for full cutover)."
+}

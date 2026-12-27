@@ -1,0 +1,169 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "qoder",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P2",
+  "priority": 7,
+  "display_name": "Qoder CLI",
+  "login_command": [
+    "qodercli",
+    "login"
+  ],
+  "host_identity": {
+    "command": "qodercli"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "qoder",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "qodercli",
+      "--version"
+    ],
+    "help_argv": [
+      "qodercli",
+      "--help"
+    ],
+    "required_help_tokens": [],
+    "forbidden_argv_tokens": [
+      "--permission-mode",
+      "--dangerously-skip-permissions",
+      "--yolo",
+      "login",
+      "logout"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "1.1.98",
+  "min_version_basis": "Verified initialize + session/new + session/resume + session/set_mode + turns (5 native permission tiers & approvals) on qodercli 1.1.98 (2026-11-26); earlier 0.2.14 registry pin spanned a major version with no runtime evidence.",
+  "verified_versions": [
+    "1.1.98"
+  ],
+  "launch": {
+    "argv": [
+      "qodercli",
+      "--acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "images": true,
+    "steer": false,
+    "compact": false,
+    "resume": true,
+    "approvals": "native",
+    "balance": false,
+    "cost": false,
+    "usage_context": "none",
+    "list_models": true,
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true,
+    "fallback_permission_tiers": [
+      "qoder:default",
+      "qoder:acceptEdits",
+      "qoder:auto",
+      "qoder:dontAsk",
+      "qoder:yolo"
+    ],
+    "permission_default": "qoder:default",
+    "session_delete": true
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path"
+  },
+  "tool_map": {
+    "Bash": {
+      "kind": "execute",
+      "command": "$.command",
+      "cwd": "$.cwd"
+    },
+    "Write": {
+      "kind": "edit",
+      "path": "$.file_path"
+    },
+    "Edit": {
+      "kind": "edit",
+      "path": "$.file_path",
+      "old_text": "$.old_string",
+      "new_text": "$.new_string"
+    },
+    "Read": {
+      "kind": "read",
+      "path": "$.file_path"
+    },
+    "Grep": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "Glob": {
+      "kind": "search",
+      "path": "$.path"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.qoder",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "verified 1.1.98 (2026-11-26): initialize (agentInfo.version, sessionCapabilities.resume/close/list/loadSession, promptCapabilities.image/embeddedContext, _meta.qoder.promptQueueing=true, authMethods qodercli-login)",
+    "session_new": "verified 1.1.98 (2026-11-26): modes/models/configOptions (5 modes: default/acceptEdits/auto/dontAsk/yolo; signed-out -32000 Authentication required)",
+    "launch_flag": "--acp (qodercli --acp starts ACP even though --help in 1.1.98 omits --acp)",
+    "command_name": "verified binary is qodercli (npm package @qoder-ai/qodercli)",
+    "bypass_mode": "ACP session mode yolo (Bypass Permissions); never launched with --permission-mode bypass_permissions or --dangerously-skip-permissions",
+    "usage_context": "no usage_update notification in 1.1.98; end-of-turn session/prompt carries token usage without money",
+    "list_models": "verified 1.1.98 (2026-11-26): ACP session/new models.availableModels + currentModelId via ManifestAcpListingDriver (CLI also exposes --list-models in 1.1.98 / --model-list in 1.0.14)"
+  },
+  "reference_support": {
+    "ref_a": false,
+    "ref_b": false,
+    "ref_c": false
+  },
+  "login_note": "Verified against qodercli 1.1.98: login command is `qodercli login` and ACP authMethods reports `qodercli-login`.",
+  "visible": true,
+  "distribution": "npm",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "qodercli",
+      "login"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "qoder:default": "ask",
+      "qoder:acceptEdits": "part",
+      "qoder:auto": "full",
+      "qoder:dontAsk": "none",
+      "qoder:yolo": "full"
+    },
+    "full_access_tiers": [
+      "qoder:auto",
+      "qoder:yolo"
+    ],
+    "default_confirm_class": "none",
+    "read_only_tiers": [],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "download_url": "https://qoder.com",
+    "official_bin_dirs": [
+      ".qoder/bin"
+    ],
+    "ways": [
+      {
+        "method": "official_doc",
+        "command": "https://qoder.com",
+        "recommended": true,
+        "auto_executable": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# agent-gemini
+
+- `support_level`: `experimental`
+- 原始 `driver`: `acp`
+- 主仓仍保留的 Python quirk 文件：`['hooks.py']`（待 B 档 `subprocess` 插件 IPC 接线后迁出并清理主仓目录）

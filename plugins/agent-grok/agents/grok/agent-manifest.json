@@ -1,0 +1,245 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "grok",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P3",
+  "priority": 6,
+  "display_name": "Grok",
+  "login_command": [
+    "grok",
+    "login",
+    "--oauth"
+  ],
+  "host_identity": {
+    "command": "grok"
+  },
+  "driver": "grok-acp",
+  "channel": "acp",
+  "acp_registry_id": null,
+  "replaces_registry_ids": [],
+  "supersedes_registry_ids": [
+    "grok-build"
+  ],
+  "probe": {
+    "version_argv": [
+      "grok",
+      "--version"
+    ],
+    "help_argv": [
+      "grok",
+      "agent",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "stdio"
+    ],
+    "forbidden_argv_tokens": [
+      "--always-approve",
+      "--yolo",
+      "--reauth"
+    ],
+    "writes_disk": false,
+    "handshake_version_path": "$._meta.agentVersion"
+  },
+  "min_version": "1.0.92",
+  "min_version_basis": "Real initialize + session/new + session/resume + session/prompt + /compact + _x.ai/sessions/changed verification on @xai-official/grok 1.0.92 (2026-11-25/26); older snapshot 1.0.8/1.0.13 lacked verified permission ask rules and _meta.yoloMode.",
+  "verified_versions": [
+    "1.0.92"
+  ],
+  "launch": {
+    "argv": [
+      "grok",
+      "agent",
+      "stdio"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "approvals": "native",
+    "resume": true,
+    "images": true,
+    "list_models": true,
+    "usage": "tokens",
+    "usage_context": "live",
+    "cost": true,
+    "balance": false,
+    "steer": true,
+    "compact": true,
+    "questions": true,
+    "diffs": "agent_reported",
+    "subagents": true,
+    "plan": true,
+    "stream_granularity": "token",
+    "permission_default": "default",
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "quota_mode": "window",
+    "subscription_chip": true,
+    "isolated_home_notice": true,
+    "orchestration_tools": true
+  },
+  "file_input": {
+    "text": "inline",
+    "binary": "path"
+  },
+  "compact_transport": {
+    "kind": "prompt_command",
+    "command": "/compact",
+    "supports_instructions": false,
+    "completion": "sync_reply",
+    "timeout_seconds": 120,
+    "receipt": {
+      "completed": [
+        "compacted",
+        "nothing to compact",
+        "already compact"
+      ],
+      "cancelled": [
+        "compact cancelled",
+        "compact canceled",
+        "compaction cancelled",
+        "compaction canceled"
+      ],
+      "blocked": [
+        "blocked by the current turn",
+        "turn is already in progress",
+        "already compacting",
+        "already running"
+      ],
+      "failed": [
+        "compact failed",
+        "compaction failed",
+        "failed to compact",
+        "cannot compact"
+      ]
+    }
+  },
+  "tool_map": {
+    "Read": {
+      "kind": "read",
+      "path": "$.file_path"
+    },
+    "read_file": {
+      "kind": "read",
+      "path": "$.path"
+    },
+    "Glob": {
+      "kind": "search",
+      "path": "$.path"
+    },
+    "list_dir": {
+      "kind": "read"
+    },
+    "Grep": {
+      "kind": "search"
+    },
+    "grep": {
+      "kind": "search"
+    },
+    "WebSearch": {
+      "kind": "fetch"
+    },
+    "web_search": {
+      "kind": "fetch"
+    },
+    "WebFetch": {
+      "kind": "fetch"
+    },
+    "Bash": {
+      "kind": "execute",
+      "command": "$.command"
+    },
+    "run_terminal_command": {
+      "kind": "execute",
+      "command": "$.command"
+    },
+    "Edit": {
+      "kind": "edit",
+      "path": "$.file_path"
+    },
+    "Write": {
+      "kind": "edit",
+      "path": "$.file_path"
+    },
+    "search_replace": {
+      "kind": "edit"
+    },
+    "spawn_subagent": {
+      "kind": "subagent"
+    },
+    "todo_write": {
+      "kind": "think"
+    }
+  },
+  "usage_map": {
+    "source": "acp.usage_update",
+    "scope": "session",
+    "billing_class": "metered",
+    "context_source": "reported",
+    "fields": {
+      "context_used": "$.used",
+      "context_size": "$.size"
+    }
+  },
+  "install_hint": "ai-workbench.agent-install-hint.grok",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "verified 1.0.92 (2026-11-25/26): initialize (_meta.agentVersion) + session/new + session/resume + session/load + session/set_model + session/set_config_option(reasoning_effort) + /compact + _x.ai/sessions/changed + _x.ai/session_notification; _x.ai/interject (private, not in the handshake) verified on 1.0.106 (2026-12-10), floor 1.0.106, dropped per session on method-not-found",
+    "session_new": "verified",
+    "usage_update": "verified"
+  },
+  "reference_support": {
+    "ref_a": false,
+    "ref_b": true,
+    "ref_c": false
+  },
+  "login_note": "Verified with local grok 1.0.92: grok login --oauth runs under dedicated GROK_HOME without touching ~/.grok.",
+  "visible": true,
+  "distribution": "npm",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "grok",
+      "login",
+      "--oauth"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "default": "ask",
+      "acceptEdits": "ask",
+      "dontAsk": "ask",
+      "auto": "full",
+      "plan": "ask",
+      "full-access": "full"
+    },
+    "full_access_tiers": [
+      "auto",
+      "full-access"
+    ],
+    "untested_tiers": [],
+    "disabled_tiers": [
+      "plan"
+    ],
+    "default_confirm_class": "none",
+    "read_only_tiers": [],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "download_url": "https://docs.x.ai/",
+    "ways": [
+      {
+        "method": "official_doc",
+        "command": "https://docs.x.ai/",
+        "recommended": true,
+        "auto_executable": false
+      }
+    ]
+  }
+}
