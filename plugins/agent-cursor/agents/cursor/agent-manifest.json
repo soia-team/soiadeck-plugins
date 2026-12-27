@@ -1,0 +1,139 @@
+{
+  "schema": "soiadeck.agent-manifest/v1",
+  "agent_id": "cursor",
+  "package_version": "0.0.1-alpha.1",
+  "support_level": "experimental",
+  "integration_kind": "subscription_cli",
+  "phase": "P2",
+  "priority": 4,
+  "display_name": "Cursor",
+  "login_command": [
+    "cursor-agent",
+    "login"
+  ],
+  "host_identity": {
+    "command": "cursor-agent"
+  },
+  "driver": "acp",
+  "channel": "acp",
+  "acp_registry_id": "cursor",
+  "replaces_registry_ids": [],
+  "probe": {
+    "version_argv": [
+      "cursor-agent",
+      "--version"
+    ],
+    "help_argv": [
+      "cursor-agent",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "acp"
+    ],
+    "forbidden_argv_tokens": [
+      "--force",
+      "-f",
+      "--yolo",
+      "--approve-mcps",
+      "--trust",
+      "--api-key",
+      "-k",
+      "--auth-token",
+      "login",
+      "logout"
+    ],
+    "writes_disk": false
+  },
+  "min_version": "2026.8.11",
+  "min_version_basis": "No local binary. Floor = the release pinned by the ACP registry snapshot (2026.08.11-e8db854, cursor-agent acp, https://cursor.com/docs/cli/acp) written in semantic-version shape 2026.8.11; the docs state no version.",
+  "verified_versions": [],
+  "launch": {
+    "argv": [
+      "cursor-agent",
+      "acp"
+    ],
+    "cwd": "session_working_directory"
+  },
+  "resources": [],
+  "capabilities": {
+    "images": false,
+    "steer": false,
+    "compact": false,
+    "resume": false,
+    "approvals": "native",
+    "balance": false,
+    "usage_context": "none",
+    "list_models": true,
+    "allow_unadvertised_acp_mode": false,
+    "session_permission_change": true,
+    "quota_probe": false,
+    "subscription_chip": false,
+    "permission_modes_facade": true,
+    "fallback_permission_tiers": [
+      "cursor:agent",
+      "cursor:plan",
+      "cursor:ask"
+    ],
+    "permission_default": "cursor:agent"
+  },
+  "file_input": {
+    "text": "path",
+    "binary": "path"
+  },
+  "install_hint": "ai-workbench.agent-install-hint.cursor",
+  "official_usage_url": "https://cursor.com/dashboard/usage",
+  "compat": {
+    "protocol": "acp",
+    "transport": "stdio",
+    "handshake": "verified 2026.10.22-27dcf5f (initialize without agentInfo; authMethods cursor_login; sessionCapabilities.list; loadSession; promptCapabilities.image); session/close returns -32601 Method not found",
+    "session_new": "signed-out verified 2026.10.22-27dcf5f (-32000 Authentication required); logged-in models & configOptions.model documented in docs/plans/agents/cursor-integration.md (2026.10.14)",
+    "model_listing": "ACP initialize -> session/new via generic ManifestAcpListingDriver (capabilities.list_models=true). CLI also documents --list-models and models (signed-out exits 1 'Authentication required'; logged-in text output unverified)",
+    "launch_flag": "subcommand `acp` (https://cursor.com/docs/cli/acp); verified via local cursor-agent --help on 2026.10.22-27dcf5f (CLI alias `agent`)",
+    "version_format": "calendar version with build hash suffix (e.g. 2026.10.22-27dcf5f); parse_cli_version accepts zero-padded segments and suffix",
+    "extensions": "cursor/ask_question, cursor/create_plan, cursor/update_todos, cursor/task, cursor/generate_image are documented; none is consumed yet",
+    "usage_context": "no ACP usage channel documented; unverified"
+  },
+  "reference_support": {
+    "ref_a": true,
+    "ref_b": true,
+    "ref_c": true
+  },
+  "login_note": "The appearance reference project's authSupport.ts registers cursor login; executable follows the adapter host identity.",
+  "visible": true,
+  "distribution": "binary",
+  "auth": {
+    "mode": "vendor_login",
+    "status_argv": null,
+    "login_argv": [
+      "cursor-agent",
+      "login"
+    ]
+  },
+  "permission_policy": {
+    "tier_classes": {
+      "cursor:agent": "part",
+      "cursor:plan": "part",
+      "cursor:ask": "ask"
+    },
+    "full_access_tiers": [],
+    "default_confirm_class": "class_a",
+    "untested_tiers": [
+      "cursor:ask"
+    ],
+    "read_only_tiers": [
+      "cursor:ask"
+    ],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
+  "install": {
+    "download_url": "https://cursor.com/docs/cli/acp",
+    "ways": [
+      {
+        "method": "official_doc",
+        "command": "https://cursor.com/docs/cli/acp",
+        "recommended": true,
+        "auto_executable": false
+      }
+    ]
+  }
+}
