@@ -7,11 +7,11 @@
     "ios-simulator.error.boot_failed": "Der Simulator konnte nicht gestartet werden. Bitte das Gerät in Xcode prüfen.",
     "ios-simulator.error.capture_failed": "Screenshot oder Aufnahme fehlgeschlagen. Bitte erneut versuchen.",
     "ios-simulator.error.device_busy": "Dieser Simulator wird gerade von einer anderen Unterhaltung genutzt.",
-    "ios-simulator.error.list_failed": "Die Geräteliste konnte nicht aus Xcode gelesen werden. Laufende Simulatoren bleiben unberührt.",
     "ios-simulator.error.no_devices": "Xcode ist installiert, aber es sind noch keine Simulatoren vorhanden.",
     "ios-simulator.error.platform_unsupported": "Der iOS-Simulator ist nur unter macOS verfügbar.",
+    "ios-simulator.error.simctl_failed": "Die Geräteliste konnte nicht aus Xcode gelesen werden. Laufende Simulatoren bleiben unberührt.",
     "ios-simulator.error.stream_disconnected": "Der Simulator-Stream wurde unterbrochen. Verbindung wird wiederhergestellt.",
     "ios-simulator.error.takeover_required": "Klicken Sie zuerst auf „Übernehmen“, bevor Sie interagieren.",
-    "ios-simulator.error.xcode_missing": "Xcode ist auf diesem Mac nicht installiert."
+    "ios-simulator.error.xcode_unavailable": "Xcode ist auf diesem Mac nicht installiert."
   }
 }

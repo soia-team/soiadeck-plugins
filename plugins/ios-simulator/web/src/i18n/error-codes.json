@@ -29,10 +29,10 @@
       "status": "active"
     },
     {
-      "code": "ios_simulator.xcode_missing",
+      "code": "ios_simulator.xcode_unavailable",
       "display_code": "IOS-1002",
       "owner": "ios-simulator",
-      "message_key": "ios-simulator.error.xcode_missing",
+      "message_key": "ios-simulator.error.xcode_unavailable",
       "semantic_summary": "Xcode is not installed or unavailable on this Mac",
       "status": "active"
     },
@@ -45,10 +45,10 @@
       "status": "active"
     },
     {
-      "code": "ios_simulator.list_failed",
+      "code": "ios_simulator.simctl_failed",
       "display_code": "IOS-1004",
       "owner": "ios-simulator",
-      "message_key": "ios-simulator.error.list_failed",
+      "message_key": "ios-simulator.error.simctl_failed",
       "semantic_summary": "Failed to read the simulator device list from Xcode",
       "status": "active"
     },

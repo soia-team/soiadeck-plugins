@@ -305,7 +305,7 @@ export function useIosSim({
           ...prev,
           session_id: sessionId,
           pane_state: "fail",
-          error_code: error instanceof IosSimApiError ? error.code : "ios_simulator.list_failed",
+          error_code: error instanceof IosSimApiError ? error.code : "ios_simulator.simctl_failed",
         }));
       } finally {
         if (mountedRef.current && seq === loadSeqRef.current) {
@@ -333,6 +333,25 @@ export function useIosSim({
     let reconnectTimer: number | null = null;
     let attempt = 0;
 
+    const markDisconnected = () => {
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setSessionState((prev) =>
+        prev.pane_state === "ok"
+          ? { ...prev, pane_state: "lost", stream_connected: false }
+          : { ...prev, stream_connected: false },
+      );
+    };
+
+    const scheduleReconnect = () => {
+      if (!mountedRef.current || controller.signal.aborted || reconnectTimer !== null) return;
+      const delay = Math.min(MAX_RECONNECT_DELAY_MS, BASE_RECONNECT_DELAY_MS * 2 ** Math.min(attempt, 3));
+      attempt += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
     const connect = () => {
       if (controller.signal.aborted) return;
       void consumeSimulatorStream(sessionId, controller.signal, {
@@ -351,24 +370,19 @@ export function useIosSim({
           setSessionState((prev) => (prev.stream_connected ? prev : { ...prev, stream_connected: true }));
         },
         onDisconnect: () => {
-          if (!mountedRef.current || controller.signal.aborted) return;
-          setSessionState((prev) =>
-            prev.pane_state === "ok"
-              ? { ...prev, pane_state: "lost", stream_connected: false }
-              : { ...prev, stream_connected: false },
-          );
+          markDisconnected();
         },
-      }).catch(() => {
-        if (!mountedRef.current || controller.signal.aborted) return;
-        setSessionState((prev) =>
-          prev.pane_state === "ok"
-            ? { ...prev, pane_state: "lost", stream_connected: false }
-            : { ...prev, stream_connected: false },
-        );
-        const delay = Math.min(MAX_RECONNECT_DELAY_MS, BASE_RECONNECT_DELAY_MS * 2 ** Math.min(attempt, 3));
-        attempt += 1;
-        reconnectTimer = window.setTimeout(connect, delay);
-      });
+      })
+        .then(() => {
+          if (!controller.signal.aborted && mountedRef.current) {
+            markDisconnected();
+            scheduleReconnect();
+          }
+        })
+        .catch(() => {
+          markDisconnected();
+          scheduleReconnect();
+        });
     };
 
     connect();
