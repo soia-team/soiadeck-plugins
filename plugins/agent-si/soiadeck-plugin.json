@@ -1,0 +1,60 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "agent-si",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_si.title",
+  "description_key": "plugins.agent_si.description",
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "agent-si.acp.si",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "agent-si.si",
+      "agent_id": "si",
+      "manifest_path": "agents/si/agent-manifest.json",
+      "manifest_sha256": "55fcbd57b5eac32932db8a591f21bfafa48317ac9a765ad4b81391e5fef9fb3a"
+    }
+  ],
+  "storage": {
+    "namespace": "agent-si",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}
