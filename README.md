@@ -29,26 +29,48 @@ soia-team/soiadeck-plugins/
 └── .github/workflows/ci.yml               # PR / Push 自动门禁
 ```
 
-## 已上架官方插件
+## 插件命名与市场元数据规范
 
-当前 `registry.json` 已登记并签发的 4 个官方插件：
+官方仓新增与切名插件须遵守四段 kebab-case 命名规范 `<domain>-<category/protocol>-<object>-<form>`：
 
-| `plugin_id` | 最新版本 | `runtime` | 内存上限 | 定位说明 |
+```text
+^[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*$
+```
+
+仅 4 款高耦合运行态存量插件列入 `tools/verify_repo.py` 的受控历史白名单 `LEGACY_PLUGIN_ID_ALLOWLIST`：`browser-host`、`ios-simulator`、`local-llm`、`local-network`。全部官方插件（含白名单 4 款）在 `soiadeck-plugin.json` 中必须声明：
+
+- `category`：`agents` | `tools` | `notify` | `themes` | `other`
+- `display_name`：对象，必填非空 `zh-CN` 与 `en-US`（单语 ≤ 120 字符）
+- `summary`：对象，必填非空 `zh-CN` 与 `en-US`（单语 ≤ 240 字符）
+
+## 官方插件清单
+
+### 已上架 `registry.json`（历史白名单 4 款，`category: "tools"`）
+
+| `plugin_id` | 源码版本 | 已发版最新 | `runtime` | 定位说明 |
 |---|---|---|---|---|
-| `browser-host` | `0.1.3` | `subprocess` | 384 MiB | 作业台浏览器托管、动态视口与会话级本机预览豁免（安全类插件） |
-| `otlp-exporter` | `0.1.0` | `subprocess` | 128 MiB | OpenTelemetry OTLP/HTTP 只读观测流水导出 |
-| `theme-pack-official` | `0.1.0` | `none` | — | 官方外观主题与壁纸包（纯预设与静态资源） |
-| `webhook-notify` | `0.1.0` | `subprocess` | 128 MiB | 飞书 / 企业微信 / Telegram 脱敏通知外发 |
+| `browser-host` | `0.1.6` | `0.1.5` | `subprocess` | 受管浏览器引擎、MCP 工具集与人工接管屏障（安全类插件） |
+| `ios-simulator` | `0.1.1` | `0.1.0` | `subprocess` | macOS `xcrun simctl` iOS 模拟器作业台面板 |
+| `local-llm` | `0.1.3` | `0.1.2` | `subprocess` | 本机模型管理、推理引擎与本地网关 |
+| `local-network` | `0.2.1` | `0.2.0` | `subprocess` | 本地网卡速率采样、连通性探测与按应用流量统计 |
 
-## 规划迁入与可选扩展插件
+### 四段命名源码就绪（13 款，待离线打包签发首版 Release 后进入 `registry.json`）
 
-按 SoiaDeck「核心壳与作业台轻量化、能力插件按需安装」路线，后续分阶段通过独立分支与 PR 迁入本仓：
-
-| 顺序 | `plugin_id`（规划） | 来源与目标 |
-|---|---|---|
-| 1 | `local-network` | 已发布 v0.2.0；从 SoiaDeck 主仓迁出为首批外置官方插件，打通 GitHub 安装、动态挂载与升级回滚边界 |
-| 2 | `local-llm` | 已发布 v0.1.0；复用 `local-network` 跑通的宿主插件契约，从主仓迁出以大幅瘦身主安装包 |
-| 可选 | `soia-cleaner` | 外部 Agent 与开发工具空间清理可选插件（架构与安全边界审定后接入） |
+| `plugin_id` | `category` | `runtime` | 定位说明 |
+|---|---|---|---|
+| `soiadeck-acp-copilot-agent` | `agents` | `none` | GitHub Copilot CLI 声明式 ACP 适配器 |
+| `soiadeck-acp-cursor-agent` | `agents` | `none` | Cursor CLI 声明式 ACP 适配器 |
+| `soiadeck-acp-gemini-agent` | `agents` | `none` | Gemini CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-grok-agent` | `agents` | `none` | Grok CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-hermes-agent` | `agents` | `none` | Hermes 声明式 ACP 适配器 |
+| `soiadeck-acp-kimi-agent` | `agents` | `none` | Kimi Code CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-opencode-agent` | `agents` | `none` | OpenCode CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-qoder-agent` | `agents` | `none` | Qoder CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-qwen-agent` | `agents` | `none` | Qwen Code CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-si-agent` | `agents` | `none` | SoiaCode (`si --mode acp`) 声明式 ACP 适配器 |
+| `soiadeck-theme-official-pack` | `themes` | `none` | 官方外观主题与壁纸包（纯 UI 贡献） |
+| `soiadeck-notify-webhook-plugin` | `notify` | `subprocess` | 飞书 / 企业微信 / Telegram 脱敏通知外发 |
+| `soiadeck-ops-otlp-plugin` | `tools` | `subprocess` | OpenTelemetry OTLP/HTTP 只读请求流水导出 |
 
 ## 工程红线与分发签名规范
 

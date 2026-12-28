@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qwen.title": "Qwen Code ACP Adapter",
+  "plugins.agent_qwen.description": "ACP adapter with an isolated IPC worker for Qwen Code CLI availability probing and event normalization."
+}

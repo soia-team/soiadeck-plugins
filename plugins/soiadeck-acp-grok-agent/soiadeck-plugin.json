@@ -1,0 +1,76 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "soiadeck-acp-grok-agent",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_grok.title",
+  "description_key": "plugins.agent_grok.description",
+  "category": "agents",
+  "display_name": {
+    "zh-CN": "Grok ACP 适配器",
+    "en-US": "Grok ACP Adapter"
+  },
+  "summary": {
+    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 Grok CLI，支持可用性探测与协议事件规范化。",
+    "en-US": "ACP adapter with an isolated IPC worker for Grok CLI availability probing and event normalization."
+  },
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "soiadeck-acp-grok-agent.acp.grok",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "soiadeck-acp-grok-agent.grok",
+      "agent_id": "grok",
+      "manifest_path": "agents/grok/agent-manifest.json",
+      "manifest_sha256": "24d0f7e05571e15aff7370d851fd3da7bf1cbb319ba3b60a6f79075cc8399b9e",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "aa53ad11463201860946119a185e9080d597ba3231c8fd33b17229e234b5c72e"
+        }
+      ],
+      "probe_handler": "soiadeck-acp-grok-agent.ipc"
+    }
+  ],
+  "storage": {
+    "namespace": "soiadeck-acp-grok-agent",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

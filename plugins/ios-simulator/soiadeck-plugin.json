@@ -2,12 +2,21 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "ios-simulator",
   "kind": "product",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.20.0 <1.0.0",
   "web_protocol": 1,
   "display_name_key": "plugins.ios_simulator.title",
   "description_key": "plugins.ios_simulator.description",
+  "category": "tools",
+  "display_name": {
+    "zh-CN": "iOS 模拟器",
+    "en-US": "iOS Simulator"
+  },
+  "summary": {
+    "zh-CN": "基于 xcrun simctl 的 iOS 模拟器作业台面板，支持实时画面流、截图录屏、MCP 与人工接管。",
+    "en-US": "macOS xcrun simctl workspace panel with live frames, captures, MCP tools, and human takeover."
+  },
   "trust_tier": "verified-market",
   "runtime": "subprocess",
   "memory_limit_mb": 384,

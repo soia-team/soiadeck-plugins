@@ -1,0 +1,4 @@
+{
+  "plugins.agent_kimi.title": "Kimi Code ACP Adapter",
+  "plugins.agent_kimi.description": "ACP adapter with an isolated IPC worker for Kimi Code CLI availability probing and event normalization."
+}

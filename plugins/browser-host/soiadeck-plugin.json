@@ -7,6 +7,15 @@
   "host_api": ">=0.18.0 <1.0.0",
   "display_name_key": "plugins.browser_host.title",
   "description_key": "plugins.browser_host.description",
+  "category": "tools",
+  "display_name": {
+    "zh-CN": "受管浏览器引擎",
+    "en-US": "Managed Browser Engine"
+  },
+  "summary": {
+    "zh-CN": "基于匿名管道 CDP 的受管浏览器运行时，提供 MCP 工具集、安全隔离与人工接管屏障。",
+    "en-US": "Managed anonymous-pipe CDP browser runtime with MCP tools, security guards, and human takeover."
+  },
   "trust_tier": "verified-market",
   "runtime": "subprocess",
   "memory_limit_mb": 384,

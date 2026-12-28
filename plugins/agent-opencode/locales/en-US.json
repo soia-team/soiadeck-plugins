@@ -1,4 +1,0 @@
-{
-  "plugins.agent_opencode.title": "OpenCode ACP Adapter",
-  "plugins.agent_opencode.description": "Experimental ACP plugin for OpenCode (pending B-tier extension/IPC wiring for full cutover)."
-}

@@ -30,6 +30,9 @@
           "runtime",
           "display_name_key",
           "description_key",
+          "category",
+          "display_name",
+          "summary",
           "latest_version",
           "versions"
         ],
@@ -49,6 +52,25 @@
           },
           "display_name_key": {"type": "string", "minLength": 1},
           "description_key": {"type": "string", "minLength": 1},
+          "category": {"enum": ["agents", "tools", "notify", "themes", "other"]},
+          "display_name": {
+            "type": "object",
+            "required": ["zh-CN", "en-US"],
+            "additionalProperties": {"type": "string", "minLength": 1},
+            "properties": {
+              "zh-CN": {"type": "string", "minLength": 1},
+              "en-US": {"type": "string", "minLength": 1}
+            }
+          },
+          "summary": {
+            "type": "object",
+            "required": ["zh-CN", "en-US"],
+            "additionalProperties": {"type": "string", "minLength": 1},
+            "properties": {
+              "zh-CN": {"type": "string", "minLength": 1},
+              "en-US": {"type": "string", "minLength": 1}
+            }
+          },
           "latest_version": {
             "type": "string",
             "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)$"

@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qoder.title": "Qoder CLI ACP Adapter",
+  "plugins.agent_qoder.description": "ACP adapter with an isolated IPC worker for Qoder CLI availability probing and event normalization."
+}

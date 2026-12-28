@@ -1,4 +1,0 @@
-{
-  "plugins.agent_qoder.title": "Qoder CLI ACP 适配器",
-  "plugins.agent_qoder.description": "实验接入：Qoder CLI ACP 插件（待 B 档扩展/IPC 接线后完整切换）。"
-}

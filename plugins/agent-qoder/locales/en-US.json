@@ -1,4 +1,0 @@
-{
-  "plugins.agent_qoder.title": "Qoder CLI ACP Adapter",
-  "plugins.agent_qoder.description": "Experimental ACP plugin for Qoder CLI (pending B-tier extension/IPC wiring for full cutover)."
-}

@@ -46,6 +46,9 @@
     },
     "display_name_key": {"$ref": "#/$defs/message_key"},
     "description_key": {"$ref": "#/$defs/message_key"},
+    "category": {"$ref": "#/$defs/plugin_category"},
+    "display_name": {"$ref": "#/$defs/localized_text_map"},
+    "summary": {"$ref": "#/$defs/localized_text_map"},
     "trust_tier": {
       "enum": [
         "first-party-builtin",
@@ -123,6 +126,16 @@
     "message_key": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$"
+    },
+    "plugin_category": {"enum": ["agents", "tools", "notify", "themes", "other"]},
+    "localized_text_map": {
+      "type": "object",
+      "required": ["zh-CN", "en-US"],
+      "additionalProperties": {"type": "string", "minLength": 1},
+      "properties": {
+        "zh-CN": {"type": "string", "minLength": 1},
+        "en-US": {"type": "string", "minLength": 1}
+      }
     },
     "requirement_descriptor": {
       "type": "object",

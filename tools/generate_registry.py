@@ -52,6 +52,9 @@ def build_plugins_catalog(repo_root: Path) -> list[dict[str, object]]:
             "runtime": manifest["runtime"],
             "display_name_key": manifest["display_name_key"],
             "description_key": manifest["description_key"],
+            "category": manifest["category"],
+            "display_name": manifest["display_name"],
+            "summary": manifest["summary"],
             "latest_version": versions[0]["version"],
             "versions": versions,
         }

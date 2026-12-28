@@ -1,0 +1,71 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "soiadeck-acp-si-agent",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_si.title",
+  "description_key": "plugins.agent_si.description",
+  "category": "agents",
+  "display_name": {
+    "zh-CN": "SoiaCode (si) ACP 适配器",
+    "en-US": "SoiaCode (si) ACP Adapter"
+  },
+  "summary": {
+    "zh-CN": "通过声明式 ACP 清单接入 SoiaCode (si --mode acp)，零第三方代码进入宿主主进程。",
+    "en-US": "Declarative ACP adapter connecting SoiaCode (si --mode acp) with no third-party code in the host daemon."
+  },
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "soiadeck-acp-si-agent.acp.si",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "soiadeck-acp-si-agent.si",
+      "agent_id": "si",
+      "manifest_path": "agents/si/agent-manifest.json",
+      "manifest_sha256": "55fcbd57b5eac32932db8a591f21bfafa48317ac9a765ad4b81391e5fef9fb3a",
+      "icon_path": "assets/si-icon.svg",
+      "icon_sha256": "a4705b43a6e2251f126e0ac6bb810e623779bf5bb45c35bf7fea8c5b2586db14"
+    }
+  ],
+  "storage": {
+    "namespace": "soiadeck-acp-si-agent",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}
