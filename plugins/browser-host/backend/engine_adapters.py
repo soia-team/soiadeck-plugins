@@ -6,6 +6,7 @@ import base64
 import json
 import re
 import threading
+import time
 from typing import Any, Callable
 
 from .browser_engine import BrowserEngine, _TabState
@@ -38,7 +39,7 @@ _KEY_VK_CODES: dict[str, tuple[str, int, str]] = {
 
 _SNAPSHOT_DOM_JS = """(() => {
   const out = [];
-  const selectors = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"]';
+  const selectors = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[contenteditable="true"],[contenteditable=""],[aria-multiline="true"]';
   const nodes = Array.from(document.querySelectorAll(selectors)).slice(0, 60);
   let idx = 1;
   for (const el of nodes) {
@@ -47,11 +48,16 @@ _SNAPSHOT_DOM_JS = """(() => {
     const tag = (el.tagName || '').toLowerCase();
     const roleAttr = el.getAttribute('role') || '';
     const inputType = tag === 'input' ? String(el.getAttribute('type') || 'text').toLowerCase() : '';
+    const autocomplete = String(el.getAttribute('autocomplete') || '').toLowerCase();
+    const ariaMultiline = String(el.getAttribute('aria-multiline') || '').toLowerCase();
+    const isCE = Boolean(el.isContentEditable);
+    const multiline = tag === 'textarea' || isCE || ariaMultiline === 'true';
+    const isSecret = inputType === 'password' || /password|one-time-code|cc-number|cc-csc|cc-exp/.test(autocomplete);
     let role = roleAttr;
     if (!role) {
       if (tag === 'a') role = 'link';
       else if (tag === 'button') role = 'button';
-      else if (tag === 'textarea' || (tag === 'input' && !/^(button|submit|reset|checkbox|radio)$/i.test(inputType))) role = 'textbox';
+      else if (multiline || (tag === 'input' && !/^(button|submit|reset|checkbox|radio)$/i.test(inputType))) role = 'textbox';
       else role = tag;
     }
     const label = (
@@ -66,8 +72,13 @@ _SNAPSHOT_DOM_JS = """(() => {
       role,
       tag,
       type: inputType,
+      input_type: inputType,
+      autocomplete,
+      aria_multiline: ariaMultiline,
+      multiline,
+      contenteditable: isCE,
       name: label,
-      value: inputType === 'password' ? '' : (typeof el.value === 'string' ? el.value.slice(0, 120) : ''),
+      value: isSecret ? '' : (typeof el.value === 'string' ? el.value.slice(0, 120) : ''),
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
       href: tag === 'a' ? String(el.getAttribute('href') || '').slice(0, 240) : ''
@@ -79,6 +90,66 @@ _SNAPSHOT_DOM_JS = """(() => {
     elements: out
   };
 })()"""
+
+_SUBMIT_PROBE_JS = """((ref, arm) => {
+  const fnv = (s) => {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  };
+  const body = document.body;
+  const text = body ? String(body.innerText || '') : '';
+  const el = ref ? document.querySelector('[data-soia-ref="' + ref + '"]') : null;
+  const form = el && el.form ? el.form : (el && el.closest ? el.closest('form') : null);
+  const tag = el ? (el.tagName || '').toLowerCase() : '';
+  const ariaMultiline = el ? String(el.getAttribute('aria-multiline') || '').toLowerCase() : '';
+  const multiline = Boolean(el && (tag === 'textarea' || el.isContentEditable || ariaMultiline === 'true'));
+  const elText = el ? (typeof el.value === 'string' ? el.value : String(el.innerHTML || '')) : '';
+  if (arm && form && !multiline) {
+    window.__soiaSubmitProbe = { fired: false, prevented: false };
+    if (window.__soiaSubmitHandler && window.__soiaSubmitForm) {
+      window.__soiaSubmitForm.removeEventListener('submit', window.__soiaSubmitHandler, false);
+    }
+    const handler = (ev) => {
+      window.__soiaSubmitProbe = { fired: true, prevented: Boolean(ev.defaultPrevented) };
+    };
+    window.__soiaSubmitForm = form;
+    window.__soiaSubmitHandler = handler;
+    form.addEventListener('submit', handler, { once: true });
+  }
+  const probe = window.__soiaSubmitProbe || null;
+  const formMeta = Array.from(document.querySelectorAll('form')).map((f) => f.action + ':' + f.elements.length).join('|');
+  return {
+    found: Boolean(el),
+    url: String(window.location.href || 'about:blank'),
+    title: String(document.title || ''),
+    time_origin: Number(performance.timeOrigin || 0),
+    body_len: text.length,
+    body_hash: fnv(text + '|' + formMeta),
+    el_len: elText.length,
+    el_hash: fnv(elText),
+    multiline,
+    has_form: Boolean(form),
+    submit_fired: probe ? Boolean(probe.fired) : false,
+    default_prevented: probe ? Boolean(probe.prevented) : false
+  };
+})"""
+
+_SUBMIT_DISARM_JS = """(() => {
+  if (window.__soiaSubmitHandler && window.__soiaSubmitForm) {
+    window.__soiaSubmitForm.removeEventListener('submit', window.__soiaSubmitHandler, false);
+  }
+  delete window.__soiaSubmitHandler;
+  delete window.__soiaSubmitForm;
+  delete window.__soiaSubmitProbe;
+  return true;
+})()"""
+
+_SUBMIT_SETTLE_MAX_S = 1.5
+_SUBMIT_POLL_INTERVAL_S = 0.04
 
 
 def _validate_viewport(width: int, height: int) -> tuple[int, int]:
@@ -571,6 +642,49 @@ class EngineBrowserPageAdapter:
         except BrowserEngineError as exc:
             raise self._map_tool_error(exc) from exc
 
+    def _dispatch_enter_key(self, tab: _TabState) -> None:
+        # Chromium requires virtual key codes and CR text for Enter to submit forms or insert newlines.
+        self._engine.call_cdp(
+            "Input.dispatchKeyEvent",
+            {
+                "type": "keyDown",
+                "key": "Enter",
+                "code": "Enter",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13,
+                "text": "\r",
+            },
+            cdp_session_id=tab.cdp_session_id,
+        )
+        self._engine.call_cdp(
+            "Input.dispatchKeyEvent",
+            {
+                "type": "keyUp",
+                "key": "Enter",
+                "code": "Enter",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13,
+            },
+            cdp_session_id=tab.cdp_session_id,
+        )
+
+    def _probe_submit_state(self, tab: _TabState, ref: str, *, arm: bool) -> dict[str, Any] | None:
+        expr = f"({_SUBMIT_PROBE_JS})({json.dumps(ref)}, {json.dumps(bool(arm))})"
+        try:
+            raw = self._eval_page(tab, expr)
+        except BrowserEngineError:
+            return None
+        return raw if isinstance(raw, dict) else None
+
+    def _disarm_submit_probe(self, tab: _TabState) -> None:
+        try:
+            self._eval_page(tab, _SUBMIT_DISARM_JS)
+        except BrowserEngineError:
+            pass
+
+    def _net_event_count(self, tab: _TabState) -> int:
+        return len(self._engine.get_network_requests(tab.chat_session_id, tab.tab_id, limit=200))
+
     def type_ref(
         self,
         session_id: str,
@@ -590,14 +704,111 @@ class EngineBrowserPageAdapter:
                     cdp_session_id=tab.cdp_session_id,
                 )
             self._engine.call_cdp("Input.insertText", {"text": text}, cdp_session_id=tab.cdp_session_id)
-            if submit:
-                for ev_type in ("keyDown", "keyUp"):
-                    self._engine.call_cdp(
-                        "Input.dispatchKeyEvent",
-                        {"type": ev_type, "key": "Enter", "code": "Enter"},
-                        cdp_session_id=tab.cdp_session_id,
-                    )
-            return {"typed": True, "page_id": tab.tab_id, "ref": ref, "submit": bool(submit)}
+            if not submit:
+                return {"typed": True, "page_id": tab.tab_id, "ref": ref, "submit": False}
+
+            before = self._probe_submit_state(tab, ref, arm=True) or {}
+            before_url = str(before.get("url") or tab.current_url or "about:blank")
+            before_title = str(before.get("title") or "")
+            before_origin = float(before.get("time_origin") or 0.0)
+            before_body = (before.get("body_len"), before.get("body_hash"))
+            before_el = (before.get("el_len"), before.get("el_hash"))
+            before_net = self._net_event_count(tab)
+            is_multiline = bool(before.get("multiline"))
+
+            # Dispatch Enter strictly once; never retry form submission automatically.
+            self._dispatch_enter_key(tab)
+
+            if is_multiline:
+                after_ml = self._probe_submit_state(tab, ref, arm=False) or {}
+                self._disarm_submit_probe(tab)
+                after_el = (after_ml.get("el_len"), after_ml.get("el_hash"))
+                after_url = str(after_ml.get("url") or before_url)
+                return {
+                    "typed": True,
+                    "page_id": tab.tab_id,
+                    "ref": ref,
+                    "submit": True,
+                    "submitted": False,
+                    "outcome": "newline_inserted",
+                    "navigated": False,
+                    "changed": after_el != before_el,
+                    "default_prevented": False,
+                    "multiline": True,
+                    "url": after_url,
+                }
+
+            deadline = time.monotonic() + _SUBMIT_SETTLE_MAX_S
+            after: dict[str, Any] = {}
+            navigated = False
+            dom_changed = False
+            net_changed = False
+            saw_transient_nav = False
+            settle_until: float | None = None
+
+            while time.monotonic() < deadline:
+                time.sleep(_SUBMIT_POLL_INTERVAL_S)
+                probe = self._probe_submit_state(tab, ref, arm=False)
+                if probe is None:
+                    saw_transient_nav = True
+                    continue
+                after = probe
+                after_url = str(probe.get("url") or before_url)
+                after_title = str(probe.get("title") or before_title)
+                after_origin = float(probe.get("time_origin") or before_origin)
+                after_body = (probe.get("body_len"), probe.get("body_hash"))
+                after_net = self._net_event_count(tab)
+                navigated = (
+                    after_url != before_url
+                    or (before_origin > 0.0 and after_origin > 0.0 and after_origin != before_origin)
+                    or saw_transient_nav
+                )
+                dom_changed = (after_body != before_body) or (after_title != before_title)
+                net_changed = after_net > before_net
+                if navigated:
+                    break
+                if dom_changed or net_changed or probe.get("submit_fired"):
+                    if settle_until is None:
+                        settle_until = time.monotonic() + 0.25
+                    elif time.monotonic() >= settle_until:
+                        break
+                elif settle_until is None and time.monotonic() >= deadline - (_SUBMIT_SETTLE_MAX_S - 0.35):
+                    break
+
+            self._disarm_submit_probe(tab)
+            final_url = str(after.get("url") or tab.current_url or before_url)
+            if not after and not navigated:
+                cur_url, cur_title, _, _ = self._transport._history_summary(tab)
+                final_url = cur_url
+                navigated = cur_url != before_url
+                if cur_title != before_title:
+                    dom_changed = True
+            submit_fired = bool(after.get("submit_fired")) if after else False
+            default_prevented = bool(after.get("default_prevented")) if after else False
+            changed = navigated or dom_changed or net_changed
+            if navigated:
+                outcome = "navigated"
+                submitted = True
+            elif changed:
+                outcome = "page_changed"
+                submitted = False
+            else:
+                outcome = "no_effect"
+                submitted = False
+            return {
+                "typed": True,
+                "page_id": tab.tab_id,
+                "ref": ref,
+                "submit": True,
+                "submitted": submitted,
+                "outcome": outcome,
+                "navigated": navigated,
+                "changed": changed,
+                "submit_fired": submit_fired,
+                "default_prevented": default_prevented,
+                "multiline": False,
+                "url": final_url,
+            }
         except BrowserEngineError as exc:
             raise self._map_tool_error(exc) from exc
 

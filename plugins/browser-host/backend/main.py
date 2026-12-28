@@ -275,10 +275,19 @@ def _make_handler(
                 try:
                     action = str(body.get("action", ""))
                     note = body.get("note") if isinstance(body.get("note"), str) else None
-                    state = service.control(session_id, action=action, note=note)
+                    page_id = body.get("page_id") if isinstance(body.get("page_id"), str) else None
+                    ref = body.get("ref") if isinstance(body.get("ref"), str) else None
+                    state = service.control(session_id, action=action, note=note, page_id=page_id, ref=ref)
                     if p1_4 is not None:
                         p1_4.registry.get_or_create(session_id)
-                        p1_4.input_service.handle_control(session_id, body)
+                        if action == "approve_submit":
+                            st = p1_4.registry.get_or_create(session_id)
+                            st.mode = str(state.get("state") or st.mode)
+                            st.wait_reason = None
+                            st.updated_at = int(time.time())
+                            p1_4.relay.publish_state(session_id, st.to_state_event())
+                        else:
+                            p1_4.input_service.handle_control(session_id, body)
                     self._send_json(200, state)
                 except BrowserToolError as exc:
                     self._send_json(400, exc.to_error_object())

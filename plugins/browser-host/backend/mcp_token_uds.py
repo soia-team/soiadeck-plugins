@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from .mcp_tools import McpToolDispatcher
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.5"}
+SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.6"}
 MAX_REQUEST_LINE_BYTES = 1_048_576
 TCP_LOOPBACK_PREFIX = "tcp://"
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
