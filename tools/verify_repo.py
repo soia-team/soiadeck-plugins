@@ -291,7 +291,7 @@ def _check_localized_text_map(
         if locale not in value:
             errors.append(f"{label} {field} missing required locale {locale!r}")
     for locale, text in value.items():
-        if not isinstance(locale, str) or not locale.strip():
+        if not isinstance(locale, str) or not locale or locale != locale.strip():
             errors.append(f"{label} {field} contains an invalid locale key: {locale!r}")
             continue
         if not isinstance(text, str) or not text.strip():
@@ -698,6 +698,7 @@ def run_self_test() -> None:
         ("a-b-c", False),
         ("a-b-c-d-e", False),
         ("Soia-acp-si-agent", False),
+        ("1a-b-c-d", False),
         ("soiadeck-acp-si_agent", False),
         ("soiadeck.acp.si", False),
         ("", False),
@@ -725,10 +726,14 @@ def run_self_test() -> None:
         ({**valid_meta, "display_name": {"zh-CN": "缺英文"}}, False),
         ({**valid_meta, "display_name": {"en-US": "Missing ZH"}}, False),
         ({**valid_meta, "display_name": {"zh-CN": "   ", "en-US": "Blank ZH"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "示例", "en-US": "Sample", " ja-JP ": "サンプル"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "中" * 120, "en-US": "x" * 120}}, True),
+        ({**valid_meta, "display_name": {"zh-CN": "中" * 121, "en-US": "OK"}}, False),
         ({**valid_meta, "display_name": {"zh-CN": "超长" * 61, "en-US": "OK"}}, False),
         ({k: v for k, v in valid_meta.items() if k != "summary"}, False),
         ({**valid_meta, "summary": {"zh-CN": "简介", "en-US": ""}}, False),
         ({**valid_meta, "summary": {"zh-CN": 123, "en-US": "Bad type"}}, False),
+        ({**valid_meta, "summary": {"zh-CN": "简" * 240, "en-US": "x" * 240}}, True),
         ({**valid_meta, "summary": {"zh-CN": "简介", "en-US": "x" * 241}}, False),
         ({**valid_meta, "summary": "not-a-dict"}, False),
     ):

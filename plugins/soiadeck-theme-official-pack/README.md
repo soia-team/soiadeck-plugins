@@ -1,6 +1,6 @@
 # soiadeck-theme-official-pack
 
-Official SoiaDeck theme and wallpaper pack plugin (`G0.0.4.777.916`).
+Official SoiaDeck theme and wallpaper pack plugin.
 
 - `runtime`: `"none"` (pure UI contribution, no backend process)
 - `interfaces`: `[]` (no HTTP endpoints declared)
