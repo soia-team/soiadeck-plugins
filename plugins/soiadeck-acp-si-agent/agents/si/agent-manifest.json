@@ -1,20 +1,82 @@
 {
+  "schema": "soiadeck.agent-manifest/v1",
   "agent_id": "si",
   "display_name": "SoiaCode",
   "driver": "acp",
+  "channel": "acp",
   "integration_kind": "subscription_cli",
   "support_level": "experimental",
+  "visible": true,
+  "distribution": "binary",
+  "min_version": "0.0.2-alpha.0.dev.20261228.3",
+  "min_version_basis": "Isolated stdio ACP handshake and session control verification on si 0.0.2-alpha.0.dev.20261228.3 (6ab6b2c, aarch64-apple-darwin, protocol 1). Earlier builds were not tested over ACP, so the verified build is the floor.",
+  "verified_versions": [
+    "0.0.2-alpha.0.dev.20261228.3"
+  ],
+  "login_command": [
+    "si",
+    "auth",
+    "login"
+  ],
   "host_identity": {
     "command": "si",
-    "version_args": ["--version"]
+    "version_args": [
+      "--version"
+    ]
+  },
+  "probe": {
+    "version_argv": [
+      "si",
+      "--version"
+    ],
+    "help_argv": [
+      "si",
+      "--help"
+    ],
+    "required_help_tokens": [
+      "--mode",
+      "acp"
+    ],
+    "forbidden_argv_tokens": [
+      "acp"
+    ],
+    "writes_disk": false
   },
   "launch": {
-    "argv": ["si", "--mode", "acp"],
+    "argv": [
+      "si",
+      "--mode",
+      "acp"
+    ],
+    "cwd": "session_working_directory",
     "env_isolation": {
       "home_env": "SOIACODE_HOME"
     }
   },
+  "auth": {
+    "mode": "provider_keys",
+    "status_argv": [
+      "si",
+      "auth",
+      "status"
+    ],
+    "login_argv": [
+      "si",
+      "auth",
+      "login"
+    ],
+    "credentials_missing_markers": [
+      "No credentials for any provider",
+      "login_required"
+    ]
+  },
   "capabilities": {
+    "list_models": true,
+    "plan": true,
+    "session_permission_change": true,
+    "allow_unadvertised_acp_mode": false,
+    "resume": false,
+    "fork": false,
     "steer": false,
     "compact": false,
     "images": false,
@@ -24,8 +86,7 @@
     "plan_review": false,
     "session_goal": false,
     "subtask_stop": [],
-    "orchestration_tools": false,
-    "fork": false
+    "orchestration_tools": false
   },
-  "handshake_notes": "A-tier declarative ACP plugin for si (SoiaCode). Stdio newline-delimited JSON-RPC 2.0 ACP via 'si --mode acp'. Uses SOIACODE_HOME for isolated session/config/audit storage. Update capabilities after live ACP capability handshake verification."
+  "handshake_notes": "A-tier declarative ACP plugin for si (SoiaCode). Verified over stdio newline-delimited JSON-RPC 2.0 ACP with 'si --mode acp' on si 0.0.2-alpha.0.dev.20261228.3 (6ab6b2c, aarch64-apple-darwin, protocolVersion 1) under isolated SOIACODE_HOME. Note: 'si --mode acp' rejects -C; cwd must be supplied via session/new. initialize advertises loadSession=true, promptCapabilities={image: false without credentials / true with vision credentials, audio: false, embeddedContext: true}, mcpCapabilities={http: false, sse: false}, sessionCapabilities={list, resume, fork, delete, close, additionalDirectories, systemPrompt.append}, authMethods=[]. Verified session/new returns login_required (-32603) when unauthenticated and returns UUIDv7 sessionId, configOptions (model with 119 entries, thought_level default/off/low/high/max, mode plan/default), and available_commands_update when provider keys are present; session/set_mode (plan), session/set_config_option (thought_level=low; unadvertised mode=bypass rejected with -32602), session/list, and session/close succeeded. Kept false until si/end-to-end turn verification completes: resume (session/load and session/resume return -32602 on empty closed session without persisted turns), fork (requires non-standard sourceId field instead of sessionId, returning -32602), compact, steer, images, audio, file_attachments, questions, plan_review, session_goal, subtask_stop, and orchestration_tools."
 }
