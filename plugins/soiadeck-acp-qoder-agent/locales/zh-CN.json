@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qoder.title": "Qoder CLI ACP 适配器",
+  "plugins.agent_qoder.description": "通过 ACP 清单与隔离 IPC Worker 接入 Qoder CLI，支持可用性探测与协议事件规范化。"
+}

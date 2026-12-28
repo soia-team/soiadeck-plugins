@@ -71,6 +71,20 @@ REQUIRED_MANIFEST_FIELDS = {
 STDLIB_MODULES = frozenset(getattr(sys, "stdlib_module_names", set()))
 CAPABILITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$")
 STABLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$")
+FOUR_SEGMENT_PLUGIN_ID_PATTERN = re.compile(
+    r"^[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*$"
+)
+# Only pre-existing high-coupling runtime plugins may keep non-4-segment IDs.
+LEGACY_PLUGIN_ID_ALLOWLIST = frozenset({
+    "browser-host",
+    "ios-simulator",
+    "local-llm",
+    "local-network",
+})
+ALLOWED_PLUGIN_CATEGORIES = frozenset({"agents", "tools", "notify", "themes", "other"})
+REQUIRED_LOCALE_KEYS = ("zh-CN", "en-US")
+MAX_DISPLAY_NAME_LEN = 120
+MAX_SUMMARY_LEN = 240
 # The first interface version that loads a plugin's own UI. An older platform installs such
 # a package without complaint and then cannot open its pages.
 WEB_MIN_HOST_API = (0, 20, 0)
@@ -251,6 +265,50 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
                             errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
 
 
+def _check_plugin_id_naming(label: str, plugin_id: object, errors: list[str]) -> None:
+    if not isinstance(plugin_id, str) or not plugin_id:
+        errors.append(f"{label} plugin_id must be a non-empty string")
+        return
+    if FOUR_SEGMENT_PLUGIN_ID_PATTERN.fullmatch(plugin_id) or plugin_id in LEGACY_PLUGIN_ID_ALLOWLIST:
+        return
+    errors.append(
+        f"{label} plugin_id {plugin_id!r} must follow 4-segment kebab-case "
+        "(<domain>-<category/protocol>-<object>-<form>) or be in LEGACY_PLUGIN_ID_ALLOWLIST"
+    )
+
+
+def _check_localized_text_map(
+    label: str,
+    field: str,
+    value: object,
+    max_len: int,
+    errors: list[str],
+) -> None:
+    if not isinstance(value, dict):
+        errors.append(f"{label} {field} must be an object with required keys zh-CN and en-US")
+        return
+    for locale in REQUIRED_LOCALE_KEYS:
+        if locale not in value:
+            errors.append(f"{label} {field} missing required locale {locale!r}")
+    for locale, text in value.items():
+        if not isinstance(locale, str) or not locale or locale != locale.strip():
+            errors.append(f"{label} {field} contains an invalid locale key: {locale!r}")
+            continue
+        if not isinstance(text, str) or not text.strip():
+            errors.append(f"{label} {field}[{locale!r}] must be a non-empty string")
+        elif len(text) > max_len:
+            errors.append(f"{label} {field}[{locale!r}] exceeds max length {max_len} (got {len(text)})")
+
+
+def _check_market_metadata(label: str, manifest: dict, errors: list[str]) -> None:
+    category = manifest.get("category")
+    if not isinstance(category, str) or category not in ALLOWED_PLUGIN_CATEGORIES:
+        allowed = ", ".join(sorted(ALLOWED_PLUGIN_CATEGORIES))
+        errors.append(f"{label} category must be one of [{allowed}], got {category!r}")
+    _check_localized_text_map(label, "display_name", manifest.get("display_name"), MAX_DISPLAY_NAME_LEN, errors)
+    _check_localized_text_map(label, "summary", manifest.get("summary"), MAX_SUMMARY_LEN, errors)
+
+
 def _check_web_host_api(label: str, host_api: object, errors: list[str]) -> None:
     bounds = LOWER_BOUND_PATTERN.findall(host_api) if isinstance(host_api, str) else []
     if not any(tuple(map(int, bound)) >= WEB_MIN_HOST_API for bound in bounds):
@@ -306,6 +364,8 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
             errors.append(f"plugins/{plugin_dir.name} must use soiadeck.plugin-manifest/v2")
         if manifest.get("plugin_id") != plugin_dir.name:
             errors.append(f"plugins/{plugin_dir.name} plugin_id mismatch")
+        _check_plugin_id_naming(f"plugins/{plugin_dir.name}", manifest.get("plugin_id"), errors)
+        _check_market_metadata(f"plugins/{plugin_dir.name}", manifest, errors)
         if manifest.get("runtime") not in {"subprocess", "none"}:
             errors.append(f"plugins/{plugin_dir.name} runtime must be subprocess or none")
         mem_limit = manifest.get("memory_limit_mb")
@@ -620,6 +680,67 @@ def run_self_test() -> None:
         _check_web_host_api("plugins/sample", host_api, range_errors)
         if (not range_errors) != accepted:
             raise AssertionError(f"Unexpected UI host_api result for {host_api!r}: {range_errors}")
+
+    for plugin_id, accepted in (
+        ("soiadeck-acp-si-agent", True),
+        ("soiadeck-theme-official-pack", True),
+        ("soiadeck-notify-webhook-plugin", True),
+        ("soiadeck-ops-otlp-plugin", True),
+        ("soiadeck-tool-browser-plugin", True),
+        ("browser-host", True),
+        ("ios-simulator", True),
+        ("local-llm", True),
+        ("local-network", True),
+        ("agent-si", False),
+        ("webhook-notify", False),
+        ("otlp-exporter", False),
+        ("theme-pack-official", False),
+        ("a-b-c", False),
+        ("a-b-c-d-e", False),
+        ("Soia-acp-si-agent", False),
+        ("1a-b-c-d", False),
+        ("soiadeck-acp-si_agent", False),
+        ("soiadeck.acp.si", False),
+        ("", False),
+        (None, False),
+    ):
+        id_errors: list[str] = []
+        _check_plugin_id_naming("plugins/sample", plugin_id, id_errors)
+        if (not id_errors) != accepted:
+            raise AssertionError(f"Unexpected plugin_id naming result for {plugin_id!r}: {id_errors}")
+
+    valid_meta = {
+        "category": "agents",
+        "display_name": {"zh-CN": "示例插件", "en-US": "Sample Plugin"},
+        "summary": {"zh-CN": "一句话中文简介。", "en-US": "Short English summary."},
+    }
+    for meta, accepted in (
+        (valid_meta, True),
+        ({**valid_meta, "category": "tools"}, True),
+        ({**valid_meta, "category": "notify"}, True),
+        ({**valid_meta, "category": "themes"}, True),
+        ({**valid_meta, "category": "other"}, True),
+        ({k: v for k, v in valid_meta.items() if k != "category"}, False),
+        ({**valid_meta, "category": "invalid"}, False),
+        ({k: v for k, v in valid_meta.items() if k != "display_name"}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "缺英文"}}, False),
+        ({**valid_meta, "display_name": {"en-US": "Missing ZH"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "   ", "en-US": "Blank ZH"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "示例", "en-US": "Sample", " ja-JP ": "サンプル"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "中" * 120, "en-US": "x" * 120}}, True),
+        ({**valid_meta, "display_name": {"zh-CN": "中" * 121, "en-US": "OK"}}, False),
+        ({**valid_meta, "display_name": {"zh-CN": "超长" * 61, "en-US": "OK"}}, False),
+        ({k: v for k, v in valid_meta.items() if k != "summary"}, False),
+        ({**valid_meta, "summary": {"zh-CN": "简介", "en-US": ""}}, False),
+        ({**valid_meta, "summary": {"zh-CN": 123, "en-US": "Bad type"}}, False),
+        ({**valid_meta, "summary": {"zh-CN": "简" * 240, "en-US": "x" * 240}}, True),
+        ({**valid_meta, "summary": {"zh-CN": "简介", "en-US": "x" * 241}}, False),
+        ({**valid_meta, "summary": "not-a-dict"}, False),
+    ):
+        meta_errors: list[str] = []
+        _check_market_metadata("plugins/sample", meta, meta_errors)
+        if (not meta_errors) != accepted:
+            raise AssertionError(f"Unexpected market metadata result for {meta!r}: {meta_errors}")
 
     print("VERIFY_REPO_SELF_TEST: OK")
 

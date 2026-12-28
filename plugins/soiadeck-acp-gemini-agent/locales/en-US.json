@@ -1,0 +1,4 @@
+{
+  "plugins.agent_gemini.title": "Gemini CLI ACP Adapter",
+  "plugins.agent_gemini.description": "ACP adapter with an isolated IPC worker for Gemini CLI availability probing and event normalization."
+}

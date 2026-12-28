@@ -1,0 +1,199 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "soiadeck-ops-otlp-plugin",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.otlp_exporter.title",
+  "description_key": "plugins.otlp_exporter.description",
+  "category": "tools",
+  "display_name": {
+    "zh-CN": "OpenTelemetry 追踪导出器",
+    "en-US": "OpenTelemetry Trace Exporter"
+  },
+  "summary": {
+    "zh-CN": "将平台只读请求流水元数据以 OTLP/HTTP JSON 格式导出至 OpenTelemetry 收集器。",
+    "en-US": "Exports read-only request journal metadata in OTLP/HTTP JSON format to an OpenTelemetry collector."
+  },
+  "trust_tier": "verified-market",
+  "runtime": "subprocess",
+  "memory_limit_mb": 128,
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [
+    {
+      "capability_id": "soiadeck-ops-otlp-plugin.telemetry:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "soiadeck-ops-otlp-plugin.telemetry:execute",
+      "contract_version": 1
+    }
+  ],
+  "required_platform_capabilities": [
+    {
+      "capability_id": "platform.observability:read",
+      "contract_version": 1
+    }
+  ],
+  "requires": [],
+  "provides": [
+    {
+      "capability_id": "soiadeck-ops-otlp-plugin.telemetry:read",
+      "contract_version": 1
+    },
+    {
+      "capability_id": "soiadeck-ops-otlp-plugin.telemetry:execute",
+      "contract_version": 1
+    }
+  ],
+  "interfaces": [
+    {
+      "route_id": "soiadeck-ops-otlp-plugin.health",
+      "method": "GET",
+      "path": "/api/plugins/soiadeck-ops-otlp-plugin/health",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "soiadeck-ops-otlp-plugin.telemetry:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "soiadeck-ops-otlp-plugin.status",
+      "method": "GET",
+      "path": "/api/plugins/soiadeck-ops-otlp-plugin/status",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "soiadeck-ops-otlp-plugin.telemetry:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local"
+    },
+    {
+      "route_id": "soiadeck-ops-otlp-plugin.flush",
+      "method": "POST",
+      "path": "/api/plugins/soiadeck-ops-otlp-plugin/flush",
+      "operation_class": "command",
+      "authentication": "local_source",
+      "rate_limit_class": "local-command",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "soiadeck-ops-otlp-plugin.telemetry:execute"
+      ],
+      "body_limit": 4096,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded"
+      ],
+      "ingress": "local",
+      "idempotency": "natural",
+      "consistency_guard": "none"
+    }
+  ],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "title": "Enable OTLP Export",
+        "description": "Export local platform request metadata spans to an OTLP/HTTP collector.",
+        "default": false
+      },
+      "collector_endpoint": {
+        "type": "string",
+        "title": "OTLP/HTTP Traces Endpoint",
+        "description": "Target OTLP/HTTP JSON traces URL (for example, http://127.0.0.1:4318/v1/traces).",
+        "default": ""
+      },
+      "auth_header_name": {
+        "type": "string",
+        "title": "Auth Header Name",
+        "description": "Optional HTTP header name used to authenticate with the collector (defaults to Authorization).",
+        "default": "Authorization"
+      },
+      "auth_header_value": {
+        "type": "string",
+        "title": "Auth Header Value",
+        "description": "Optional collector credential value sent in the auth header (stored as 0600 secret).",
+        "format": "password",
+        "writeOnly": true,
+        "x-soiadeck-secret": true
+      },
+      "poll_interval_seconds": {
+        "type": "integer",
+        "title": "Poll Interval (Seconds)",
+        "description": "How frequently to poll the local request journal for new metadata spans (1-300 seconds).",
+        "minimum": 1,
+        "maximum": 300,
+        "default": 2
+      },
+      "service_name": {
+        "type": "string",
+        "title": "OTLP Service Name",
+        "description": "Value reported as OpenTelemetry resource attribute service.name.",
+        "default": "soiadeck"
+      }
+    }
+  },
+  "entrypoints": {
+    "backend": "backend/main.py",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "soiadeck-ops-otlp-plugin.settings",
+      "contribution_type": "settings",
+      "resource_id": "soiadeck-ops-otlp-plugin.settings"
+    },
+    {
+      "contribution_id": "soiadeck-ops-otlp-plugin.health",
+      "contribution_type": "health_card",
+      "resource_id": "soiadeck-ops-otlp-plugin.health"
+    }
+  ],
+  "storage": {
+    "namespace": "soiadeck-ops-otlp-plugin",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

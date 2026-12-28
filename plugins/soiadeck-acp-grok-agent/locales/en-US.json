@@ -1,0 +1,4 @@
+{
+  "plugins.agent_grok.title": "Grok ACP Adapter",
+  "plugins.agent_grok.description": "ACP adapter with an isolated IPC worker for Grok CLI availability probing and event normalization."
+}

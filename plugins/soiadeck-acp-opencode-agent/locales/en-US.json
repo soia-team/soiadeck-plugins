@@ -1,0 +1,4 @@
+{
+  "plugins.agent_opencode.title": "OpenCode ACP Adapter",
+  "plugins.agent_opencode.description": "ACP adapter with an isolated IPC worker for OpenCode CLI availability probing and event normalization."
+}

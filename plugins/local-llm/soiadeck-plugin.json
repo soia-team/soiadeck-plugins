@@ -2,11 +2,20 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "local-llm",
   "kind": "product",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.20.0 <1.0.0",
   "display_name_key": "plugins.local_llm.title",
   "description_key": "plugins.local_llm.description",
+  "category": "tools",
+  "display_name": {
+    "zh-CN": "本机模型",
+    "en-US": "Local Models"
+  },
+  "summary": {
+    "zh-CN": "查看、下载并运行本机模型，管理推理引擎并通过本地网关提供给各家 Agent。",
+    "en-US": "Browse, download, and run local models, manage inference engines, and serve a local agent gateway."
+  },
   "trust_tier": "verified-market",
   "runtime": "subprocess",
   "memory_limit_mb": 256,

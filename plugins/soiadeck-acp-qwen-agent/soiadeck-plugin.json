@@ -1,0 +1,76 @@
+{
+  "schema": "soiadeck.plugin-manifest/v2",
+  "plugin_id": "soiadeck-acp-qwen-agent",
+  "kind": "product",
+  "version": "0.1.0",
+  "api_version": "soiadeck.plugin/v2",
+  "host_api": ">=0.18.0 <1.0.0",
+  "display_name_key": "plugins.agent_qwen.title",
+  "description_key": "plugins.agent_qwen.description",
+  "category": "agents",
+  "display_name": {
+    "zh-CN": "Qwen Code ACP 适配器",
+    "en-US": "Qwen Code ACP Adapter"
+  },
+  "summary": {
+    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 Qwen Code CLI，支持可用性探测与协议事件规范化。",
+    "en-US": "ACP adapter with an isolated IPC worker for Qwen Code CLI availability probing and event normalization."
+  },
+  "trust_tier": "verified-market",
+  "runtime": "none",
+  "dependencies": [],
+  "optional_capabilities": [],
+  "provides_capabilities": [],
+  "required_platform_capabilities": [],
+  "requires": [],
+  "provides": [],
+  "interfaces": [],
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "entrypoints": {
+    "backend": "",
+    "web": ""
+  },
+  "children": [],
+  "contributions": [
+    {
+      "contribution_id": "soiadeck-acp-qwen-agent.acp.qwen",
+      "contribution_type": "acp_agent_adapter",
+      "resource_id": "soiadeck-acp-qwen-agent.qwen",
+      "agent_id": "qwen",
+      "manifest_path": "agents/qwen/agent-manifest.json",
+      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f",
+      "extensions": [
+        {
+          "path": "ipc_worker.py",
+          "sha256": "e178c0d053a997614e850ded221fd8a1f071d1569ecb01c666cc8589bfd540b8"
+        }
+      ],
+      "probe_handler": "soiadeck-acp-qwen-agent.ipc"
+    }
+  ],
+  "storage": {
+    "namespace": "soiadeck-acp-qwen-agent",
+    "migration_version": 1,
+    "config_schema_version": 1,
+    "blob_classes": []
+  },
+  "locales": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "resources": {
+      "zh-CN": "locales/zh-CN.json",
+      "en-US": "locales/en-US.json"
+    }
+  },
+  "lifecycle": {
+    "state_model": "soiadeck.plugin-lifecycle/v1",
+    "initial_state": "discovered"
+  }
+}

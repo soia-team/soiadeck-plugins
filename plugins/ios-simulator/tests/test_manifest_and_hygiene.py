@@ -40,7 +40,7 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertEqual(manifest["schema"], "soiadeck.plugin-manifest/v2")
         self.assertEqual(manifest["plugin_id"], "ios-simulator")
         self.assertEqual(manifest["kind"], "product")
-        self.assertEqual(manifest["version"], "0.1.0")
+        self.assertEqual(manifest["version"], "0.1.1")
         self.assertEqual(manifest["api_version"], "soiadeck.plugin/v2")
         self.assertEqual(manifest["host_api"], ">=0.20.0 <1.0.0")
         self.assertEqual(manifest["web_protocol"], 1)

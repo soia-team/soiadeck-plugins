@@ -1,0 +1,4 @@
+{
+  "plugins.agent_kimi.title": "Kimi Code ACP 适配器",
+  "plugins.agent_kimi.description": "通过 ACP 清单与隔离 IPC Worker 接入 Kimi Code CLI，支持可用性探测与协议事件规范化。"
+}
