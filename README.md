@@ -24,6 +24,7 @@ soia-team/soiadeck-plugins/
 │   ├── registry.schema.json               # 市场索引契约
 │   ├── revocations.schema.json            # 撤回清单契约
 │   └── signed-inventory.schema.json       # 包内文件清单与摘要契约
+├── docs/                                  # 分类对齐与兼容层清理预备等说明文档
 ├── plugins/                               # 官方插件源码目录（目录名 == manifest.plugin_id）
 ├── tools/                                 # 全仓校验、索引生成、确定性打包与离线签名工具
 └── .github/workflows/ci.yml               # PR / Push 自动门禁
@@ -37,7 +38,7 @@ soia-team/soiadeck-plugins/
 ^[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*-[a-z][a-z0-9]*$
 ```
 
-仅 4 款高耦合运行态存量插件列入 `tools/verify_repo.py` 的受控历史白名单 `LEGACY_PLUGIN_ID_ALLOWLIST`：`browser-host`、`ios-simulator`、`local-llm`、`local-network`。全部官方插件（含白名单 4 款）在 `soiadeck-plugin.json` 中必须声明：
+仅 4 款高耦合运行态存量插件列入 `tools/verify_repo.py` 的受控历史白名单 `LEGACY_PLUGIN_ID_ALLOWLIST`：`browser-host`、`ios-simulator`、`local-llm`、`local-network`。分类核验、双语与五语种差异及旧命名兼容层跨仓引用清理预备文档见 [`docs/c-tier-plugins-and-legacy-naming.md`](docs/c-tier-plugins-and-legacy-naming.md)。全部官方插件（含白名单 4 款）在 `soiadeck-plugin.json` 中必须声明：
 
 - `category`：`agents` | `tools` | `notify` | `themes` | `other`
 - `display_name`：对象，必填非空 `zh-CN` 与 `en-US`（单语 ≤ 120 字符）
