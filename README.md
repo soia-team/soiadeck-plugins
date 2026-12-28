@@ -26,6 +26,7 @@ soia-team/soiadeck-plugins/
 │   └── signed-inventory.schema.json       # 包内文件清单与摘要契约
 ├── docs/                                  # 分类对齐与兼容层清理预备等说明文档
 ├── plugins/                               # 官方插件源码目录（目录名 == manifest.plugin_id）
+├── tests/                                 # 跨插件只读一致性与契约卫生单元测试
 ├── tools/                                 # 全仓校验、索引生成、确定性打包与离线签名工具
 └── .github/workflows/ci.yml               # PR / Push 自动门禁
 ```
@@ -57,21 +58,21 @@ soia-team/soiadeck-plugins/
 
 ### 四段命名源码就绪（13 款，待离线打包签发首版 Release 后进入 `registry.json`）
 
-| `plugin_id` | `category` | `runtime` | 定位说明 |
-|---|---|---|---|
-| `soiadeck-acp-copilot-agent` | `agents` | `none` | GitHub Copilot CLI 声明式 ACP 适配器 |
-| `soiadeck-acp-cursor-agent` | `agents` | `none` | Cursor CLI 声明式 ACP 适配器 |
-| `soiadeck-acp-gemini-agent` | `agents` | `none` | Gemini CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-grok-agent` | `agents` | `none` | Grok CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-hermes-agent` | `agents` | `none` | Hermes 声明式 ACP 适配器 |
-| `soiadeck-acp-kimi-agent` | `agents` | `none` | Kimi Code CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-opencode-agent` | `agents` | `none` | OpenCode CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-qoder-agent` | `agents` | `none` | Qoder CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-qwen-agent` | `agents` | `none` | Qwen Code CLI ACP 适配器（含隔离 IPC Worker） |
-| `soiadeck-acp-si-agent` | `agents` | `none` | SoiaCode (`si --mode acp`) 声明式 ACP 适配器 |
-| `soiadeck-theme-official-pack` | `themes` | `none` | 官方外观主题与壁纸包（纯 UI 贡献） |
-| `soiadeck-notify-webhook-plugin` | `notify` | `subprocess` | 飞书 / 企业微信 / Telegram 脱敏通知外发 |
-| `soiadeck-ops-otlp-plugin` | `tools` | `subprocess` | OpenTelemetry OTLP/HTTP 只读请求流水导出 |
+| `plugin_id` | 源码版本 | `category` | `runtime` | 定位说明 |
+|---|---|---|---|---|
+| `soiadeck-acp-copilot-agent` | `0.1.0` | `agents` | `none` | GitHub Copilot CLI 声明式 ACP 适配器 |
+| `soiadeck-acp-cursor-agent` | `0.1.0` | `agents` | `none` | Cursor CLI 声明式 ACP 适配器 |
+| `soiadeck-acp-gemini-agent` | `0.1.0` | `agents` | `none` | Gemini CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-grok-agent` | `0.1.0` | `agents` | `none` | Grok CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-hermes-agent` | `0.1.0` | `agents` | `none` | Hermes 声明式 ACP 适配器 |
+| `soiadeck-acp-kimi-agent` | `0.1.0` | `agents` | `none` | Kimi Code CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-opencode-agent` | `0.1.0` | `agents` | `none` | OpenCode CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-qoder-agent` | `0.1.0` | `agents` | `none` | Qoder CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-qwen-agent` | `0.1.0` | `agents` | `none` | Qwen Code CLI ACP 适配器（含隔离 IPC Worker） |
+| `soiadeck-acp-si-agent` | `0.1.0` | `agents` | `none` | SoiaCode (`si --mode acp`) 声明式 ACP 适配器 |
+| `soiadeck-theme-official-pack` | `0.1.0` | `themes` | `none` | 官方外观主题与壁纸包（纯 UI 贡献） |
+| `soiadeck-notify-webhook-plugin` | `0.1.0` | `notify` | `subprocess` | 飞书 / 企业微信 / Telegram 脱敏通知外发 |
+| `soiadeck-ops-otlp-plugin` | `0.1.0` | `tools` | `subprocess` | OpenTelemetry OTLP/HTTP 只读请求流水导出 |
 
 ## 工程红线与分发签名规范
 
