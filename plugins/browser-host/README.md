@@ -2,6 +2,24 @@
 
 SoiaDeck 官方作业台受管浏览器插件核心（`runtime: "subprocess"`）。
 
+## 分类与市场元数据
+
+| 字段 | 现行值（`soiadeck-plugin.json`） |
+|---|---|
+| `plugin_id` | `browser-host`（受控历史短 ID 白名单 `LEGACY_PLUGIN_ID_ALLOWLIST`） |
+| `category` | `tools` |
+| `version`（源码 / 已发版最新） | `0.1.6` / `0.1.5`（`registry.json` 已上架 `0.1.0`–`0.1.5`） |
+| `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
+| `host_api` / `api_version` | `>=0.18.0 <1.0.0` / `soiadeck.plugin/v2` |
+| `entrypoints` | `backend`: `backend/main.py`；`web`: `""`（无独立 Web 包） |
+| `storage.namespace` / `blob_classes` | `browser-host` / `profiles`, `downloads` |
+| `display_name_key` | `plugins.browser_host.title` |
+| `description_key` | `plugins.browser_host.description` |
+| `display_name` | `zh-CN`: 受管浏览器引擎；`en-US`: Managed Browser Engine |
+| `summary` | `zh-CN`: 基于匿名管道 CDP 的受管浏览器运行时，提供 MCP 工具集、安全隔离与人工接管屏障。；`en-US`: Managed anonymous-pipe CDP browser runtime with MCP tools, security guards, and human takeover. |
+| 声明统计 | 16 条本机 HTTP 接口（4 `GET` / 12 `POST`）、4 项 `provides`、1 项 `required_platform_capabilities`、4 项 `contributions`、1 项通知类型（`browser-host.takeover-required`） |
+| 命名策略与多语言说明 | 暂维持现有短 ID（受高耦合运行态、历史 Release 归档及宿主 `BROWSER_HOST_PLUGIN_ID` 约束）；包内仅提供 `zh-CN` / `en-US`，与宿主 5 语种及 `locales/*.json` 措辞差异详见 [`docs/c-tier-plugins-and-legacy-naming.md`](../../docs/c-tier-plugins-and-legacy-naming.md)。 |
+
 ## 引擎核安全与边界
 
 1. **纯 Python 标准库实现**：`backend/` 仅使用 Python 标准库，无第三方依赖。

@@ -7,6 +7,24 @@ Official SoiaDeck subprocess plugin providing read-only local network diagnostic
 - Per-application traffic attribution (`nettop` + `ps` on macOS)
 - Optional read-only GeoIP lookup from an already installed `.mmdb` file (pure Python stdlib reader; degrades gracefully when absent)
 
+## Classification & Market Metadata
+
+| Field | Current Value (`soiadeck-plugin.json`) |
+|---|---|
+| `plugin_id` | `local-network` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
+| `category` | `tools` |
+| `version` (source / latest released) | `0.2.1` / `0.2.0` |
+| `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `128` |
+| `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
+| `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |
+| `storage.namespace` / `blob_classes` | `local-network` / `network-snapshot` |
+| `display_name_key` | `plugins.local_network.title` |
+| `description_key` | `plugins.local_network.description` |
+| `display_name` | `zh-CN`: 本地网络监控; `en-US`: Local Network Monitor |
+| `summary` | `zh-CN`: 提供只读的网卡收发速率采样、外网连通性探测与按应用流量统计。; `en-US`: Provides read-only interface throughput sampling, connectivity probes, and per-app traffic stats. |
+| Declarations | 6 local HTTP interfaces (6 `GET`), 1 `provides` (`network.health:read@1`), 0 `required_platform_capabilities`, 4 `contributions` (`health_card`, `settings`, `route`, `navigation`) |
+| Naming & locale notes | Retains the legacy short ID while coupled to host `DATABASE_BACKED_PLUGIN_IDS`, `context-policy.json`, `config_store.py`, and published releases; package bundles `zh-CN` / `en-US` only, and host 5-locale / wording gaps are tracked in [`docs/c-tier-plugins-and-legacy-naming.md`](../../docs/c-tier-plugins-and-legacy-naming.md). |
+
 ## Security & Runtime Boundaries
 
 - `runtime`: `subprocess` (Python standard library only, zero third-party dependencies)

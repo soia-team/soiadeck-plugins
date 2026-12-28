@@ -2,6 +2,24 @@
 
 Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl`, live SSE screen streaming, screenshots and H.264 recordings, per-device session locking, a 0600 UDS MCP bridge with 11 Agent tools, and a fail-closed human-takeover barrier.
 
+## Classification & Market Metadata
+
+| Field | Current Value (`soiadeck-plugin.json`) |
+|---|---|
+| `plugin_id` | `ios-simulator` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
+| `category` | `tools` |
+| `version` (source / latest released) | `0.1.1` / `0.1.0` |
+| `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
+| `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
+| `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |
+| `storage.namespace` / `blob_classes` | `ios-simulator` / `captures`, `recordings` |
+| `display_name_key` | `plugins.ios_simulator.title` |
+| `description_key` | `plugins.ios_simulator.description` |
+| `display_name` | `zh-CN`: iOS 模拟器; `en-US`: iOS Simulator |
+| `summary` | `zh-CN`: 基于 xcrun simctl 的 iOS 模拟器作业台面板，支持实时画面流、截图录屏、MCP 与人工接管。; `en-US`: macOS xcrun simctl workspace panel with live frames, captures, MCP tools, and human takeover. |
+| Declarations | 13 local HTTP interfaces (7 `GET` / 6 `POST`), 4 `provides`, 1 `required_platform_capabilities`, 3 `contributions`, 1 notification type (`ios-simulator.takeover-required`) |
+| Naming & locale notes | Retains the legacy short ID while coupled to host `IOS_SIMULATOR_PLUGIN_ID` and published releases; package bundles `zh-CN` / `en-US` only, and host 5-locale / wording gaps are tracked in [`docs/c-tier-plugins-and-legacy-naming.md`](../../docs/c-tier-plugins-and-legacy-naming.md). |
+
 ## Runtime & Security Model
 
 - Pure Python standard library backend (`backend/`), zero third-party runtime dependencies.

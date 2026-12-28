@@ -2,6 +2,24 @@
 
 Official SoiaDeck subprocess plugin for the models on this computer. It covers the model catalog, starting and stopping models, chat, inference engines, run history, the model market with downloads, logs, the OpenAI-compatible gateway agents use, and the snapshots the host needs.
 
+## Classification and market metadata
+
+| Field | Current value (`soiadeck-plugin.json`) |
+|---|---|
+| `plugin_id` | `local-llm` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
+| `category` | `tools` |
+| `version` (source / latest released) | `0.1.3` / `0.1.2` (`registry.json` ships `0.1.0`–`0.1.2`) |
+| `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `256` |
+| `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
+| `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |
+| `storage.namespace` / `blob_classes` | `local-llm` / `model-artifact` |
+| `display_name_key` | `plugins.local_llm.title` |
+| `description_key` | `plugins.local_llm.description` |
+| `display_name` | `zh-CN`: 本机模型; `en-US`: Local Models |
+| `summary` | `zh-CN`: 查看、下载并运行本机模型，管理推理引擎并通过本地网关提供给各家 Agent。; `en-US`: Browse, download, and run local models, manage inference engines, and serve a local agent gateway. |
+| Declarations | 40 local HTTP interfaces (22 `GET` / 18 `POST`), 1 `provides` (`model.catalog:read@1`), 8 `required_platform_capabilities`, 3 `contributions` (`health_card`, `route`, `navigation`) |
+| Naming & locale notes | Retains the legacy short ID while coupled to host `DATABASE_BACKED_PLUGIN_IDS`, `context-policy.json`, `config_store.py`, and published releases; package bundles `zh-CN` / `en-US` only, and host 5-locale / wording gaps are tracked in [`docs/c-tier-plugins-and-legacy-naming.md`](../../docs/c-tier-plugins-and-legacy-naming.md). |
+
 ## Runtime and security boundaries
 
 - `runtime`: `subprocess`, Python standard library only; `memory_limit_mb`: `256`
