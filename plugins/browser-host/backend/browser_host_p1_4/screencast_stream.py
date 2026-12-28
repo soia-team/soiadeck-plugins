@@ -115,9 +115,18 @@ class ScreencastRelay:
         self._session_viewports: dict[str, tuple[int, int]] = {}
         self._next_sub_id = 1
         self._active_cdp_sessions: set[str] = set()
+        self._session_screencast_locks: dict[str, threading.Lock] = {}
         self._unsub_frame = self._cdp.subscribe_event(
             "Page.screencastFrame", self._on_cdp_screencast_frame
         )
+
+    def _get_session_screencast_lock(self, session_id: str) -> threading.Lock:
+        with self._lock:
+            lock = self._session_screencast_locks.get(session_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._session_screencast_locks[session_id] = lock
+            return lock
 
     def close(self) -> None:
         self._unsub_frame()
@@ -129,7 +138,8 @@ class ScreencastRelay:
             self._subscribers.clear()
             self._active_cdp_sessions.clear()
         for sid in sessions:
-            self._stop_cdp_screencast(sid)
+            with self._get_session_screencast_lock(sid):
+                self._stop_cdp_screencast(sid)
 
     def subscriber_count(self, session_id: str) -> int:
         with self._lock:
@@ -204,15 +214,18 @@ class ScreencastRelay:
         cdp_session_id: str | None = None,
     ) -> bool:
         """Update screencast dimensions and proactively capture/push one fresh frame."""
-        with self._lock:
-            self._session_viewports[session_id] = (int(width), int(height))
-            slots = list(self._subscribers.get(session_id, {}).values())
-            tier_name = self._session_tiers.get(session_id, "desktop")
-            is_active = session_id in self._active_cdp_sessions
-        tier = self._effective_tier(session_id, tier_name)
-        if is_active:
-            self._stop_cdp_screencast(session_id)
-            self._start_cdp_screencast(session_id, tier)
+        # Serialize screencast restart per session so concurrent resizes do not interleave stop/start.
+        session_lock = self._get_session_screencast_lock(session_id)
+        with session_lock:
+            with self._lock:
+                self._session_viewports[session_id] = (int(width), int(height))
+                slots = list(self._subscribers.get(session_id, {}).values())
+                tier_name = self._session_tiers.get(session_id, "desktop")
+                is_active = session_id in self._active_cdp_sessions
+            tier = self._effective_tier(session_id, tier_name)
+            if is_active:
+                self._stop_cdp_screencast(session_id)
+                self._start_cdp_screencast(session_id, tier)
         target_cdp_sid = cdp_session_id or self._cdp_target_session(session_id)
         if not slots or target_cdp_sid is None:
             return False
@@ -308,45 +321,49 @@ class ScreencastRelay:
         state_queue: list[dict[str, Any]] = []
         tier = self._effective_tier(session_id, tier_name)
         should_start = False
-        with self._lock:
-            sub_id = self._next_sub_id
-            self._next_sub_id += 1
-            self._session_tiers[session_id] = tier_name
-            bucket = self._subscribers.setdefault(session_id, {})
-            bucket[sub_id] = slot
-            self._state_subscribers.setdefault(session_id, {})[sub_id] = state_queue
-            if session_id not in self._active_cdp_sessions:
-                self._active_cdp_sessions.add(session_id)
-                should_start = True
-        started_ok = True
-        if should_start:
-            started_ok = self._start_cdp_screencast(session_id, tier)
-            if not started_ok:
-                with self._lock:
-                    if not self._subscribers.get(session_id):
-                        self._active_cdp_sessions.discard(session_id)
+        session_lock = self._get_session_screencast_lock(session_id)
+        with session_lock:
+            with self._lock:
+                sub_id = self._next_sub_id
+                self._next_sub_id += 1
+                self._session_tiers[session_id] = tier_name
+                bucket = self._subscribers.setdefault(session_id, {})
+                bucket[sub_id] = slot
+                self._state_subscribers.setdefault(session_id, {})[sub_id] = state_queue
+                if session_id not in self._active_cdp_sessions:
+                    self._active_cdp_sessions.add(session_id)
+                    should_start = True
+            started_ok = True
+            if should_start:
+                started_ok = self._start_cdp_screencast(session_id, tier)
+                if not started_ok:
+                    with self._lock:
+                        if not self._subscribers.get(session_id):
+                            self._active_cdp_sessions.discard(session_id)
         return sub_id, slot, state_queue, started_ok
 
     def unsubscribe(self, session_id: str, sub_id: int) -> None:
         should_stop = False
-        with self._lock:
-            bucket = self._subscribers.get(session_id)
-            slot = bucket.pop(sub_id, None) if bucket else None
-            if bucket is not None and not bucket:
-                self._subscribers.pop(session_id, None)
-            state_bucket = self._state_subscribers.get(session_id)
-            if state_bucket is not None:
-                state_bucket.pop(sub_id, None)
-                if not state_bucket:
-                    self._state_subscribers.pop(session_id, None)
-            if not self._subscribers.get(session_id) and session_id in self._active_cdp_sessions:
-                self._active_cdp_sessions.discard(session_id)
-                self._session_tiers.pop(session_id, None)
-                should_stop = True
-        if slot is not None:
-            slot.close()
-        if should_stop:
-            self._stop_cdp_screencast(session_id)
+        session_lock = self._get_session_screencast_lock(session_id)
+        with session_lock:
+            with self._lock:
+                bucket = self._subscribers.get(session_id)
+                slot = bucket.pop(sub_id, None) if bucket else None
+                if bucket is not None and not bucket:
+                    self._subscribers.pop(session_id, None)
+                state_bucket = self._state_subscribers.get(session_id)
+                if state_bucket is not None:
+                    state_bucket.pop(sub_id, None)
+                    if not state_bucket:
+                        self._state_subscribers.pop(session_id, None)
+                if not self._subscribers.get(session_id) and session_id in self._active_cdp_sessions:
+                    self._active_cdp_sessions.discard(session_id)
+                    self._session_tiers.pop(session_id, None)
+                    should_stop = True
+            if slot is not None:
+                slot.close()
+            if should_stop:
+                self._stop_cdp_screencast(session_id)
 
 
 def format_sse_event(event_name: str, data: dict[str, Any], *, event_id: int | None = None) -> bytes:

@@ -108,7 +108,32 @@ class TestManifestAndHygiene(unittest.TestCase):
             self.assertTrue(en[key].strip())
 
         meta = json.loads((PLUGIN_ROOT / "release-metadata.json").read_text(encoding="utf-8"))
-        self.assertEqual(meta, {"versions": []})
+        self.assertEqual(len(meta["versions"]), 1)
+        self.assertEqual(meta["versions"][0]["version"], "0.1.0")
+
+    def test_web_contract_wording_and_sandbox_bridge(self) -> None:
+        i18n_dir = PLUGIN_ROOT / "web" / "src" / "i18n"
+        en_msgs = json.loads((i18n_dir / "messages.en-US.json").read_text(encoding="utf-8"))["messages"]
+        self.assertEqual(en_msgs["ios-simulator.ctl.agent"], "Agent active")
+        for loc in ("zh-CN", "en-US", "ja-JP", "zh-TW", "de-DE"):
+            msgs = json.loads((i18n_dir / f"messages.{loc}.json").read_text(encoding="utf-8"))["messages"]
+            self.assertEqual(set(msgs), set(en_msgs), loc)
+        en_errs = json.loads((i18n_dir / "error-messages.en-US.json").read_text(encoding="utf-8"))["messages"]
+        for loc in ("zh-CN", "en-US", "ja-JP", "zh-TW", "de-DE"):
+            errs = json.loads((i18n_dir / f"error-messages.{loc}.json").read_text(encoding="utf-8"))["messages"]
+            self.assertEqual(set(errs), set(en_errs), loc)
+
+        index_ts = (PLUGIN_ROOT / "web" / "src" / "index.ts").read_text(encoding="utf-8")
+        self.assertIn("WorkspacePanel", index_ts)
+        self.assertIn("PluginIosSimulatorPanel", index_ts)
+
+        contrib_ts = (PLUGIN_ROOT / "web" / "src" / "contributions.tsx").read_text(encoding="utf-8")
+        self.assertIn("export function WorkspacePanel", contrib_ts)
+        self.assertIn("props.view.sub", contrib_ts)
+
+        for src_file in sorted((PLUGIN_ROOT / "web" / "src").rglob("*.ts*")):
+            text = src_file.read_text(encoding="utf-8")
+            self.assertNotIn("window.parent.postMessage", text, str(src_file))
 
     def test_parse_os_version_and_validators(self) -> None:
         self.assertEqual(parse_os_version("com.apple.CoreSimulator.SimRuntime.iOS-27-3", "iPhone 18 Pro"), "iOS 27.3")

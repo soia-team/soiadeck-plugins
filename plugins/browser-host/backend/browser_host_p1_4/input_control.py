@@ -87,12 +87,11 @@ class BrowserSessionState:
             "can_forward": self.can_go_forward,
             "viewport": {"width": self.viewport_width, "height": self.viewport_height},
             "wait_reason": self.wait_reason,
+            "error_code": self.error_code,
+            "error_url": self.error_url if self.error_code else "",
+            "error_exemptable": self.error_exemptable if self.error_code else False,
             "updated_at": self.updated_at,
         }
-        if self.error_code:
-            payload["error_code"] = self.error_code
-            payload["error_url"] = self.error_url
-            payload["error_exemptable"] = self.error_exemptable
         return payload
 
 

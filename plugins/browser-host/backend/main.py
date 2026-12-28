@@ -195,10 +195,40 @@ def _start_idle_reaper(
     return thread
 
 
+def _sync_active_tab_to_p14(
+    engine: BrowserEngine,
+    transport: Any,
+    p1_4: BrowserHostP14Runtime,
+    session_id: str,
+) -> bool:
+    """Copy the active tab URL, title, and history flags into P1-4 state and emit SSE."""
+    tab = engine.active_tab_for_session(session_id)
+    if tab is None:
+        return False
+    state = p1_4.registry.get_or_create(session_id)
+    state.cdp_session_id = tab.cdp_session_id
+    history_summary = getattr(transport, "_history_summary", None)
+    if callable(history_summary):
+        cur_url, title, can_back, can_forward = history_summary(tab)
+        state.url = cur_url
+        state.title = title
+        state.can_go_back = can_back
+        state.can_go_forward = can_forward
+    else:
+        cur_url = getattr(tab, "current_url", "")
+        if isinstance(cur_url, str) and cur_url:
+            state.url = cur_url
+    state.updated_at = int(time.time())
+    p1_4.relay.publish_state(session_id, state.to_state_event())
+    return True
+
+
 def _make_handler(
     service: P13BrowserService | None,
     engine: BrowserEngine | None = None,
     p1_4: BrowserHostP14Runtime | None = None,
+    *,
+    cdp_transport: Any | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     class _Handler(_P14RequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -288,6 +318,13 @@ def _make_handler(
                             p1_4.relay.publish_state(session_id, st.to_state_event())
                         else:
                             p1_4.input_service.handle_control(session_id, body)
+                            if action == "handback" and engine is not None:
+                                _sync_active_tab_to_p14(
+                                    engine,
+                                    cdp_transport if cdp_transport is not None else p1_4.transport,
+                                    p1_4,
+                                    session_id,
+                                )
                     self._send_json(200, state)
                 except BrowserToolError as exc:
                     self._send_json(400, exc.to_error_object())
@@ -480,7 +517,11 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path
     socket_pointer_file = runtime_dir / "mcp.socket-path"
     _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)
-    server = _UnifiedServer((host, int(args.port)), _make_handler(service, engine, p1_4), p1_4)
+    server = _UnifiedServer(
+        (host, int(args.port)),
+        _make_handler(service, engine, p1_4, cdp_transport=cdp_transport),
+        p1_4,
+    )
     port = int(server.server_address[1])
     engine.add_protected_ports([port])
     if port_file is not None:

@@ -220,7 +220,6 @@ class IosSimRequestHandler(BaseHTTPRequestHandler):
         note = body.get("note") if isinstance(body.get("note"), str) else None
         if action == "takeover":
             self._rt.takeover.enter_takeover(session_id, by="http", reason=note or "manual")
-            self._rt.notifications.emit_takeover_required(session_id, reason="manual")
         elif action == "handback":
             self._rt.takeover.handback(session_id, note=note)
             self._rt.notifications.resolve_takeover_required(session_id, resolution="handed_back")

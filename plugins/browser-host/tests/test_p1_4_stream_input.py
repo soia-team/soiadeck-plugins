@@ -460,13 +460,18 @@ class BrowserHostP14Tests(unittest.TestCase):
         self.assertEqual(slot.dropped_total, 2)
 
     def test_viewport_resize_idempotent_validation_and_frame_push(self) -> None:
-        status, not_found = self._request(
+        # Calling /viewport before /stream initializes session state instead of returning 404.
+        status, pre_init = self._request(
             "POST",
-            "/api/plugins/browser-host/sessions/unknown-vp/viewport",
+            "/api/plugins/browser-host/sessions/pre-init-vp/viewport",
             {"width": 800, "height": 600},
         )
-        self.assertEqual(status, 404)
-        self.assertEqual(not_found["code"], "resource.not_found")
+        self.assertEqual(status, 200)
+        self.assertTrue(pre_init["ok"])
+        self.assertEqual(pre_init["state"]["viewport"], {"width": 800, "height": 600})
+        self.assertEqual(pre_init["state"]["error_code"], "")
+        self.assertEqual(pre_init["state"]["error_url"], "")
+        self.assertIs(pre_init["state"]["error_exemptable"], False)
 
         self.registry.get_or_create("s-vp", cdp_session_id="cdp-vp", mode="agent_active")
         invalid_payloads: list[dict[str, object]] = [
@@ -684,6 +689,152 @@ class BrowserHostP14Tests(unittest.TestCase):
             ex_srv.shutdown()
             ex_srv.server_close()
             runtime.close()
+
+    def test_state_event_explicitly_emits_cleared_error_fields(self) -> None:
+        state = self.registry.get_or_create("s-err-clear")
+        state.error_code = "browser.url_blocked"
+        state.error_url = "http://127.0.0.1:4173/"
+        state.error_exemptable = True
+        with_err = state.to_state_event()
+        self.assertEqual(with_err["error_code"], "browser.url_blocked")
+        self.assertEqual(with_err["error_url"], "http://127.0.0.1:4173/")
+        self.assertTrue(with_err["error_exemptable"])
+
+        state.error_code = ""
+        cleared = state.to_state_event()
+        self.assertIn("error_code", cleared)
+        self.assertEqual(cleared["error_code"], "")
+        self.assertEqual(cleared["error_url"], "")
+        self.assertIs(cleared["error_exemptable"], False)
+
+    def test_refresh_viewport_frame_serializes_stop_start_per_session(self) -> None:
+        from backend.browser_host_p1_4.screencast_stream import ScreencastRelay
+
+        events_lock = threading.Lock()
+        events: list[str] = []
+
+        class _OrderedTransport:
+            def call(
+                self,
+                method: str,
+                params: dict[str, object] | None = None,
+                *,
+                cdp_session_id: str | None = None,
+                timeout_s: float = 10.0,
+            ) -> dict[str, object]:
+                del params, cdp_session_id, timeout_s
+                if method in ("Page.stopScreencast", "Page.startScreencast"):
+                    with events_lock:
+                        events.append(method)
+                    time.sleep(0.02)
+                if method == "Page.captureScreenshot":
+                    return {"data": "ZnJhbWU="}
+                return {}
+
+            def subscribe_event(self, method: str, callback: object) -> object:
+                del method, callback
+                return lambda: None
+
+            def close(self) -> None:
+                return None
+
+        relay = ScreencastRelay(_OrderedTransport())
+        sub_id, _slot, _states, ok = relay.subscribe("s-lock", tier_name="desktop")
+        self.assertTrue(ok)
+        events.clear()
+        try:
+            threads = [
+                threading.Thread(
+                    target=relay.refresh_viewport_frame,
+                    args=("s-lock",),
+                    kwargs={"width": 640 + i * 10, "height": 480 + i * 10, "cdp_session_id": "cdp-lock"},
+                )
+                for i in range(4)
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=3.0)
+                self.assertFalse(t.is_alive())
+            self.assertEqual(
+                events,
+                ["Page.stopScreencast", "Page.startScreencast"] * 4,
+            )
+        finally:
+            relay.unsubscribe("s-lock", sub_id)
+            relay.close()
+
+    def test_main_handback_syncs_active_tab_state_to_p14(self) -> None:
+        from http.server import ThreadingHTTPServer
+        from types import SimpleNamespace
+        from backend.main import _make_handler
+
+        service = P13BrowserService(socket_dir=Path(self.tmp.name) / "hb-uds")
+        service.control("s-hb", action="takeover", reason="manual")
+        fake_tab = SimpleNamespace(cdp_session_id="cdp-hb", current_url="https://example.org/after")
+
+        class _FakeEngine:
+            def touch_activity(self) -> None:
+                return None
+
+            def active_tab_for_session(self, session_id: str) -> object | None:
+                return fake_tab if session_id == "s-hb" else None
+
+        class _FakeTransport:
+            def _history_summary(self, tab: object) -> tuple[str, str, bool, bool]:
+                assert tab is fake_tab
+                return ("https://example.org/after", "After Handback", True, True)
+
+        runtime = BrowserHostP14Runtime(
+            self.transport,
+            data_dir=Path(self.tmp.name) / "hb-data",
+            proxy_token="",
+        )
+        runtime.registry.get_or_create("s-hb", mode="human_takeover", url="https://example.org/before")
+        sub_id, _slot, _states, _ok = runtime.relay.subscribe("s-hb")
+        srv = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            _make_handler(service, _FakeEngine(), runtime, cdp_transport=_FakeTransport()),  # type: ignore[arg-type]
+        )
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", int(srv.server_address[1]), timeout=3.0)
+            body = json.dumps({"action": "handback", "note": "done"}).encode("utf-8")
+            conn.request(
+                "POST",
+                "/api/plugins/browser-host/sessions/s-hb/control",
+                body=body,
+                headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+            )
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            resp.read()
+            conn.close()
+
+            st = runtime.registry.get("s-hb")
+            assert st is not None
+            self.assertEqual(st.mode, "agent_active")
+            self.assertEqual(st.cdp_session_id, "cdp-hb")
+            self.assertEqual(st.url, "https://example.org/after")
+            self.assertEqual(st.title, "After Handback")
+            self.assertTrue(st.can_go_back)
+            self.assertTrue(st.can_go_forward)
+            events = runtime.relay.drain_states("s-hb", sub_id)
+            self.assertTrue(
+                any(
+                    ev.get("url") == "https://example.org/after"
+                    and ev.get("can_go_back") is True
+                    and ev.get("can_go_forward") is True
+                    for ev in events
+                )
+            )
+        finally:
+            runtime.relay.unsubscribe("s-hb", sub_id)
+            srv.shutdown()
+            srv.server_close()
+            runtime.close()
+            service.stop()
 
 
 if __name__ == "__main__":

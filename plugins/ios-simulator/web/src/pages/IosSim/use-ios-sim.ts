@@ -89,6 +89,50 @@ function pickPreferredDevice(
   );
 }
 
+export type PanelBridgeMessage =
+  | {
+      readonly t: "composer-attach";
+      readonly sessionId: string;
+      readonly fileName: string;
+      readonly mimeType: string;
+      readonly dataBase64: string;
+      readonly text?: string;
+    }
+  | { readonly t: "open-session"; readonly sessionId: string };
+
+export type PanelBridgeSender = (message: PanelBridgeMessage) => void;
+
+let activePanelBridgeSender: PanelBridgeSender | null = null;
+
+/** Register the host-managed private MessageChannel sender for panel events. */
+export function setPanelBridgeSender(sender: PanelBridgeSender | null): void {
+  activePanelBridgeSender = sender;
+}
+
+function toBase64Body(dataUrl?: string): string | null {
+  if (!dataUrl) return null;
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx <= 0) return null;
+  const body = dataUrl.slice(commaIdx + 1).trim();
+  return body.length > 0 ? body : null;
+}
+
+function buildComposerAttachFileName(payload: ComposerAttachmentPayload): string {
+  const ext =
+    payload.mimeType === "image/jpeg"
+      ? "jpg"
+      : payload.mimeType === "image/webp"
+        ? "webp"
+        : payload.mimeType === "video/mp4"
+          ? "mp4"
+          : payload.mimeType === "video/webm"
+            ? "webm"
+            : payload.mimeType === "video/quicktime"
+              ? "mov"
+              : "png";
+  return `ios-sim-${payload.kind}.${ext}`;
+}
+
 function emitComposerAttachment(
   payload: ComposerAttachmentPayload,
   callback?: (attachment: ComposerAttachmentPayload) => void,
@@ -99,12 +143,16 @@ function emitComposerAttachment(
   } catch {
     // Ignore restricted event environments.
   }
-  try {
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "soiadeck:composer-attach", payload }, "*");
-    }
-  } catch {
-    // Ignore cross-origin postMessage restrictions.
+  const dataBase64 = toBase64Body(payload.dataUrl);
+  if (activePanelBridgeSender && dataBase64) {
+    activePanelBridgeSender({
+      t: "composer-attach",
+      sessionId: payload.sessionId,
+      fileName: buildComposerAttachFileName(payload),
+      mimeType: payload.mimeType,
+      dataBase64,
+      ...(payload.note ? { text: payload.note } : {}),
+    });
   }
 }
 
@@ -115,12 +163,8 @@ function emitOpenSession(sessionId: string, callback?: (targetSessionId: string)
   } catch {
     // Ignore restricted event environments.
   }
-  try {
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "soiadeck:open-session", sessionId }, "*");
-    }
-  } catch {
-    // Ignore cross-origin postMessage restrictions.
+  if (activePanelBridgeSender) {
+    activePanelBridgeSender({ t: "open-session", sessionId });
   }
 }
 

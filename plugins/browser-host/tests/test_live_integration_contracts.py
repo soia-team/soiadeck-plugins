@@ -144,6 +144,7 @@ class LiveIntegrationContractsTests(unittest.TestCase):
 
     def test_null_cdp_error_args_and_input_handler_no_crash(self) -> None:
         null_transport = NullCdpTransport()
+        self.assertFalse(hasattr(null_transport, "handle_localhost_exemption"))
         with self.assertRaises(CdpCommandError) as ctx:
             null_transport.call("Runtime.evaluate")
         self.assertEqual(ctx.exception.code, -1)

@@ -165,10 +165,12 @@ class TestSessionsAndHttp(unittest.TestCase):
         self.assertEqual(code, 409)
         self.assertEqual(err["code"], "ios_simulator.takeover_required")
 
-        # Manual takeover allows human input & device actions.
+        # Manual takeover allows human input & device actions without emitting takeover-required.
         code, ctrl = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/control", {"action": "takeover"})
         self.assertEqual(code, 200)
         self.assertEqual(ctrl["control_state"], "human_takeover")
+        self.assertEqual(self.notifications.sink.active, {})
+        self.assertEqual(self.notifications.sink.events, [])
         code, tap_res = self._req("POST", "/api/plugins/ios-simulator/sessions/s1/input", {"type": "tap", "x": 0.4, "y": 0.6})
         self.assertEqual(code, 200)
         self.assertTrue(tap_res["ok"])
@@ -288,6 +290,50 @@ class TestSessionsAndHttp(unittest.TestCase):
         state = self.manager.get_session_state("s-race")
         self.assertIsNone(state["device_udid"])
         self.assertNotEqual(state["pane_state"], "ok")
+
+    def test_takeover_notification_only_on_agent_awaiting_human(self) -> None:
+        from backend.mcp_tools import IosSimMcpDispatcher
+
+        sid = "s-notify-check"
+        code, ctrl = self._req("POST", f"/api/plugins/ios-simulator/sessions/{sid}/control", {"action": "takeover"})
+        self.assertEqual(code, 200)
+        self.assertEqual(ctrl["control_state"], "human_takeover")
+        self.assertEqual(self.notifications.sink.active, {})
+        self.assertEqual(self.notifications.sink.events, [])
+
+        self._req("POST", f"/api/plugins/ios-simulator/sessions/{sid}/control", {"action": "handback"})
+        dispatcher = IosSimMcpDispatcher(
+            manager=self.manager,
+            takeover=self.takeover,
+            notifications=self.notifications,
+        )
+        result_holder: dict = {}
+
+        def _worker() -> None:
+            result_holder["res"] = dispatcher.call_tool(
+                sid,
+                "ios_sim_request_human_takeover",
+                {"reason": "login", "timeout_seconds": 3.0},
+            )
+
+        t = threading.Thread(target=_worker)
+        t.start()
+        for _ in range(50):
+            if self.takeover.snapshot_state(sid)["control_state"] == "awaiting_human":
+                break
+            time.sleep(0.02)
+        self.assertEqual(self.takeover.snapshot_state(sid)["control_state"], "awaiting_human")
+        emits = [ev for ev in self.notifications.sink.events if ev[0] == "emit"]
+        self.assertEqual(len(emits), 1)
+        self.assertIn(f"ios-sim-takeover:{sid}", self.notifications.sink.active)
+
+        code, hb = self._req("POST", f"/api/plugins/ios-simulator/sessions/{sid}/control", {"action": "handback"})
+        self.assertEqual(code, 200)
+        self.assertEqual(hb["control_state"], "agent_active")
+        t.join(timeout=3.0)
+        self.assertFalse(t.is_alive())
+        self.assertFalse(result_holder["res"]["isError"])
+        self.assertEqual(self.notifications.sink.active, {})
 
 
 if __name__ == "__main__":

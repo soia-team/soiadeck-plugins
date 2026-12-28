@@ -29,7 +29,15 @@ Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl
 - Takeover barrier:
   - Human input and device actions return `409 ios_simulator.takeover_required` while `control_state` is `agent_active` or `awaiting_human`.
   - Agent MCP control, screenshot, and log tools are blocked while `control_state` is `awaiting_human` or `human_takeover`; only `ios_sim_status` and `ios_sim_request_human_takeover` remain allowed.
+  - Notification lifecycle: `ios-simulator.takeover-required` is emitted only when the Agent enters `awaiting_human` via `ios_sim_request_human_takeover`; manual HTTP `takeover` transitions directly to `human_takeover` without emitting that notification.
 - Atomic 0600 process ledger (`owned-processes.json`) tracks active `recordVideo` processes and simulators booted by this plugin so exit cleanup only terminates/shuts down resources owned by this plugin.
+
+## Host & Sandbox Panel Boundaries
+
+- **Manifest `workspace_panel` declaration**: The canonical `schemas/plugin-manifest-v2.schema.json` mirrored from the SoiaDeck main repository currently uses `additionalProperties: false` on generic `workspace_panel` contributions without a `payload` object. `ios-simulator.panel` therefore stays payload-free until the host schema adds a typed `workspace_panel` contribution schema and mirrors it back byte-for-byte.
+- **Sandbox exports & channel contract**: `web/src/index.ts` exports `WorkspacePanel` (reading `props.view.sub` with `props.view.arg` fallback) to match `WorkspacePanelFrame`'s `componentExport: "WorkspacePanel"`, while keeping `PluginIosSimulatorPanel` as a backward-compatible alias. Wildcard `window.parent.postMessage(..., "*")` broadcasts are removed; panel events (`t: "open-session"` / `t: "composer-attach"`) go through callbacks, same-document custom events, or an optional private `MessageChannel` sender (`setPanelBridgeSender`).
+- **Native host view vs fallback web panel**: In the main desktop app, `AuxIosSimPane` renders the native workbench surface using the host UI system. This repository's `web/` package is a standalone sandbox fallback panel built via `tools/build_web.py --host-repo <soiadeck>` (no standalone `@soiadeck/ui-system-ts` install exists in this repo). UI controls keep StyleX token imports from `@soiadeck/ui-system-ts/tokens.stylex`, `SimIcons.tsx` holds shared `currentColor` `<svg>` glyphs with zero inline handlers/scripts, and `SimAnnotationOverlay.tsx` uses `<svg>` only for live vector annotation overlays.
+- **English wording consistency**: `web/src/i18n/messages.en-US.json` uses `"Agent active"` for `ios-simulator.ctl.agent` to match host terminology across all 5 web locale files (`zh-CN`, `en-US`, `ja-JP`, `zh-TW`, `de-DE`).
 
 ## Settings
 
