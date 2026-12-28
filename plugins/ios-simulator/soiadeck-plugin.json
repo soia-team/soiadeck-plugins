@@ -364,7 +364,16 @@
     {
       "contribution_id": "ios-simulator.panel",
       "contribution_type": "workspace_panel",
-      "resource_id": "ios-simulator.panel"
+      "resource_id": "ios-simulator.panel",
+      "payload": {
+        "panel_id": "ios-simulator.panel",
+        "icon": "phone",
+        "shortcut": "I",
+        "label_key": "plugins.ios_simulator.title",
+        "platforms": [
+          "darwin"
+        ]
+      }
     },
     {
       "contribution_id": "ios-simulator.health",

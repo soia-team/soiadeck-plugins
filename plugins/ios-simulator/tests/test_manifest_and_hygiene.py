@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import importlib.util
 import json
 import os
@@ -29,6 +30,93 @@ def _load_verify_repo():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _validate_workspace_panel_contribution(contrib: object, schema: dict) -> list[str]:
+    """Validate one workspace_panel contribution against schema rules using stdlib only."""
+    ws_def = schema["$defs"]["workspace_panel_contribution"]
+    payload_schema = ws_def["properties"]["payload"]
+    if not isinstance(contrib, dict):
+        return ["contribution must be an object"]
+    errors: list[str] = []
+    req_outer = set(ws_def["required"])
+    allowed_outer = set(ws_def["properties"])
+    missing = req_outer - set(contrib)
+    if missing:
+        errors.append(f"missing outer keys: {sorted(missing)}")
+    if ws_def.get("additionalProperties") is False:
+        extra = set(contrib) - allowed_outer
+        if extra:
+            errors.append(f"unexpected outer keys: {sorted(extra)}")
+    if contrib.get("contribution_type") != "workspace_panel":
+        errors.append("contribution_type must be workspace_panel")
+    stable_pat = re.compile(schema["$defs"]["stable_id"]["pattern"])
+    for key in ("contribution_id", "resource_id"):
+        val = contrib.get(key)
+        if not isinstance(val, str) or val.endswith("\n") or stable_pat.fullmatch(val) is None:
+            errors.append(f"invalid {key}")
+    payload = contrib.get("payload")
+    if not isinstance(payload, dict):
+        errors.append("payload must be an object")
+        return errors
+    allowed_payload = payload_schema["properties"]
+    if payload_schema.get("additionalProperties") is False:
+        extra_payload = set(payload) - set(allowed_payload)
+        if extra_payload:
+            errors.append(f"unexpected payload keys: {sorted(extra_payload)}")
+    for key, val in payload.items():
+        if key not in allowed_payload:
+            continue
+        prop = allowed_payload[key]
+        if "$ref" in prop:
+            ref_name = prop["$ref"].rsplit("/", 1)[-1]
+            prop = schema["$defs"][ref_name]
+        prop_type = prop.get("type")
+        if prop_type == "string":
+            if not isinstance(val, str):
+                errors.append(f"{key} must be string")
+                continue
+            if "minLength" in prop and len(val) < prop["minLength"]:
+                errors.append(f"{key} shorter than minLength")
+            if "maxLength" in prop and len(val) > prop["maxLength"]:
+                errors.append(f"{key} longer than maxLength")
+            if "pattern" in prop and (val.endswith("\n") or re.fullmatch(prop["pattern"], val) is None):
+                errors.append(f"{key} pattern mismatch")
+        elif prop_type == "array":
+            if not isinstance(val, list):
+                errors.append(f"{key} must be array")
+                continue
+            if "minItems" in prop and len(val) < prop["minItems"]:
+                errors.append(f"{key} fewer than minItems")
+            if "maxItems" in prop and len(val) > prop["maxItems"]:
+                errors.append(f"{key} more than maxItems")
+            if prop.get("uniqueItems") and len(val) != len(set(val)):
+                errors.append(f"{key} items must be unique")
+            enum_vals = prop.get("items", {}).get("enum")
+            if enum_vals is not None and any(item not in enum_vals for item in val):
+                errors.append(f"{key} contains invalid enum value")
+    return errors
+
+
+def _build_manifest_validator(schema: dict, cap_schema: dict):
+    try:
+        import jsonschema  # type: ignore
+    except ImportError:
+        return None
+    try:
+        from referencing import Registry, Resource  # type: ignore
+
+        reg = Registry().with_resources(
+            [
+                (schema["$id"], Resource.from_contents(schema)),
+                (cap_schema["$id"], Resource.from_contents(cap_schema)),
+            ]
+        )
+        return jsonschema.Draft202012Validator(schema, registry=reg)
+    except ImportError:
+        store = {cap_schema["$id"]: cap_schema}
+        resolver = jsonschema.RefResolver.from_schema(schema, store=store)
+        return jsonschema.Draft202012Validator(schema, resolver=resolver)
 
 
 class TestManifestAndHygiene(unittest.TestCase):
@@ -155,6 +243,87 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertEqual(validate_bundle_id("com.apple.Preferences"), "com.apple.Preferences")
         with self.assertRaises(SimulatorError):
             validate_bundle_id("bad;id")
+
+    def test_workspace_panel_payload_contract(self) -> None:
+        manifest = json.loads((PLUGIN_ROOT / "soiadeck-plugin.json").read_text(encoding="utf-8"))
+        schema = json.loads((REPO_ROOT / "schemas" / "plugin-manifest-v2.schema.json").read_text(encoding="utf-8"))
+        cap_schema = json.loads((REPO_ROOT / "schemas" / "capability-descriptor.schema.json").read_text(encoding="utf-8"))
+
+        ws_def = schema["$defs"]["workspace_panel_contribution"]
+        self.assertIs(ws_def["additionalProperties"], False)
+        payload_schema = ws_def["properties"]["payload"]
+        self.assertIs(payload_schema["additionalProperties"], False)
+        self.assertEqual(payload_schema["required"], [])
+        allowed_keys = {"panel_id", "icon", "shortcut", "label", "label_key", "hint", "platforms"}
+        self.assertEqual(set(payload_schema["properties"]), allowed_keys)
+        self.assertIn({"$ref": "#/$defs/workspace_panel_contribution"}, schema["$defs"]["contribution"]["anyOf"])
+
+        panels = [c for c in manifest["contributions"] if c.get("contribution_id") == "ios-simulator.panel"]
+        self.assertEqual(len(panels), 1)
+        panel = panels[0]
+        self.assertEqual(panel["contribution_type"], "workspace_panel")
+        self.assertEqual(panel["resource_id"], "ios-simulator.panel")
+        payload = panel["payload"]
+        expected_payload = {
+            "panel_id": "ios-simulator.panel",
+            "icon": "phone",
+            "shortcut": "I",
+            "label_key": "plugins.ios_simulator.title",
+            "platforms": ["darwin"],
+        }
+        self.assertEqual(payload, expected_payload)
+        self.assertTrue(set(payload).issubset(allowed_keys))
+
+        for loc in ("zh-CN", "en-US"):
+            msgs = json.loads((PLUGIN_ROOT / "locales" / f"{loc}.json").read_text(encoding="utf-8"))
+            self.assertIn(payload["label_key"], msgs)
+            self.assertTrue(msgs[payload["label_key"]].strip())
+
+        self.assertRegex(payload["panel_id"], payload_schema["properties"]["panel_id"]["pattern"])
+        self.assertRegex(payload["icon"], payload_schema["properties"]["icon"]["pattern"])
+        self.assertRegex(payload["shortcut"], payload_schema["properties"]["shortcut"]["pattern"])
+        self.assertRegex(payload["label_key"], schema["$defs"]["message_key"]["pattern"])
+        self.assertEqual(len(payload["platforms"]), len(set(payload["platforms"])))
+        allowed_platforms = set(payload_schema["properties"]["platforms"]["items"]["enum"])
+        self.assertTrue(set(payload["platforms"]).issubset(allowed_platforms))
+
+        self.assertEqual(_validate_workspace_panel_contribution(panel, schema), [])
+
+        validator = _build_manifest_validator(schema, cap_schema)
+        if validator is not None:
+            self.assertEqual([exc.message for exc in validator.iter_errors(manifest)], [])
+
+        def with_panel(candidate: dict) -> dict:
+            cloned = copy.deepcopy(manifest)
+            cloned["contributions"] = [
+                candidate if c.get("contribution_id") == "ios-simulator.panel" else c
+                for c in cloned["contributions"]
+            ]
+            return cloned
+
+        invalid_contributions = {
+            "payload_extra_key": {**panel, "payload": {**payload, "unexpected": True}},
+            "payload_extra_url": {**panel, "payload": {**payload, "url": "https://example.invalid"}},
+            "outer_extra_key": {**panel, "extra_outer": "nope"},
+            "payload_not_object": {**panel, "payload": "bad"},
+            "payload_null": {**panel, "payload": None},
+            "invalid_panel_id": {**panel, "payload": {**payload, "panel_id": "single"}},
+            "invalid_shortcut": {**panel, "payload": {**payload, "shortcut": "i"}},
+            "invalid_platform": {**panel, "payload": {**payload, "platforms": ["freebsd"]}},
+            "duplicate_platforms": {**panel, "payload": {**payload, "platforms": ["darwin", "darwin"]}},
+            "invalid_label_key": {**panel, "payload": {**payload, "label_key": "InvalidKey"}},
+            "multiline_label": {**panel, "payload": {**payload, "label": "line1\nline2"}},
+            "multiline_hint": {**panel, "payload": {**payload, "hint": "line1\nline2"}},
+        }
+        for name, candidate in invalid_contributions.items():
+            with self.subTest(case=name):
+                self.assertTrue(
+                    _validate_workspace_panel_contribution(candidate, schema),
+                    f"Expected stdlib schema check to reject {name}",
+                )
+                if validator is not None:
+                    errs = list(validator.iter_errors(with_panel(candidate)))
+                    self.assertTrue(errs, f"Expected jsonschema validator to reject {name}")
 
     def test_sanitized_subprocess_env_strips_tokens(self) -> None:
         os.environ["PLUGIN_PROXY_TOKEN"] = "proxy-secret"
