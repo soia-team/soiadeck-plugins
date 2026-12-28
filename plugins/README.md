@@ -26,10 +26,10 @@ plugins/<plugin_id>/
   - `ios-simulator`：iOS 模拟器
   - `local-llm`：本机模型
   - `local-network`：本地网络监控
-- **四段命名源码就绪（13 款，待离线签发首版 Release 后进入 `registry.json`）**：
+- **四段命名源码就绪（13 款，源码版本均为 `0.1.0`，均已配备与 manifest 对齐的 `README.md`，待离线签发首版 Release 后进入 `registry.json`）**：
   - `agents`（10 款）：`soiadeck-acp-copilot-agent`、`soiadeck-acp-cursor-agent`、`soiadeck-acp-gemini-agent`、`soiadeck-acp-grok-agent`、`soiadeck-acp-hermes-agent`、`soiadeck-acp-kimi-agent`、`soiadeck-acp-opencode-agent`、`soiadeck-acp-qoder-agent`、`soiadeck-acp-qwen-agent`、`soiadeck-acp-si-agent`
   - `themes`（1 款）：`soiadeck-theme-official-pack`
   - `notify`（1 款）：`soiadeck-notify-webhook-plugin`
   - `tools`（1 款）：`soiadeck-ops-otlp-plugin`
 
-C 档 4 款插件的分类核验、双语/五语种差异与旧命名兼容层跨仓引用清理预备清单见 [`docs/c-tier-plugins-and-legacy-naming.md`](../docs/c-tier-plugins-and-legacy-naming.md)。
+C 档 4 款插件的分类核验、双语/五语种差异与旧命名兼容层跨仓引用清理预备清单见 [`docs/c-tier-plugins-and-legacy-naming.md`](../docs/c-tier-plugins-and-legacy-naming.md)；13 款四段命名插件的只读一致性单测见 [`tests/test_four_segment_plugins_consistency.py`](../tests/test_four_segment_plugins_consistency.py)。
