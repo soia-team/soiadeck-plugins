@@ -127,7 +127,9 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*)+$"
     },
-    "plugin_category": {"enum": ["agents", "tools", "notify", "themes", "other"]},
+    "plugin_category": {
+      "enum": ["agents", "tools", "notify", "themes", "other"]
+    },
     "localized_text_map": {
       "type": "object",
       "required": ["zh-CN", "en-US"],
