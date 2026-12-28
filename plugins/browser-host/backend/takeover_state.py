@@ -119,6 +119,19 @@ class ControlState(str, Enum):
     HUMAN_TAKEOVER = "human_takeover"
 
 
+_PASSWORD_AUTOCOMPLETE_HINTS = ("password", "one-time-code")
+_PAYMENT_AUTOCOMPLETE_HINTS = ("cc-number", "cc-csc", "cc-exp")
+
+
+def is_multiline_element(elem: dict[str, Any]) -> bool:
+    """Return True for textarea, contenteditable, or aria-multiline controls."""
+    if elem.get("multiline") is True or elem.get("contenteditable") is True:
+        return True
+    if str(elem.get("tag", "")).lower() == "textarea":
+        return True
+    return str(elem.get("aria_multiline", "")).lower() == "true"
+
+
 def detect_sensitive_reason(
     *,
     url: str = "",
@@ -145,13 +158,24 @@ def detect_sensitive_reason(
 
     for elem in elements:
         role = str(elem.get("role", "")).lower()
-        input_type = str(elem.get("input_type", "")).lower()
+        input_type = str(elem.get("input_type") or elem.get("type") or "").lower()
+        autocomplete = str(elem.get("autocomplete", "")).lower()
         name_lower = str(elem.get("name", "")).lower()
-        if input_type == "password" or "password" in name_lower or "密码" in name_lower:
+        if (
+            input_type == "password"
+            or any(tok in autocomplete for tok in _PASSWORD_AUTOCOMPLETE_HINTS)
+            or "password" in name_lower
+            or "密码" in name_lower
+        ):
             return "login"
         if role in ("captcha", "challenge") or "captcha" in name_lower or "验证码" in name_lower:
             return "captcha"
-        if "cvv" in name_lower or "card number" in name_lower or "银行卡" in name_lower:
+        if (
+            any(tok in autocomplete for tok in _PAYMENT_AUTOCOMPLETE_HINTS)
+            or "cvv" in name_lower
+            or "card number" in name_lower
+            or "银行卡" in name_lower
+        ):
             return "payment"
     return None
 
@@ -277,12 +301,12 @@ def sanitize_element_for_agent(elem: dict[str, Any]) -> dict[str, Any]:
     """Return an accessible element dict with password inputs and credential values stripped."""
     role = str(elem.get("role", "generic"))
     name = str(elem.get("name", ""))
-    input_type = str(elem.get("input_type", "")).lower()
+    input_type = str(elem.get("input_type") or elem.get("type") or "").lower()
     autocomplete = str(elem.get("autocomplete", "")).lower()
     is_secret = (
         input_type == "password"
-        or "password" in autocomplete
-        or "one-time-code" in autocomplete
+        or any(tok in autocomplete for tok in _PASSWORD_AUTOCOMPLETE_HINTS)
+        or any(tok in autocomplete for tok in _PAYMENT_AUTOCOMPLETE_HINTS)
         or any(tok in name.lower() for tok in ("password", "passcode", "otp", "secret", "cvv", "密码", "验证码"))
     )
     out: dict[str, Any] = {
@@ -292,6 +316,8 @@ def sanitize_element_for_agent(elem: dict[str, Any]) -> dict[str, Any]:
     }
     if elem.get("disabled") is True:
         out["disabled"] = True
+    if is_multiline_element(elem):
+        out["multiline"] = True
     if "value" in elem and elem["value"] is not None:
         out["value"] = "[REDACTED]" if is_secret else _scrub_text(str(elem["value"]), limit=120)
     return out
@@ -341,6 +367,7 @@ class _SessionTakeoverState:
     waiting_request: bool = False
     wait_outcome: str | None = None
     handback_note: str | None = None
+    pending_submit_grant: tuple[str, str] | None = None
     inflight: dict[int, InflightCallLease] = field(default_factory=dict)
 
 
@@ -485,6 +512,7 @@ class TakeoverStateMachine:
             newly_entered = rec.state != ControlState.AWAITING_HUMAN
             rec.state = ControlState.AWAITING_HUMAN
             rec.reason = reason
+            rec.pending_submit_grant = None
             self._preempt_inflight_locked(rec)
             self._cond.notify_all()
             self._log("takeover_awaiting_human", sid=session_id, reason=reason, by="signal")
@@ -504,6 +532,7 @@ class TakeoverStateMachine:
             if page_id is not None:
                 rec.active_page_id = page_id
             rec.state = ControlState.HUMAN_TAKEOVER
+            rec.pending_submit_grant = None
             if reason is not None:
                 rec.reason = reason
             elif rec.reason is None:
@@ -521,6 +550,8 @@ class TakeoverStateMachine:
             rec.state = ControlState.AGENT_ACTIVE
             rec.reason = None
             rec.handback_note = note
+            # Plain handback never implicitly authorizes form submission.
+            rec.pending_submit_grant = None
             if rec.waiting_request:
                 rec.wait_outcome = "handed_back"
             self._cond.notify_all()
@@ -531,6 +562,7 @@ class TakeoverStateMachine:
         """Cancel a pending browser_request_human_takeover wait barrier."""
         with self._lock:
             rec = self._get_or_create(session_id)
+            rec.pending_submit_grant = None
             if rec.waiting_request:
                 rec.wait_outcome = "cancelled"
             if rec.state == ControlState.AWAITING_HUMAN:
@@ -579,11 +611,61 @@ class TakeoverStateMachine:
                     return True
             return False
 
+    def grant_submit_once(
+        self,
+        session_id: str,
+        *,
+        page_id: str,
+        ref: str,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        """Grant a single-use host-controlled approval to submit one target element."""
+        clean_page = page_id.strip() if isinstance(page_id, str) else ""
+        clean_ref = ref.strip() if isinstance(ref, str) else ""
+        if not clean_page or not clean_ref:
+            raise BrowserToolError(
+                "invalid_argument",
+                "approve_submit requires non-empty 'page_id' and 'ref'.",
+                details={"field": "page_id" if not clean_page else "ref"},
+            )
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            if rec.state == ControlState.HUMAN_TAKEOVER or (
+                rec.state == ControlState.AWAITING_HUMAN and rec.reason != "form_submit"
+            ):
+                raise BrowserToolError(
+                    "user_takeover",
+                    "Cannot approve form submit while a sensitive or manual takeover barrier is active.",
+                    retryable=False,
+                    details={"state": rec.state.value, "reason": rec.reason},
+                )
+            rec.pending_submit_grant = (clean_page, clean_ref)
+            rec.active_page_id = clean_page
+            if rec.state == ControlState.AWAITING_HUMAN and rec.reason == "form_submit":
+                rec.state = ControlState.AGENT_ACTIVE
+                rec.reason = None
+            if note is not None:
+                rec.handback_note = note
+            self._cond.notify_all()
+            self._log("submit_grant_issued", sid=session_id, page_id=clean_page, ref=clean_ref)
+            return self.snapshot_state(session_id)
+
+    def consume_submit_grant(self, session_id: str, *, page_id: str, ref: str) -> bool:
+        """Atomically consume a matching single-use submit approval, returning True if present."""
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is None or rec.pending_submit_grant != (page_id, ref):
+                return False
+            rec.pending_submit_grant = None
+            self._log("submit_grant_consumed", sid=session_id, page_id=page_id, ref=ref)
+            return True
+
     def close_session(self, session_id: str) -> None:
         """Release all waiting barriers and drop state for a closed workbench session."""
         with self._lock:
             rec = self._sessions.get(session_id)
             if rec is not None:
+                rec.pending_submit_grant = None
                 if rec.waiting_request:
                     rec.wait_outcome = "cancelled"
                 rec.state = ControlState.IDLE

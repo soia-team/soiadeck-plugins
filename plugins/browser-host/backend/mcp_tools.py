@@ -20,6 +20,7 @@ from .takeover_state import (
     TakeoverStateMachine,
     build_sanitized_handback_summary,
     detect_sensitive_reason,
+    is_multiline_element,
     sanitize_debug_text,
     sanitize_debug_value,
     sanitize_element_for_agent,
@@ -600,7 +601,90 @@ class InMemoryStubPageEngine:
                     if elem.get("disabled"):
                         raise BrowserToolError("element_disabled", f"Element {ref} is disabled.", details={"ref": ref})
                     elem["value"] = text
-                    return {"typed": True, "page_id": page_id, "ref": ref, "submitted": bool(submit)}
+                    if not submit:
+                        return {"typed": True, "page_id": page_id, "ref": ref, "submit": False}
+                    if is_multiline_element(elem):
+                        elem["value"] = f"{text}\n"
+                        return {
+                            "typed": True,
+                            "page_id": page_id,
+                            "ref": ref,
+                            "submit": True,
+                            "submitted": False,
+                            "outcome": "newline_inserted",
+                            "navigated": False,
+                            "changed": True,
+                            "default_prevented": False,
+                            "multiline": True,
+                            "url": cur["url"],
+                        }
+                    submit_action = str(elem.get("submit_action") or "")
+                    if submit_action == "prevent_change":
+                        elem["submit_count"] = int(elem.get("submit_count", 0)) + 1
+                        elem["status_text"] = "blocked"
+                        return {
+                            "typed": True,
+                            "page_id": page_id,
+                            "ref": ref,
+                            "submit": True,
+                            "submitted": False,
+                            "outcome": "page_changed",
+                            "navigated": False,
+                            "changed": True,
+                            "submit_fired": True,
+                            "default_prevented": True,
+                            "multiline": False,
+                            "url": cur["url"],
+                        }
+                    if submit_action == "prevent_silent":
+                        elem["submit_count"] = int(elem.get("submit_count", 0)) + 1
+                        return {
+                            "typed": True,
+                            "page_id": page_id,
+                            "ref": ref,
+                            "submit": True,
+                            "submitted": False,
+                            "outcome": "no_effect",
+                            "navigated": False,
+                            "changed": False,
+                            "submit_fired": True,
+                            "default_prevented": True,
+                            "multiline": False,
+                            "url": cur["url"],
+                        }
+                    next_url = elem.get("navigate_to")
+                    if submit_action != "none" and isinstance(next_url, str) and next_url:
+                        elem["submit_count"] = int(elem.get("submit_count", 0)) + 1
+                        self.navigate_page(session_id, page_id, url=next_url, action="goto")
+                        new_cur = rec.history[rec.history_idx]
+                        return {
+                            "typed": True,
+                            "page_id": page_id,
+                            "ref": ref,
+                            "submit": True,
+                            "submitted": True,
+                            "outcome": "navigated",
+                            "navigated": True,
+                            "changed": True,
+                            "submit_fired": True,
+                            "default_prevented": False,
+                            "multiline": False,
+                            "url": new_cur["url"],
+                        }
+                    return {
+                        "typed": True,
+                        "page_id": page_id,
+                        "ref": ref,
+                        "submit": True,
+                        "submitted": False,
+                        "outcome": "no_effect",
+                        "navigated": False,
+                        "changed": False,
+                        "submit_fired": False,
+                        "default_prevented": False,
+                        "multiline": False,
+                        "url": cur["url"],
+                    }
             raise BrowserToolError("element_not_found", f"Element {ref} not found.", details={"ref": ref})
 
     def scroll_page(
@@ -816,7 +900,7 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "browser_type",
-            "description": "Type text into an input element identified by ref.",
+            "description": "Type text into an input element identified by ref. With submit=true on single-line inputs, requires host human confirmation and reports the actual outcome without retrying; on multiline inputs, inserts a newline instead of submitting.",
             "inputSchema": {
                 "type": "object",
                 "required": ["page_id", "ref", "text"],
@@ -944,11 +1028,13 @@ class McpToolDispatcher:
         takeover: TakeoverStateMachine,
         notifications: NotificationCoordinator | None = None,
         on_session_state_change: Callable[[str, dict[str, Any]], None] | None = None,
+        submit_confirmer: Callable[[str, str, str, str], bool] | None = None,
     ) -> None:
         self._engine = engine
         self._takeover = takeover
         self._notifications = notifications
         self._on_session_state_change = on_session_state_change
+        self._submit_confirmer = submit_confirmer
         self._logs: list[str] = []
         self._log_lock = threading.Lock()
 
@@ -1014,12 +1100,24 @@ class McpToolDispatcher:
             lease = self._takeover.begin_tool_execution(session_id, tool_name, page_id=page_id_arg)
             payload: dict[str, Any]
             completed = False
+            pending_exc: BrowserToolError | None = None
             try:
                 payload = self._dispatch_inner(session_id, tool_name, args, lease.cancel_event)
+            except BrowserToolError as exc:
+                pending_exc = exc
+                raise
             finally:
-                self._takeover.complete_tool_execution(session_id, lease)
-                completed = True
-            if completed and tool_name in ("browser_open", "browser_navigate", "browser_click"):
+                try:
+                    self._takeover.complete_tool_execution(session_id, lease)
+                except BrowserToolError:
+                    if pending_exc is None:
+                        raise
+                else:
+                    completed = pending_exc is None
+            if completed and (
+                tool_name in ("browser_open", "browser_navigate", "browser_click")
+                or (tool_name == "browser_type" and bool(args.get("submit", False)))
+            ):
                 sc = payload.get("structuredContent")
                 if isinstance(sc, dict) and isinstance(sc.get("page_id"), str):
                     reason = self._maybe_trigger_sensitive_takeover(session_id, sc["page_id"])
@@ -1181,9 +1279,86 @@ class McpToolDispatcher:
             if not isinstance(text, str):
                 raise BrowserToolError("invalid_argument", "Argument 'text' must be a string.", details={"field": "text"})
             submit = bool(args.get("submit", False))
-            res = self._engine.type_ref(session_id, page_id, ref=ref, text=text, submit=submit)
-            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, char_len=len(text))
-            return {"content": [{"type": "text", "text": f"Typed into {ref}."}], "structuredContent": res, "isError": False}
+            summary = self._engine.get_page_summary(session_id, page_id)
+            elements = summary.get("elements", ())
+            sensitive_reason = detect_sensitive_reason(
+                url=str(summary.get("url", "")),
+                title=str(summary.get("title", "")),
+                elements=elements,
+            )
+            if sensitive_reason is not None:
+                newly_entered = self._takeover.trigger_awaiting_human(
+                    session_id,
+                    reason=sensitive_reason,
+                    page_id=page_id,
+                )
+                if newly_entered and self._notifications is not None:
+                    self._notifications.emit_takeover_required(session_id, reason=sensitive_reason)
+                self._emit_session_state(session_id, page_id=page_id)
+                self._log("mcp_tool_sensitive_signal", sid=session_id, tool=tool_name, reason=sensitive_reason)
+                raise BrowserToolError(
+                    "user_takeover",
+                    f"Sensitive page or field ({sensitive_reason}) requires human takeover; typing and submission were blocked.",
+                    retryable=True,
+                    details={
+                        "page_id": page_id,
+                        "ref": ref,
+                        "reason": sensitive_reason,
+                        "state": ControlState.AWAITING_HUMAN.value,
+                    },
+                )
+            target_elem = next((e for e in elements if isinstance(e, dict) and e.get("ref") == ref), None)
+            if submit and not (target_elem is not None and is_multiline_element(target_elem)):
+                approved = self._takeover.consume_submit_grant(session_id, page_id=page_id, ref=ref)
+                if not approved and self._submit_confirmer is not None:
+                    approved = bool(self._submit_confirmer(session_id, page_id, ref, str(summary.get("url", ""))))
+                if not approved:
+                    newly_entered = self._takeover.trigger_awaiting_human(
+                        session_id,
+                        reason="form_submit",
+                        page_id=page_id,
+                    )
+                    if newly_entered and self._notifications is not None:
+                        self._notifications.emit_takeover_required(session_id, reason="form_submit")
+                    self._emit_session_state(session_id, page_id=page_id)
+                    self._log("mcp_tool_confirmation_required", sid=session_id, tool=tool_name, page_id=page_id)
+                    raise BrowserToolError(
+                        "confirmation_required",
+                        "Form submission requires explicit human confirmation; nothing was submitted. Do not retry automatically.",
+                        retryable=False,
+                        details={
+                            "page_id": page_id,
+                            "ref": ref,
+                            "action": "submit",
+                            "state": ControlState.AWAITING_HUMAN.value,
+                        },
+                    )
+            res = dict(self._engine.type_ref(session_id, page_id, ref=ref, text=text, submit=submit))
+            if "url" in res and isinstance(res["url"], str):
+                res["url"] = sanitize_url(res["url"])
+            outcome = str(res.get("outcome") or "")
+            if not submit:
+                message = f"Typed into {ref}."
+            elif outcome == "navigated":
+                message = f"Typed into {ref} and submitted; page navigated to {res.get('url', '')}."
+            elif outcome == "newline_inserted":
+                message = f"Typed into {ref}; multiline input inserted a newline instead of submitting."
+            elif outcome == "page_changed":
+                message = (
+                    f"Typed into {ref} and sent Enter; page did not navigate, though page content changed "
+                    f"(default_prevented={bool(res.get('default_prevented'))}). Submission was not retried."
+                )
+            elif outcome == "no_effect":
+                message = (
+                    f"Typed into {ref} and sent Enter; no navigation or visible page change occurred "
+                    f"(default_prevented={bool(res.get('default_prevented'))}). Submission was not retried."
+                )
+            else:
+                message = f"Typed into {ref}; submission outcome was unconfirmed. Submission was not retried."
+            if submit:
+                res["message"] = message
+            self._log("mcp_tool_ok", sid=session_id, tool=tool_name, page_id=page_id, char_len=len(text), outcome=outcome or None)
+            return {"content": [{"type": "text", "text": message}], "structuredContent": res, "isError": False}
 
         if tool_name == "browser_scroll":
             page_id = self._require_str(args, "page_id")

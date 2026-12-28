@@ -37,6 +37,7 @@ class P13BrowserService:
         socket_path: Path | None = None,
         bridge_token: str = "",
         on_session_state_change: Callable[[str, dict[str, Any]], None] | None = None,
+        submit_confirmer: Callable[[str, str, str, str], bool] | None = None,
     ) -> None:
         self.engine: BrowserPageEngine = engine if engine is not None else InMemoryStubPageEngine()
         self.takeover = TakeoverStateMachine(settle_timeout_s=settle_timeout_s)
@@ -50,6 +51,7 @@ class P13BrowserService:
             takeover=self.takeover,
             notifications=self.notifications,
             on_session_state_change=on_session_state_change,
+            submit_confirmer=submit_confirmer,
         )
         self.token_store = InMemoryTokenStore()
         self.uds_server = BrowserHostUdsServer(
@@ -86,9 +88,10 @@ class P13BrowserService:
         note: str | None = None,
         reason: str | None = None,
         page_id: str | None = None,
+        ref: str | None = None,
         by: str = "button",
     ) -> dict[str, Any]:
-        """Handle explicit human takeover, handback, or wait cancellation."""
+        """Handle explicit human takeover, handback, wait cancellation, or single-use submit approval."""
         if action == "takeover":
             state = self.takeover.enter_takeover(session_id, by=by, reason=reason, page_id=page_id)
             effective_reason = str(state.get("reason") or "manual")
@@ -101,6 +104,15 @@ class P13BrowserService:
         if action == "cancel_wait":
             state = self.takeover.cancel_wait(session_id)
             self.notifications.resolve_takeover_required(session_id, resolution="cancelled")
+            return state
+        if action == "approve_submit":
+            state = self.takeover.grant_submit_once(
+                session_id,
+                page_id=page_id or "",
+                ref=ref or "",
+                note=note,
+            )
+            self.notifications.resolve_takeover_required(session_id, resolution="submit_approved")
             return state
         raise BrowserToolError("invalid_argument", f"Unsupported control action: {action}", details={"action": action})
 
