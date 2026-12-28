@@ -3,7 +3,7 @@
   "namespace": "ios-simulator",
   "locale": "en-US",
   "messages": {
-    "ios-simulator.ctl.agent": "Agent controlling",
+    "ios-simulator.ctl.agent": "Agent active",
     "ios-simulator.ctl.agent_tip": "Agent is operating this simulator",
     "ios-simulator.ctl.awaiting": "Needs your input",
     "ios-simulator.ctl.awaiting_tip": "Agent is waiting for you. Take over to operate the simulator directly, then hand it back.",
