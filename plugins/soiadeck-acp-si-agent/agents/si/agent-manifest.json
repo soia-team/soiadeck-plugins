@@ -8,10 +8,10 @@
   "support_level": "experimental",
   "visible": true,
   "distribution": "binary",
-  "min_version": "0.0.2-alpha.0.dev.20261228.3",
-  "min_version_basis": "Isolated stdio ACP handshake and session control verification on si 0.0.2-alpha.0.dev.20261228.3 (6ab6b2c, aarch64-apple-darwin, protocol 1). Earlier builds were not tested over ACP, so the verified build is the floor.",
+  "min_version": "0.0.2-alpha.0.dev.20261229.4",
+  "min_version_basis": "Isolated stdio ACP handshake and session control verification on si 0.0.2-alpha.0.dev.20261229.4 (f7ad1cc, aarch64-apple-darwin, protocol 1) confirming standard sessionId fork, filtered models, and --permission-mode bypass.",
   "verified_versions": [
-    "0.0.2-alpha.0.dev.20261228.3"
+    "0.0.2-alpha.0.dev.20261229.4"
   ],
   "login_command": [
     "si",
@@ -48,6 +48,12 @@
       "--mode",
       "acp"
     ],
+    "permission_mode_args": {
+      "bypass": [
+        "--permission-mode",
+        "bypass"
+      ]
+    },
     "cwd": "session_working_directory",
     "env_isolation": {
       "home_env": "SOIACODE_HOME"
@@ -76,7 +82,7 @@
     "session_permission_change": true,
     "allow_unadvertised_acp_mode": false,
     "resume": false,
-    "fork": false,
+    "fork": true,
     "steer": false,
     "compact": false,
     "images": false,
@@ -91,9 +97,12 @@
   "permission_policy": {
     "tier_classes": {
       "default": "ask",
-      "plan": "ask"
+      "plan": "ask",
+      "bypass": "full"
     },
-    "full_access_tiers": [],
+    "full_access_tiers": [
+      "bypass"
+    ],
     "default_confirm_class": "none",
     "read_only_tiers": [
       "plan"

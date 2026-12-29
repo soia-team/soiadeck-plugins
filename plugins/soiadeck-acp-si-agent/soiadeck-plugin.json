@@ -48,7 +48,7 @@
       "resource_id": "soiadeck-acp-si-agent.si",
       "agent_id": "si",
       "manifest_path": "agents/si/agent-manifest.json",
-      "manifest_sha256": "779df65d97a5852e5ab24aee0b043cdc28f15e00467f6d40b0d0cda79ae88249",
+      "manifest_sha256": "eedaee63242e82b52be74288adfab8a7ff82fc83ebf448fe43c8949c478e27bd",
       "icon_path": "assets/si-icon.svg",
       "icon_sha256": "a4705b43a6e2251f126e0ac6bb810e623779bf5bb45c35bf7fea8c5b2586db14"
     }
