@@ -2,37 +2,33 @@
 
 from __future__ import annotations
 
-import calendar
 from dataclasses import asdict, dataclass
 import hashlib
-import json
 import logging
-import os
 from pathlib import Path
-import re
 import signal
-import stat
-import subprocess
 import threading
 import time
 from typing import Any
 
+from ._vendor.process_ledger_core import (
+    LEDGER_FILENAME,
+    LEDGER_SCHEMA,
+    LiveProcessRow as _LiveProcessRow,
+    SHA256_RE as _SHA256_RE,
+    argument_tail,
+    escalate_verified_process_groups,
+    positive_int as _positive_int,
+    process_started_at,
+    read_ledger_document,
+    read_live_processes,
+    row_matches_identity,
+    write_ledger_document,
+)
+
 _LOG = logging.getLogger("ios_simulator.process_ledger")
 
-LEDGER_SCHEMA = "soiadeck.plugin-owned-processes/1"
-LEDGER_FILENAME = "owned-processes.json"
 ROLE_RECORDING = "ios-sim-recording"
-_MAX_LEDGER_BYTES = 256 * 1024
-_MAX_LEDGER_ENTRIES = 128
-_START_TOLERANCE_S = 1
-_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
-_MONTHS = {
-    name: idx
-    for idx, name in enumerate(
-        "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),
-        start=1,
-    )
-}
 
 
 @dataclass(frozen=True)
@@ -49,102 +45,6 @@ class LedgerRecordingEntry:
     session_id: str = ""
     udid: str = ""
     output_path: str = ""
-
-
-@dataclass(frozen=True)
-class _LiveProcessRow:
-    pid: int
-    ppid: int
-    uid: int
-    pgid: int
-    zombie: bool
-    started_at: int
-    command: bytes
-
-
-def argument_tail(argv: list[str] | tuple[str, ...]) -> bytes:
-    """Return the argv tail bytes matching the trailing slice of ``ps -ww -o command=``."""
-    return " ".join(str(part) for part in argv[1:]).encode("utf-8", "surrogateescape")
-
-
-def _positive_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return None
-    return value
-
-
-def _parse_start_epoch(fields: list[bytes]) -> int | None:
-    try:
-        _weekday, month, day, clock, year = (item.decode("ascii") for item in fields)
-        hour, minute, second = (int(part) for part in clock.split(":"))
-        return int(
-            calendar.timegm(
-                (int(year), _MONTHS[month], int(day), hour, minute, second, 0, 0, 0)
-            )
-        )
-    except (KeyError, OverflowError, UnicodeDecodeError, ValueError):
-        return None
-
-
-def read_live_processes(pids: list[int] | set[int]) -> dict[int, _LiveProcessRow] | None:
-    """Query process metadata via ``ps``; return None if unreadable."""
-    clean_pids = sorted({int(pid) for pid in pids if isinstance(pid, int) and pid > 0})
-    if not clean_pids:
-        return {}
-    try:
-        proc = subprocess.run(
-            [
-                "ps",
-                "-ww",
-                "-o",
-                "pid=,ppid=,uid=,pgid=,stat=,lstart=,command=",
-                "-p",
-                ",".join(str(pid) for pid in clean_pids),
-            ],
-            capture_output=True,
-            timeout=2.0,
-            check=False,
-            shell=False,
-            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"},
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode not in (0, 1) or (proc.returncode and proc.stderr.strip()):
-        return None
-    rows: dict[int, _LiveProcessRow] = {}
-    for line in proc.stdout.splitlines():
-        parts = line.split(None, 10)
-        if len(parts) < 10:
-            continue
-        started_at = _parse_start_epoch(parts[5:10])
-        if started_at is None:
-            return None
-        try:
-            pid = int(parts[0])
-            ppid = int(parts[1])
-            uid = int(parts[2])
-            pgid = int(parts[3])
-        except ValueError:
-            return None
-        rows[pid] = _LiveProcessRow(
-            pid=pid,
-            ppid=ppid,
-            uid=uid,
-            pgid=pgid,
-            zombie=parts[4].startswith(b"Z"),
-            started_at=started_at,
-            command=parts[10] if len(parts) > 10 else b"",
-        )
-    return rows
-
-
-def process_started_at(pid: int) -> int | None:
-    """Read UTC start epoch second for a live process, or None when unreadable."""
-    rows = read_live_processes([pid])
-    if rows is None:
-        return None
-    row = rows.get(pid)
-    return row.started_at if row is not None and not row.zombie else None
 
 
 def _parse_entry(raw: object) -> LedgerRecordingEntry | None:
@@ -189,18 +89,13 @@ def _matches_live_row(
     *,
     require_orphan: bool = False,
 ) -> bool:
-    if row.zombie or row.uid != os.getuid() or row.pgid != row.pid:
-        return False
-    if require_orphan and row.ppid != 1:
-        return False
-    if row.pid in (1, os.getpid(), os.getppid(), os.getpgid(0)):
-        return False
-    if abs(row.started_at - entry.started_at) > _START_TOLERANCE_S:
-        return False
-    length = entry.argv_tail_length
-    if length <= 0 or length > len(row.command):
-        return False
-    return hashlib.sha256(row.command[-length:]).hexdigest() == entry.argv_tail_sha256
+    return row_matches_identity(
+        row=row,
+        started_at=entry.started_at,
+        argv_tail_length=entry.argv_tail_length,
+        argv_tail_sha256=entry.argv_tail_sha256,
+        require_orphan=require_orphan,
+    )
 
 
 class SimulatorProcessLedger:
@@ -216,34 +111,12 @@ class SimulatorProcessLedger:
         return self._path
 
     def _read_raw_document(self) -> tuple[list[dict[str, Any]], list[str], bool]:
-        try:
-            fd = os.open(self._path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
+        doc, ok = read_ledger_document(self._path)
+        if not ok:
+            return [], [], False
+        if doc is None:
             return [], [], True
-        except OSError:
-            return [], [], False
-        try:
-            info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) & 0o077
-                or info.st_size > _MAX_LEDGER_BYTES
-            ):
-                return [], [], False
-            with os.fdopen(fd, "rb") as handle:
-                fd = -1
-                doc = json.loads(handle.read(_MAX_LEDGER_BYTES + 1))
-        except (OSError, ValueError):
-            return [], [], False
-        finally:
-            if fd >= 0:
-                os.close(fd)
-        if not isinstance(doc, dict) or doc.get("schema") != LEDGER_SCHEMA:
-            return [], [], False
-        rows = doc.get("processes")
-        if not isinstance(rows, list) or len(rows) > _MAX_LEDGER_ENTRIES:
-            return [], [], False
+        rows = doc["processes"]
         raw_devices = doc.get("managed_devices")
         devices = (
             [str(item) for item in raw_devices if isinstance(item, str) and item.strip()]
@@ -253,27 +126,14 @@ class SimulatorProcessLedger:
         return [dict(item) for item in rows if isinstance(item, dict)], devices, True
 
     def _write_document(self, rows: list[dict[str, Any]], managed_devices: list[str]) -> None:
-        self._data_root.mkdir(parents=True, exist_ok=True)
-        staged = self._path.with_name(f".{self._path.name}.{os.getpid()}.tmp")
-        payload = json.dumps(
+        write_ledger_document(
+            self._path,
             {
                 "schema": LEDGER_SCHEMA,
                 "processes": rows,
                 "managed_devices": sorted(set(managed_devices)),
             },
-            separators=(",", ":"),
-        ).encode("utf-8")
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            view = memoryview(payload)
-            written = 0
-            while written < len(payload):
-                written += os.write(fd, view[written:])
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.chmod(staged, 0o600)
-        os.replace(staged, self._path)
+        )
 
     def read_recording_entries(self) -> list[LedgerRecordingEntry]:
         with self._lock:
@@ -409,43 +269,12 @@ class SimulatorProcessLedger:
         if not verified:
             return 0
         # SIGINT lets simctl finalize the MP4 container before escalating.
-        for entry in verified:
-            try:
-                os.killpg(entry.pid, signal.SIGINT)
-            except OSError:
-                continue
-        deadline = time.monotonic() + max(0.1, grace_s)
-        remaining = list(verified)
-        while remaining and time.monotonic() < deadline:
-            time.sleep(0.05)
-            rows_now = read_live_processes([e.pid for e in remaining])
-            if rows_now is None:
-                return 0
-            remaining = [
-                e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
-            ]
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            if not remaining:
-                break
-            rows_now = read_live_processes([e.pid for e in remaining])
-            if rows_now is None:
-                break
-            for entry in remaining:
-                row = rows_now.get(entry.pid)
-                if row is not None and _matches_live_row(entry, row, require_orphan=True):
-                    try:
-                        os.killpg(entry.pid, sig)
-                    except OSError:
-                        pass
-            step_deadline = time.monotonic() + 1.0
-            while remaining and time.monotonic() < step_deadline:
-                time.sleep(0.05)
-                rows_now = read_live_processes([e.pid for e in remaining])
-                if rows_now is None:
-                    break
-                remaining = [
-                    e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
-                ]
+        remaining = escalate_verified_process_groups(
+            verified,
+            signals=((signal.SIGINT, grace_s), (signal.SIGTERM, 1.0), (signal.SIGKILL, 1.0)),
+            matches=lambda entry, row: _matches_live_row(entry, row, require_orphan=True),
+            read_fn=read_live_processes,
+        )
         stopped_count = 0
         remaining_pids = {e.pid for e in remaining}
         for entry in verified:

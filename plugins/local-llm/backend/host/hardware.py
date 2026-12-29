@@ -28,7 +28,7 @@ def human_size(b):
 
 
 def du_size(path):
-    now = time.time()
+    now = time.monotonic()
     with _du_cache_lock:
         hit = _du_cache.get(path)
         if hit and now - hit[0] < 60:
@@ -44,7 +44,7 @@ def du_size(path):
     except (ValueError, IndexError):
         human, b = "?", None
     with _du_cache_lock:
-        _du_cache[path] = (time.time(), human, b)
+        _du_cache[path] = (time.monotonic(), human, b)
         _du_cache.move_to_end(path)
         while len(_du_cache) > _DU_CACHE_MAX:
             _du_cache.popitem(last=False)

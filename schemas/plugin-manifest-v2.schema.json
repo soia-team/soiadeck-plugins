@@ -57,6 +57,22 @@
       ]
     },
     "runtime": {"enum": ["builtin", "subprocess", "none"]},
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["darwin", "win32", "linux"]
+      }
+    },
+    "arch": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["arm64", "x64"]
+      }
+    },
     "memory_limit_mb": {
       "type": "integer",
       "minimum": 1,

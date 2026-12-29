@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 from build_package import _collect_plugin_files, _declares_web, canonical_manifest_digest, compute_package_digest
+from shared_vendor import check_all_vendors
 from sign_release import parse_signature_file, verify_detached_signature
 from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, RELEASED_BUILD_INFO, WEB_DIST_FILES, WEB_ENTRY
 from web_bundle import read_lock, released_dist_digests, source_digest
@@ -91,6 +92,30 @@ MAX_SUMMARY_LEN = 240
 # a package without complaint and then cannot open its pages.
 WEB_MIN_HOST_API = (0, 20, 0)
 LOWER_BOUND_PATTERN = re.compile(r">=\s*(\d+)\.(\d+)\.(\d+)")
+ALLOWED_MANIFEST_PLATFORMS = frozenset({"darwin", "win32", "linux"})
+ALLOWED_MANIFEST_ARCH = frozenset({"arm64", "x64"})
+WEB_HOST_PACKAGE_ALLOWLIST = frozenset({
+    "@soiadeck/client-sdk-ts",
+    "@soiadeck/i18n-ts",
+    "@soiadeck/plugin-api-ts",
+    "@soiadeck/ui-system-ts",
+})
+# Frozen legacy debt only for pre-existing migrated built-in plugins.
+LEGACY_WEB_HOST_PACKAGE_ALLOWLIST: dict[str, frozenset[str]] = {
+    "local-llm": frozenset({
+        "@soiadeck/cache-core-ts",
+        "@soiadeck/error-view-ts",
+        "@soiadeck/redaction-ts",
+    }),
+    "local-network": frozenset({
+        "@soiadeck/cache-core-ts",
+        "@soiadeck/error-view-ts",
+    }),
+}
+WEB_SOURCE_SUFFIXES = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cjs", ".cts"})
+WEB_IMPORT_PATTERN = re.compile(
+    r"""(?:(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)["'](@soiadeck/[^"']+)["']"""
+)
 
 
 REVOCATIONS_MIN_REMAINING_DAYS = 30
@@ -400,6 +425,94 @@ def _check_market_metadata(label: str, manifest: dict, errors: list[str]) -> Non
     _check_localized_text_map(label, "summary", manifest.get("summary"), MAX_SUMMARY_LEN, errors)
 
 
+def _check_shared_modules(repo_root: Path, errors: list[str]) -> None:
+    shared_dir = repo_root / "shared"
+    if not shared_dir.is_dir():
+        return
+    for py_file in sorted(shared_dir.rglob("*.py")):
+        rel = py_file.relative_to(shared_dir)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        if py_file.is_symlink():
+            errors.append(f"Symlink forbidden in shared/: {rel.as_posix()}")
+            continue
+        _check_backend_ast(
+            py_file,
+            py_file.relative_to(repo_root).as_posix(),
+            errors,
+            check_imports=True,
+        )
+
+
+def _check_platform_constraints(label: str, manifest: dict, errors: list[str]) -> None:
+    for field, allowed in (
+        ("platforms", ALLOWED_MANIFEST_PLATFORMS),
+        ("arch", ALLOWED_MANIFEST_ARCH),
+    ):
+        if field not in manifest:
+            continue
+        value = manifest.get(field)
+        if not isinstance(value, list) or not value:
+            errors.append(f"{label} {field} must be a non-empty array when declared")
+            continue
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, str) or item not in allowed:
+                allowed_str = ", ".join(sorted(allowed))
+                errors.append(f"{label} {field} contains unsupported value {item!r}; allowed: [{allowed_str}]")
+                continue
+            if item in seen:
+                errors.append(f"{label} {field} contains duplicate value {item!r}")
+            seen.add(item)
+
+
+def _normalize_host_package(specifier: str) -> str:
+    parts = specifier.split("/")
+    return "/".join(parts[:2]) if len(parts) >= 2 else specifier
+
+
+def _check_web_host_packages(plugin_dir: Path, errors: list[str]) -> None:
+    label = f"plugins/{plugin_dir.name}"
+    allowed = WEB_HOST_PACKAGE_ALLOWLIST | LEGACY_WEB_HOST_PACKAGE_ALLOWLIST.get(plugin_dir.name, frozenset())
+    pkg_json = plugin_dir / "web" / "package.json"
+    if pkg_json.is_file():
+        try:
+            doc = json.loads(pkg_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"{label} invalid web/package.json: {exc}")
+        else:
+            if isinstance(doc, dict):
+                for section in ("dependencies", "peerDependencies", "optionalDependencies", "devDependencies"):
+                    deps = doc.get(section)
+                    if not isinstance(deps, dict):
+                        continue
+                    for dep_name in sorted(deps):
+                        if isinstance(dep_name, str) and dep_name.startswith("@soiadeck/"):
+                            pkg = _normalize_host_package(dep_name)
+                            if pkg not in allowed:
+                                errors.append(
+                                    f"{label} web/package.json {section} uses disallowed host package '{dep_name}'"
+                                )
+    src_dir = plugin_dir / "web" / "src"
+    if not src_dir.is_dir():
+        return
+    for src_file in sorted(src_dir.rglob("*")):
+        if not src_file.is_file() or src_file.suffix.lower() not in WEB_SOURCE_SUFFIXES:
+            continue
+        if any(part in SKIP_DIRS for part in src_file.relative_to(src_dir).parts):
+            continue
+        try:
+            text = src_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = src_file.relative_to(plugin_dir).as_posix()
+        for match in WEB_IMPORT_PATTERN.finditer(text):
+            spec = match.group(1)
+            pkg = _normalize_host_package(spec)
+            if pkg not in allowed:
+                errors.append(f"{label} {rel} imports disallowed host package '{spec}'")
+
+
 def _check_web_host_api(label: str, host_api: object, errors: list[str]) -> None:
     bounds = LOWER_BOUND_PATTERN.findall(host_api) if isinstance(host_api, str) else []
     if not any(tuple(map(int, bound)) >= WEB_MIN_HOST_API for bound in bounds):
@@ -432,6 +545,7 @@ def _check_web(repo_root: Path, plugin_dir: Path, manifest: dict, errors: list[s
         read_lock(plugin_dir)
     except (ValueError, AttributeError) as exc:
         errors.append(f"{label} {exc}")
+    _check_web_host_packages(plugin_dir, errors)
 
 
 def _check_plugins(repo_root: Path, errors: list[str]) -> int:
@@ -457,6 +571,7 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
             errors.append(f"plugins/{plugin_dir.name} plugin_id mismatch")
         _check_plugin_id_naming(f"plugins/{plugin_dir.name}", manifest.get("plugin_id"), errors)
         _check_market_metadata(f"plugins/{plugin_dir.name}", manifest, errors)
+        _check_platform_constraints(f"plugins/{plugin_dir.name}", manifest, errors)
         if manifest.get("runtime") not in {"subprocess", "none"}:
             errors.append(f"plugins/{plugin_dir.name} runtime must be subprocess or none")
         mem_limit = manifest.get("memory_limit_mb")
@@ -874,6 +989,93 @@ def run_self_test() -> None:
         if (not rev_errors) != accepted:
             raise AssertionError(f"Unexpected revocations expiry result for {rev_doc!r}: {rev_errors}")
 
+    for manifest_doc, accepted in (
+        ({}, True),
+        ({"platforms": ["darwin"], "arch": ["arm64"]}, True),
+        ({"platforms": ["darwin", "linux", "win32"], "arch": ["arm64", "x64"]}, True),
+        ({"platforms": []}, False),
+        ({"platforms": ["freebsd"]}, False),
+        ({"platforms": ["darwin", "darwin"]}, False),
+        ({"platforms": "darwin"}, False),
+        ({"arch": []}, False),
+        ({"arch": ["riscv64"]}, False),
+        ({"arch": ["arm64", "arm64"]}, False),
+        ({"arch": "arm64"}, False),
+    ):
+        plat_errors: list[str] = []
+        _check_platform_constraints("plugins/sample", manifest_doc, plat_errors)
+        if (not plat_errors) != accepted:
+            raise AssertionError(f"Unexpected platform/arch result for {manifest_doc!r}: {plat_errors}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        demo = root / "plugins" / "demo-web-plugin"
+        (demo / "web" / "src").mkdir(parents=True)
+        (demo / "web" / "package.json").write_text(
+            json.dumps({
+                "dependencies": {
+                    "@soiadeck/client-sdk-ts": "workspace:*",
+                    "@soiadeck/i18n-ts": "workspace:*",
+                    "@soiadeck/plugin-api-ts": "workspace:*",
+                    "@soiadeck/ui-system-ts": "workspace:*",
+                }
+            }),
+            encoding="utf-8",
+        )
+        (demo / "web" / "src" / "index.ts").write_text(
+            'import { get } from "@soiadeck/client-sdk-ts";\n'
+            'import { t } from "@soiadeck/i18n-ts";\n'
+            'import type { PluginRouteProps } from "@soiadeck/plugin-api-ts";\n'
+            'import { Button } from "@soiadeck/ui-system-ts/tokens.stylex";\n',
+            encoding="utf-8",
+        )
+        web_errors: list[str] = []
+        _check_web_host_packages(demo, web_errors)
+        if web_errors:
+            raise AssertionError(f"Expected 4 allowlisted host packages to pass, got: {web_errors}")
+
+        for forbidden_pkg in (
+            "@soiadeck/cache-core-ts",
+            "@soiadeck/error-view-ts",
+            "@soiadeck/redaction-ts",
+            "@soiadeck/plugin-ui-runtime-ts",
+            "@soiadeck/agent-session-core-ts",
+        ):
+            (demo / "web" / "src" / "bad.ts").write_text(f'import {{ x }} from "{forbidden_pkg}";\n', encoding="utf-8")
+            web_errors = []
+            _check_web_host_packages(demo, web_errors)
+            if not any(forbidden_pkg in msg for msg in web_errors):
+                raise AssertionError(f"Expected {forbidden_pkg} import to be rejected, got: {web_errors}")
+        (demo / "web" / "src" / "bad.ts").unlink()
+        (demo / "web" / "src" / "dyn.ts").write_text('export const m = () => import("@soiadeck/terminal-ts");\n', encoding="utf-8")
+        web_errors = []
+        _check_web_host_packages(demo, web_errors)
+        if not any("@soiadeck/terminal-ts" in msg for msg in web_errors):
+            raise AssertionError(f"Expected dynamic import of disallowed package to be rejected, got: {web_errors}")
+
+        shared_root = root / "shared-bad"
+        (shared_root / "shared").mkdir(parents=True)
+        (shared_root / "shared" / "bad.py").write_text("import requests\n", encoding="utf-8")
+        shared_errors: list[str] = []
+        _check_shared_modules(shared_root, shared_errors)
+        if not any("requests" in msg for msg in shared_errors):
+            raise AssertionError(f"Expected non-stdlib import in shared/ to be rejected, got: {shared_errors}")
+
+        vendor_root = root / "vendor-check"
+        (vendor_root / "shared").mkdir(parents=True)
+        (vendor_root / "shared" / "plugin_protocol.py").write_text("PLUGIN_ENV_PREFIX = 'SOIADECK_PLUGIN_'\n", encoding="utf-8")
+        vp = vendor_root / "plugins" / "local-network" / "backend" / "_vendor"
+        vp.mkdir(parents=True)
+        (vp / "__init__.py").write_text('"""Vendored from repository shared/ modules; do not edit by hand."""\n', encoding="utf-8")
+        (vp / "plugin_protocol.py").write_text("DRIFT = True\n", encoding="utf-8")
+        (vp / "extra.py").write_text("STALE = 1\n", encoding="utf-8")
+        vendor_errors: list[str] = []
+        check_all_vendors(vendor_root, vendor_errors)
+        if not any("drift" in msg.lower() for msg in vendor_errors):
+            raise AssertionError(f"Expected vendor drift to be rejected, got: {vendor_errors}")
+        if not any("extra.py" in msg for msg in vendor_errors):
+            raise AssertionError(f"Expected stale extra vendor file to be rejected, got: {vendor_errors}")
+
     print("VERIFY_REPO_SELF_TEST: OK")
 
 
@@ -890,6 +1092,8 @@ def main(argv: list[str] | None = None) -> int:
 
     errors: list[str] = []
     _check_schemas(REPO_ROOT, errors)
+    _check_shared_modules(REPO_ROOT, errors)
+    check_all_vendors(REPO_ROOT, errors)
     _check_root_json_docs(REPO_ROOT, args.strict_release, errors)
     _check_market_signatures(REPO_ROOT, verify_crypto=bool(args.check_sigs or args.strict_release), errors=errors)
     _check_jsonschema_if_available(REPO_ROOT, errors)

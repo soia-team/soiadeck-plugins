@@ -366,7 +366,7 @@ def _run_in_thread(owned: OwnedProcess, abandoned: threading.Event, deadline: fl
             return "abandoned", None
         if not alive(owned.pid):
             return "exited", None
-        if time.time() > deadline:
+        if time.monotonic() > deadline:
             return "timeout", None
         abandoned.wait(_POLL_SLICE_S)
     return box[0] if box else ("error", RuntimeError("probe_empty"))
@@ -501,14 +501,15 @@ def probe_ready(
     log_path: Path | None = None,
 ) -> tuple[str, str]:
     """Return ``(outcome, detail)`` where outcome is ready/failed/exited/timeout/abandoned."""
-    deadline = owned.recorded_at + timeout_s
+    elapsed_s = max(0.0, time.time() - owned.recorded_at)
+    deadline = time.monotonic() + max(0.0, float(timeout_s) - elapsed_s)
     listed_raw: bytes | None = None
     while listed_raw is None:
         if abandoned.is_set():
             return "abandoned", ""
         if not alive(owned.pid):
             return "exited", ""
-        remaining = deadline - time.time()
+        remaining = deadline - time.monotonic()
         if remaining <= 0:
             return "timeout", ""
         status, value = _run_in_thread(
@@ -523,7 +524,7 @@ def probe_ready(
                 break
             if kind == "failed":
                 return "failed", str(payload)
-        if time.time() > deadline:
+        if time.monotonic() > deadline:
             return "timeout", ""
         abandoned.wait(_RETRY_DELAY_S)
 
@@ -534,7 +535,7 @@ def probe_ready(
             return "abandoned", ""
         if not alive(owned.pid):
             return "exited", ""
-        remaining = deadline - time.time()
+        remaining = deadline - time.monotonic()
         if remaining <= 0:
             return "timeout", ""
         if shared:
@@ -563,7 +564,7 @@ def probe_ready(
                     return "failed", last_line or detail or "Connection dropped during readiness probe"
             else:
                 consecutive_disconnects = 0
-        if time.time() > deadline:
+        if time.monotonic() > deadline:
             return "timeout", ""
         abandoned.wait(_RETRY_DELAY_S)
 

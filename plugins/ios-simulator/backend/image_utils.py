@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import zlib
 
+from ._vendor.plugin_protocol import sanitized_subprocess_env as _shared_sanitized_env
 from .errors import SimulatorError
 
 MAX_SCREENSHOT_EDGE_PX = 1600
@@ -22,11 +23,7 @@ _JPEG_SOF_MARKERS = frozenset(
 
 def sanitized_subprocess_env() -> dict[str, str]:
     """Return a copy of the process environment without SOIADECK_* or PLUGIN_PROXY_TOKEN."""
-    return {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith("SOIADECK_") and k != "PLUGIN_PROXY_TOKEN"
-    }
+    return _shared_sanitized_env()
 
 
 def encode_solid_png(width: int, height: int, *, rgba: tuple[int, int, int, int] = (24, 32, 48, 255)) -> bytes:

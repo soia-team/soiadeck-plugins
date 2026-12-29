@@ -104,12 +104,19 @@ class TcpSnapshot:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._last: dict | None = None
+        self._last_mono: float = float("-inf")
 
     def read(self, force: bool = False) -> dict:
         with self._lock:
-            if not force and self._last is not None and time.time() - self._last["ts"] < TCP_SNAPSHOT_TTL:
+            if not force and self._last is not None and (time.monotonic() - self._last_mono) < TCP_SNAPSHOT_TTL:
                 return dict(self._last)
-            self._last = _probe_tcp()
+        # Run lsof outside self._lock so concurrent readers never stall for up to 20s.
+        fresh = _probe_tcp()
+        fresh_mono = time.monotonic()
+        with self._lock:
+            if fresh_mono >= self._last_mono:
+                self._last = fresh
+                self._last_mono = fresh_mono
             return dict(self._last)
 
 

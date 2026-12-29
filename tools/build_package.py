@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 
+from shared_vendor import SHARED_VENDOR_MAP, check_all_vendors, expected_vendor_payloads, sync_all_vendors
 from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, WEB_DIST_FILES, WEB_ENTRY
 from web_bundle import check_build, dist_digests, source_digest
 
@@ -112,7 +113,12 @@ def _write_zip_entry(zf: zipfile.ZipFile, arcname: str, payload: bytes, executab
     zf.writestr(info, payload)
 
 
-def build_plugin_package(plugin_dir: Path, output_dir: Path) -> dict[str, object]:
+def build_plugin_package(
+    plugin_dir: Path,
+    output_dir: Path,
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, object]:
     """Build deterministic unsigned zip, checksums.txt, signed-inventory.json, and .to-sign.json."""
     content_files = _collect_plugin_files(plugin_dir)
     manifest = json.loads(content_files["soiadeck-plugin.json"].decode("utf-8"))
@@ -122,6 +128,12 @@ def build_plugin_package(plugin_dir: Path, output_dir: Path) -> dict[str, object
         raise ValueError("Manifest must declare non-empty plugin_id and version")
     if plugin_dir.name != plugin_id:
         raise ValueError(f"Directory name '{plugin_dir.name}' must match plugin_id '{plugin_id}'")
+    vendor_root = REPO_ROOT if repo_root is None else repo_root
+    if plugin_id in SHARED_VENDOR_MAP and (vendor_root / "shared").is_dir():
+        vendor_files = expected_vendor_payloads(vendor_root, plugin_id)
+        for rel_path, payload in vendor_files.items():
+            content_files[rel_path] = payload
+        content_files = dict(sorted(content_files.items()))
 
     file_digests = {
         rel_path: hashlib.sha256(payload).hexdigest()
@@ -283,6 +295,33 @@ def run_self_test() -> None:
             else:
                 raise AssertionError(f"Expected a stale build to be rejected after changing {stale.name}")
 
+        # Verify build-time vendoring injects canonical shared/ modules into zip archives.
+        vendor_root = root / "vendor-repo"
+        (vendor_root / "shared").mkdir(parents=True)
+        (vendor_root / "shared" / "plugin_protocol.py").write_text("PLUGIN_ENV_PREFIX = 'SOIADECK_PLUGIN_'\n", encoding="utf-8")
+        vplugin = vendor_root / "plugins" / "local-network"
+        (vplugin / "locales").mkdir(parents=True)
+        vmanifest = dict(manifest, plugin_id="local-network", entrypoints={"web": ""})
+        (vplugin / "soiadeck-plugin.json").write_text(json.dumps(vmanifest), encoding="utf-8")
+        (vplugin / "locales" / "zh-CN.json").write_text('{"a":"b"}\n', encoding="utf-8")
+        (vplugin / "locales" / "en-US.json").write_text('{"a":"b"}\n', encoding="utf-8")
+        built_vendor = build_plugin_package(vplugin, root / "vendor-out", repo_root=vendor_root)
+        with zipfile.ZipFile(Path(str(built_vendor["zip_path"]))) as zf:
+            if "backend/_vendor/plugin_protocol.py" not in zf.namelist():
+                raise AssertionError("Expected build-time vendored plugin_protocol.py inside package")
+            if zf.read("backend/_vendor/plugin_protocol.py") != (vendor_root / "shared" / "plugin_protocol.py").read_bytes():
+                raise AssertionError("Expected vendored payload inside package to match shared/ byte-for-byte")
+        sync_all_vendors(vendor_root)
+        drift_errors: list[str] = []
+        check_all_vendors(vendor_root, drift_errors)
+        if drift_errors:
+            raise AssertionError(f"Expected freshly synced vendor to pass check, got: {drift_errors}")
+        (vplugin / "backend" / "_vendor" / "plugin_protocol.py").write_text("# tampered\n", encoding="utf-8")
+        drift_errors = []
+        check_all_vendors(vendor_root, drift_errors)
+        if not any("drift" in msg.lower() for msg in drift_errors):
+            raise AssertionError(f"Expected tampered vendor copy to fail check, got: {drift_errors}")
+
     print("BUILD_PACKAGE_SELF_TEST: OK")
 
 
@@ -291,14 +330,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plugin", type=Path, help="Path to plugin source directory")
     parser.add_argument("--all", action="store_true", help="Build all plugins under plugins/")
     parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "dist", help="Output directory")
+    parser.add_argument("--sync-shared", action="store_true", help="Synchronize shared/ modules into plugin backend/_vendor/")
+    parser.add_argument("--check-shared", action="store_true", help="Verify plugin backend/_vendor/ matches shared/ byte-for-byte")
     parser.add_argument("--self-test", action="store_true", help="Run packager self-tests and exit")
     args = parser.parse_args(argv)
 
     if args.self_test:
         run_self_test()
         return 0
+    if args.sync_shared:
+        changed = sync_all_vendors(REPO_ROOT)
+        print(json.dumps({"synced": changed}, ensure_ascii=False, indent=2))
+        return 0
+    if args.check_shared:
+        errors: list[str] = []
+        check_all_vendors(REPO_ROOT, errors)
+        if errors:
+            for err in errors:
+                print(f"ERROR: {err}", file=sys.stderr)
+            return 1
+        print("SHARED_VENDOR_CHECK: OK")
+        return 0
     if not args.plugin and not args.all:
-        parser.error("Provide --plugin <dir>, --all, or --self-test")
+        parser.error("Provide --plugin <dir>, --all, --sync-shared, --check-shared, or --self-test")
 
     targets: list[Path] = []
     if args.plugin:

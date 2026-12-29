@@ -134,6 +134,7 @@ class NetworkRuntimeService:
 
     def _sample(self) -> None:
         now = time.time()
+        mono = time.monotonic()
         try:
             iface = default_iface(self._runner)
             counters = iface_counters(self._runner, iface) if iface else None
@@ -151,8 +152,8 @@ class NetworkRuntimeService:
                     prev = None
                     self._series.clear()
                 if err is None and counters is not None and iface is not None:
-                    if prev is not None and now > prev[1]:
-                        dt = now - prev[1]
+                    if prev is not None and mono > prev[1]:
+                        dt = mono - prev[1]
                         down = max(0, counters[0] - prev[2]) * 8 / 1000.0 / dt
                         up = max(0, counters[1] - prev[3]) * 8 / 1000.0 / dt
                         sample_point = {
@@ -163,7 +164,7 @@ class NetworkRuntimeService:
                     else:
                         sample_point = {"ts": round(now, 3), "down_kbps": 0.0, "up_kbps": 0.0}
                     self._series.append(sample_point)
-                    self._prev = (iface, now, counters[0], counters[1])
+                    self._prev = (iface, mono, counters[0], counters[1])
                 else:
                     self._prev = None
                 self._iface = iface

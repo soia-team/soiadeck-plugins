@@ -2,38 +2,34 @@
 
 from __future__ import annotations
 
-import calendar
 from dataclasses import asdict, dataclass
 import hashlib
-import json
 import logging
-import os
 from pathlib import Path
-import re
 import signal
-import stat
-import subprocess
 import threading
 import time
 from typing import Any
 
+from ._vendor.process_ledger_core import (
+    LEDGER_FILENAME,
+    LEDGER_SCHEMA,
+    LiveProcessRow as _LiveProcessRow,
+    SHA256_RE as _SHA256_RE,
+    argument_tail,
+    escalate_verified_process_groups,
+    positive_int as _positive_int,
+    process_started_at,
+    read_ledger_document,
+    read_live_processes,
+    row_matches_identity,
+    write_ledger_document,
+)
+
 _LOG = logging.getLogger("browser_host.process_ledger")
 
-LEDGER_SCHEMA = "soiadeck.plugin-owned-processes/1"
-LEDGER_FILENAME = "owned-processes.json"
 ROLE_BROWSER = "browser"
 BROWSER_ENTRY_NAME = "browser-engine"
-_MAX_LEDGER_BYTES = 256 * 1024
-_MAX_LEDGER_ENTRIES = 128
-_START_TOLERANCE_S = 1
-_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
-_MONTHS = {
-    name: idx
-    for idx, name in enumerate(
-        "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),
-        start=1,
-    )
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,102 +43,6 @@ class LedgerProcessEntry:
     argv_tail_sha256: str
     argv_tail_length: int
     recorded_at: int
-
-
-@dataclass(frozen=True, slots=True)
-class _LiveProcessRow:
-    pid: int
-    ppid: int
-    uid: int
-    pgid: int
-    zombie: bool
-    started_at: int
-    command: bytes
-
-
-def argument_tail(argv: list[str] | tuple[str, ...]) -> bytes:
-    """Return the argv tail bytes matching the trailing slice of ``ps -ww -o command=``."""
-    return " ".join(str(part) for part in argv[1:]).encode("utf-8", "surrogateescape")
-
-
-def _positive_int(value: object) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return None
-    return value
-
-
-def _parse_start_epoch(fields: list[bytes]) -> int | None:
-    try:
-        _weekday, month, day, clock, year = (item.decode("ascii") for item in fields)
-        hour, minute, second = (int(part) for part in clock.split(":"))
-        return int(
-            calendar.timegm(
-                (int(year), _MONTHS[month], int(day), hour, minute, second, 0, 0, 0)
-            )
-        )
-    except (KeyError, OverflowError, UnicodeDecodeError, ValueError):
-        return None
-
-
-def read_live_processes(pids: list[int] | set[int]) -> dict[int, _LiveProcessRow] | None:
-    """Query process metadata via ``ps``; return None if the process table cannot be read."""
-    clean_pids = sorted({int(pid) for pid in pids if isinstance(pid, int) and pid > 0})
-    if not clean_pids:
-        return {}
-    try:
-        proc = subprocess.run(
-            [
-                "ps",
-                "-ww",
-                "-o",
-                "pid=,ppid=,uid=,pgid=,stat=,lstart=,command=",
-                "-p",
-                ",".join(str(pid) for pid in clean_pids),
-            ],
-            capture_output=True,
-            timeout=2.0,
-            check=False,
-            shell=False,
-            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC0"},
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode not in (0, 1) or (proc.returncode and proc.stderr.strip()):
-        return None
-    rows: dict[int, _LiveProcessRow] = {}
-    for line in proc.stdout.splitlines():
-        parts = line.split(None, 10)
-        if len(parts) < 10:
-            continue
-        started_at = _parse_start_epoch(parts[5:10])
-        if started_at is None:
-            return None
-        try:
-            pid = int(parts[0])
-            ppid = int(parts[1])
-            uid = int(parts[2])
-            pgid = int(parts[3])
-        except ValueError:
-            return None
-        rows[pid] = _LiveProcessRow(
-            pid=pid,
-            ppid=ppid,
-            uid=uid,
-            pgid=pgid,
-            zombie=parts[4].startswith(b"Z"),
-            started_at=started_at,
-            command=parts[10] if len(parts) > 10 else b"",
-        )
-    return rows
-
-
-def process_started_at(pid: int) -> int | None:
-    """Read the UTC start epoch second for a live process, or None when unreadable."""
-    rows = read_live_processes([pid])
-    if rows is None:
-        return None
-    row = rows.get(pid)
-    return row.started_at if row is not None and not row.zombie else None
 
 
 def _parse_entry(raw: object) -> LedgerProcessEntry | None:
@@ -181,22 +81,13 @@ def _parse_entry(raw: object) -> LedgerProcessEntry | None:
 def _matches_live_row(
     entry: LedgerProcessEntry, row: _LiveProcessRow, *, require_orphan: bool = False
 ) -> bool:
-    if row.zombie:
-        return False
-    if row.uid != os.getuid():
-        return False
-    if row.pgid != row.pid:
-        return False
-    if require_orphan and row.ppid != 1:
-        return False
-    if row.pid in (1, os.getpid(), os.getppid(), os.getpgid(0)):
-        return False
-    if abs(row.started_at - entry.started_at) > _START_TOLERANCE_S:
-        return False
-    length = entry.argv_tail_length
-    if length <= 0 or length > len(row.command):
-        return False
-    return hashlib.sha256(row.command[-length:]).hexdigest() == entry.argv_tail_sha256
+    return row_matches_identity(
+        row=row,
+        started_at=entry.started_at,
+        argv_tail_length=entry.argv_tail_length,
+        argv_tail_sha256=entry.argv_tail_sha256,
+        require_orphan=require_orphan,
+    )
 
 
 class BrowserProcessLedger:
@@ -212,54 +103,16 @@ class BrowserProcessLedger:
         return self._path
 
     def _read_raw_document(self) -> tuple[list[dict[str, Any]], bool]:
-        try:
-            fd = os.open(self._path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        except FileNotFoundError:
+        doc, ok = read_ledger_document(self._path)
+        if not ok:
+            return [], False
+        if doc is None:
             return [], True
-        except OSError:
-            return [], False
-        try:
-            info = os.fstat(fd)
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) & 0o077
-                or info.st_size > _MAX_LEDGER_BYTES
-            ):
-                return [], False
-            with os.fdopen(fd, "rb") as handle:
-                fd = -1
-                doc = json.loads(handle.read(_MAX_LEDGER_BYTES + 1))
-        except (OSError, ValueError):
-            return [], False
-        finally:
-            if fd >= 0:
-                os.close(fd)
-        if not isinstance(doc, dict) or doc.get("schema") != LEDGER_SCHEMA:
-            return [], False
-        rows = doc.get("processes")
-        if not isinstance(rows, list) or len(rows) > _MAX_LEDGER_ENTRIES:
-            return [], False
+        rows = doc["processes"]
         return [dict(item) for item in rows if isinstance(item, dict)], True
 
     def _write_rows(self, rows: list[dict[str, Any]]) -> None:
-        self._data_root.mkdir(parents=True, exist_ok=True)
-        staged = self._path.with_name(f".{self._path.name}.{os.getpid()}.tmp")
-        payload = json.dumps(
-            {"schema": LEDGER_SCHEMA, "processes": rows},
-            separators=(",", ":"),
-        ).encode("utf-8")
-        fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            view = memoryview(payload)
-            written = 0
-            while written < len(payload):
-                written += os.write(fd, view[written:])
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.chmod(staged, 0o600)
-        os.replace(staged, self._path)
+        write_ledger_document(self._path, {"schema": LEDGER_SCHEMA, "processes": rows})
 
     def read_browser_entries(self) -> list[LedgerProcessEntry]:
         with self._lock:
@@ -281,7 +134,7 @@ class BrowserProcessLedger:
         tail = argument_tail(argv)
         if not tail:
             return None
-        entry_name = name or f"{BROWSER_ENTRY_NAME}-{os.getpid()}"
+        entry_name = name or f"{BROWSER_ENTRY_NAME}-{pid}"
         started_at = process_started_at(pid)
         if started_at is None:
             _LOG.warning("browser ledger skip record: pid=%d reason=start_time_unreadable", pid)
@@ -337,7 +190,7 @@ class BrowserProcessLedger:
                 _LOG.warning("browser ledger clear failed: error=%s", type(exc).__name__)
 
     def cleanup_stale_browser_processes(self, *, grace_s: float = 2.0) -> int:
-        """Stop verified orphaned browser process groups recorded in the ledger; never touch live-parent or unverified PIDs."""
+        """Stop verified orphaned browser process groups recorded in the ledger."""
         with self._lock:
             if not self._path.exists():
                 _LOG.info("browser ledger absent; skipping stale cleanup")
@@ -366,42 +219,15 @@ class BrowserProcessLedger:
                 )
         if not verified:
             return 0
-        for entry in verified:
-            try:
-                os.killpg(entry.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                continue
-            except OSError as exc:
-                _LOG.warning("stale browser SIGTERM failed: pid=%d error=%s", entry.pid, type(exc).__name__)
-        deadline = time.monotonic() + max(0.1, grace_s)
-        remaining = list(verified)
-        while remaining and time.monotonic() < deadline:
-            time.sleep(0.05)
-            rows_now = read_live_processes([e.pid for e in remaining])
-            if rows_now is None:
-                return 0
-            remaining = [
-                e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
-            ]
-        if remaining:
-            rows_now = read_live_processes([e.pid for e in remaining])
-            if rows_now is not None:
-                for entry in remaining:
-                    row = rows_now.get(entry.pid)
-                    if row is not None and _matches_live_row(entry, row, require_orphan=True):
-                        try:
-                            os.killpg(entry.pid, signal.SIGKILL)
-                        except OSError:
-                            pass
-            kill_deadline = time.monotonic() + 1.0
-            while remaining and time.monotonic() < kill_deadline:
-                time.sleep(0.05)
-                rows_now = read_live_processes([e.pid for e in remaining])
-                if rows_now is None:
-                    break
-                remaining = [
-                    e for e in remaining if (r := rows_now.get(e.pid)) is not None and _matches_live_row(e, r, require_orphan=True)
-                ]
+        remaining = escalate_verified_process_groups(
+            verified,
+            signals=((signal.SIGTERM, grace_s), (signal.SIGKILL, 1.0)),
+            matches=lambda entry, row: _matches_live_row(entry, row, require_orphan=True),
+            on_signal_error=lambda entry, _sig, exc: _LOG.warning(
+                "stale browser signal failed: pid=%d error=%s", entry.pid, type(exc).__name__
+            ),
+            read_fn=read_live_processes,
+        )
         stopped_count = 0
         remaining_pids = {e.pid for e in remaining}
         for entry in verified:

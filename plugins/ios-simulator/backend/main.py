@@ -18,6 +18,12 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "backend"
 
+from ._vendor.plugin_protocol import (
+    parse_positive_pid as _parse_positive_pid,
+    read_plugin_env,
+    start_parent_watcher as _shared_start_parent_watcher,
+    write_socket_pointer_atomic as _write_socket_pointer_atomic,
+)
 from .http_server import (
     IosSimHttpRuntime,
     IosSimRequestHandler,
@@ -55,7 +61,7 @@ def _load_startup_settings(config_dir: Path) -> dict[str, Any]:
 
 
 def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
-    override = os.environ.get("SOIADECK_IOS_SIM_MCP_SOCKET", "").strip()
+    override = read_plugin_env("IOS_SIM_MCP_SOCKET", legacy_name="SOIADECK_IOS_SIM_MCP_SOCKET")
     if override:
         target = Path(override)
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -70,65 +76,19 @@ def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
     return fallback_dir / "mcp.sock", fallback_dir
 
 
-def _write_socket_pointer_atomic(pointer_file: Path, socket_path: str) -> None:
-    pointer_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = pointer_file.with_name(f".{pointer_file.name}.{os.getpid()}.tmp")
-    payload = socket_path.encode("utf-8") + b"\n"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        view = memoryview(payload)
-        sent = 0
-        while sent < len(payload):
-            sent += os.write(fd, view[sent:])
-    finally:
-        os.close(fd)
-    os.replace(tmp, pointer_file)
-
-
-def _parse_positive_pid(raw: str | None) -> int | None:
-    if not raw:
-        return None
-    cleaned = raw.strip()
-    if not cleaned.isdigit():
-        return None
-    val = int(cleaned)
-    return val if val > 1 else None
-
-
-def _pid_is_dead(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except (PermissionError, OSError):
-        return False
-    return False
-
-
 def _start_parent_watcher(
     stop_event: threading.Event,
     on_parent_gone: Any,
     *,
     expected_parent_pid: int | None = None,
 ) -> threading.Thread:
-    initial_ppid = os.getppid()
-    watch_pid = expected_parent_pid if expected_parent_pid is not None else initial_ppid
-
-    def _watch() -> None:
-        while not stop_event.is_set():
-            current_ppid = os.getppid()
-            if (
-                initial_ppid <= 1
-                or current_ppid != initial_ppid
-                or (watch_pid > 1 and _pid_is_dead(watch_pid))
-            ):
-                on_parent_gone("parent_gone")
-                return
-            stop_event.wait(_PARENT_WATCH_INTERVAL_S)
-
-    thread = threading.Thread(target=_watch, name="ios-sim-parent-watch", daemon=True)
-    thread.start()
-    return thread
+    return _shared_start_parent_watcher(
+        stop_event,
+        on_parent_gone,
+        expected_parent_pid=expected_parent_pid,
+        interval_s=_PARENT_WATCH_INTERVAL_S,
+        thread_name="ios-sim-parent-watch",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,7 +118,11 @@ def main(argv: list[str] | None = None) -> int:
     port_file_env = os.environ.get("PLUGIN_PORT_FILE", "").strip()
     port_file = Path(port_file_env) if port_file_env else None
     proxy_token = os.environ.pop("PLUGIN_PROXY_TOKEN", "")
-    bridge_token = os.environ.pop("SOIADECK_IOS_SIM_MCP_BRIDGE_TOKEN", "").strip()
+    bridge_token = read_plugin_env(
+        "IOS_SIM_MCP_BRIDGE_TOKEN",
+        legacy_name="SOIADECK_IOS_SIM_MCP_BRIDGE_TOKEN",
+        pop=True,
+    )
 
     ledger = SimulatorProcessLedger(data_root)
     ledger.cleanup_stale_recordings()

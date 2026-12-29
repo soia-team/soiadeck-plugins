@@ -6,25 +6,32 @@ The host reads the same file to stop models when the plugin cannot, so the layou
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import shutil
 import signal
-import stat
 import threading
 import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .._vendor.process_ledger_core import (
+    LEDGER_SCHEMA as SCHEMA,
+    alive,
+    argument_tail,
+    command_tail_matches,
+    positive_int,
+    process_group,
+    read_ledger_document,
+    write_ledger_document,
+)
 from ..host.commands import run_rc
 from ..host.processes import start_epoch
 from .write_gate import NotActiveError, WriteGate
 
 _LOG = logging.getLogger("local_llm.ledger")
 
-SCHEMA = "soiadeck.plugin-owned-processes/1"
 ROLE_MODEL = "model"
 ROLE_GATEWAY = "gateway"
 _ROLES = frozenset({ROLE_MODEL, ROLE_GATEWAY})
@@ -33,8 +40,6 @@ _START_TOLERANCE_S = 2
 _RECOVERY_BEFORE_S = 2
 _RECOVERY_AFTER_S = 60
 _KEEP_DAMAGED = 3
-_MAX_BYTES = 256 * 1024
-_MAX_ENTRIES = 128
 _TERM_WAIT_S = 20.0
 _KILL_WAIT_S = 5.0
 _COMPLETE_RETRIES = 1
@@ -65,13 +70,8 @@ class OwnedProcess:
     started_at: int | None = None
 
 
-def argument_tail(argv: list[str]) -> bytes:
-    """What ``ps`` shows after the program, whichever interpreter a script runs under."""
-    return " ".join(argv[1:]).encode("utf-8", "surrogateescape")
-
-
 def _is_int(value: object) -> bool:
-    return type(value) is int and value > 0
+    return positive_int(value) is not None
 
 
 def _parse(raw: object) -> OwnedProcess | None:
@@ -87,15 +87,13 @@ def _parse(raw: object) -> OwnedProcess | None:
 
 def _command_matches(command: str, entry: OwnedProcess) -> bool:
     """Confirm the command line ends with the recorded argument tail on a token boundary."""
-    if entry.argv_tail_length <= 0:
-        return False
     raw = command.strip().encode("utf-8", "surrogateescape")
-    tail_len = entry.argv_tail_length
-    if len(raw) < tail_len:
-        return False
-    if len(raw) > tail_len and raw[-tail_len - 1 : -tail_len] != b" ":
-        return False
-    return hashlib.sha256(raw[-tail_len:]).hexdigest() == entry.argv_tail_sha256
+    return command_tail_matches(
+        raw,
+        entry.argv_tail_length,
+        entry.argv_tail_sha256,
+        require_boundary=True,
+    )
 
 
 def _process_table(pids: Iterable[int]) -> dict[int, tuple[int, int, bool, int | None, str]]:
@@ -122,25 +120,6 @@ def _process_table(pids: Iterable[int]) -> dict[int, tuple[int, int, bool, int |
     return table
 
 
-def alive(pid: int | None) -> bool:
-    """A cheap check without a child process; it does not prove whose process it is."""
-    if not pid:
-        return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
-
-
-def process_group(pid: int) -> int:
-    """The leader of a pid's group, which for our launches is the recorded process."""
-    try:
-        return os.getpgid(pid)
-    except OSError:
-        return -1
-
-
 class ProcessLedger:
     """Reads, rewrites and verifies the ledger; every signal goes through :meth:`stop`."""
 
@@ -156,41 +135,20 @@ class ProcessLedger:
         return entries
 
     def _read(self) -> tuple[list[OwnedProcess], bool]:
-        """Return the entries and whether the file is sound.
-
-        A file that others could have written is not believed at all, as the host does.
-        """
-        try:
-            fd = os.open(self._path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except FileNotFoundError:
+        """Return the entries and whether the file is sound."""
+        document, ok = read_ledger_document(self._path)
+        if not ok:
+            return [], False
+        if document is None:
             return [], True
-        except OSError:
-            return [], False
-        with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(fd)
-            private = stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.getuid()
-            if not private or info.st_size > _MAX_BYTES:
-                return [], False
-            try:
-                document = json.loads(handle.read(_MAX_BYTES + 1))
-            except (OSError, ValueError):
-                return [], False
-        rows = document.get("processes") if isinstance(document, dict) else None
-        if not isinstance(rows, list) or len(rows) > _MAX_ENTRIES or document.get("schema") != SCHEMA:
-            return [], False
+        rows = document["processes"]
         entries = [entry for row in rows if (entry := _parse(row)) is not None]
         return entries, len(entries) == len(rows)
 
     def _write(self, entries: list[OwnedProcess]) -> None:
         rows = [{key: value for key, value in asdict(entry).items() if value is not None} for entry in entries]
-        staged = self._path.with_name(f".{self._path.name}.{os.getpid()}")
         with self._gate.writing():
-            fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump({"schema": SCHEMA, "processes": rows}, handle)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(staged, self._path)
+            write_ledger_document(self._path, {"schema": SCHEMA, "processes": rows})
 
     def begin(self, name: str, role: str, port: int, argv: list[str]) -> OwnedProcess:
         """Record a launch before it happens, so a crash in between leaves a trace."""

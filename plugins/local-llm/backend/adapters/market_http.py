@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from .._vendor.plugin_protocol import read_plugin_env
 from ..messages import Message
 from ..redaction import redact_line
 from ..runtime_context import current
@@ -21,9 +22,13 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _LOGGED_BASE_EVENTS: set[tuple[str, str, str]] = set()
 
 
-def _validated_base_url(env_var, default_base, *, log_prefix):
+def _validated_base_url(env_var, default_base, *, log_prefix, legacy_env_var=None):
     """Return a validated https or loopback-http base URL from env_var."""
-    raw = current().env.get(env_var, "").strip().rstrip("/")
+    raw = read_plugin_env(
+        env_var,
+        legacy_name=legacy_env_var,
+        environ=current().env,
+    ).rstrip("/")
     if not raw:
         return default_base
     parsed = urlparse(raw)
@@ -59,8 +64,9 @@ def _validated_base_url(env_var, default_base, *, log_prefix):
 def modelscope_base_url():
     """Return the validated ModelScope base URL, allowing safe environment override."""
     return _validated_base_url(
-        "SOIADECK_LLM_MODELSCOPE_BASE",
+        "SOIADECK_PLUGIN_LLM_MODELSCOPE_BASE",
         DEFAULT_MODELSCOPE_BASE,
+        legacy_env_var="SOIADECK_LLM_MODELSCOPE_BASE",
         log_prefix="modelscope_base",
     )
 
@@ -68,8 +74,9 @@ def modelscope_base_url():
 def hf_base_url():
     """Return the validated Hugging Face base URL, allowing safe environment override."""
     return _validated_base_url(
-        "SOIADECK_LLM_HF_BASE",
+        "SOIADECK_PLUGIN_LLM_HF_BASE",
         DEFAULT_HF_BASE,
+        legacy_env_var="SOIADECK_LLM_HF_BASE",
         log_prefix="hf_base",
     )
 
