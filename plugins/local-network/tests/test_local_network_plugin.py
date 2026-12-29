@@ -249,6 +249,27 @@ class LocalNetworkPluginTest(unittest.TestCase):
             else:
                 os.environ["SOIADECK_SECRET"] = old_soia
 
+    def test_geoip_does_not_scan_third_party_proxy_config_dirs(self) -> None:
+        from backend.geoip import _default_candidates
+
+        candidates = _default_candidates()
+        for forbidden in ("clash", "mihomo", "sing-box"):
+            for path in candidates:
+                self.assertNotIn(forbidden, path.lower())
+
+    def test_server_daemon_threads_and_parent_watchdog(self) -> None:
+        from backend.main import _LocalNetworkServer, _start_parent_watcher
+
+        self.assertTrue(_LocalNetworkServer.daemon_threads)
+        stop_event = threading.Event()
+        triggered = threading.Event()
+        watcher = _start_parent_watcher(stop_event, triggered.set, expected_parent_pid=99999999)
+        try:
+            self.assertTrue(triggered.wait(timeout=2.0))
+        finally:
+            stop_event.set()
+            watcher.join(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

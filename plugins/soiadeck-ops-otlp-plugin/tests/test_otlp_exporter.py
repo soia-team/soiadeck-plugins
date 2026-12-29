@@ -262,6 +262,19 @@ class OtlpExporterTests(unittest.TestCase):
                 else:
                     os.environ["PLUGIN_PLATFORM_OBS_TOKEN"] = old_tok
 
+    def test_server_daemon_threads_and_parent_watchdog(self) -> None:
+        from backend.main import _OtlpPluginServer, _start_parent_watcher
+
+        self.assertTrue(_OtlpPluginServer.daemon_threads)
+        stop_event = threading.Event()
+        triggered = threading.Event()
+        watcher = _start_parent_watcher(stop_event, triggered.set, expected_parent_pid=99999999)
+        try:
+            self.assertTrue(triggered.wait(timeout=2.0))
+        finally:
+            stop_event.set()
+            watcher.join(timeout=2.0)
+
 
 if __name__ == "__main__":
     unittest.main()

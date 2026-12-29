@@ -122,6 +122,7 @@ class _SessionRecord:
     updated_at: int = field(default_factory=lambda: int(time.time()))
     last_activity_at: float = field(default_factory=time.monotonic)
     active_recording: _ActiveRecording | None = None
+    starting_recording: bool = False
     frame_seq: int = 0
     last_frame_digest: str | None = None
     last_frame: SimulatorFrame | None = None
@@ -467,7 +468,7 @@ class SimulatorSessionManager:
         with self._lock:
             rec = self._get_or_create_locked(session_id)
             if rec.device_udid and rec.device_udid != target:
-                if rec.active_recording is not None:
+                if rec.active_recording is not None or rec.starting_recording:
                     raise SimulatorError("ios_simulator.recording_active", "Stop active recording before switching device.", http_status=409)
             self._acquire_device_locked(rec, target, session_title)
             rec.device_name = info["name"]
@@ -705,33 +706,60 @@ class SimulatorSessionManager:
             raise SimulatorError("ios_simulator.device_off", "Simulator is shut down.", http_status=409)
         with self._lock:
             rec = self._get_or_create_locked(session_id)
-            if rec.active_recording is not None:
+            if rec.active_recording is not None or rec.starting_recording:
                 raise SimulatorError("ios_simulator.recording_active", "Recording is already active.", http_status=409)
+            rec.starting_recording = True
             recording_id = uuid.uuid4().hex[:12]
             self._recordings_dir.mkdir(parents=True, exist_ok=True)
             output_path = self._recordings_dir / f"ios-sim-{udid[:8]}-{recording_id}.mp4"
-        proc, argv = self._backend.start_recording(udid, output_path)
-        started_at_ms = int(time.time() * 1000)
+        proc: subprocess.Popen[bytes] | None = None
         ledger_name = f"recording-{session_id}-{recording_id}"
-        self._ledger.record_recording_process(
-            proc.pid,
-            argv,
-            session_id=session_id,
-            udid=udid,
-            output_path=str(output_path),
-            name=ledger_name,
-        )
-        with self._lock:
-            rec = self._get_or_create_locked(session_id)
-            rec.active_recording = _ActiveRecording(
-                recording_id=recording_id,
-                proc=proc,
-                output_path=output_path,
-                started_at_ms=started_at_ms,
+        try:
+            proc, argv = self._backend.start_recording(udid, output_path)
+            started_at_ms = int(time.time() * 1000)
+            self._ledger.record_recording_process(
+                proc.pid,
+                argv,
+                session_id=session_id,
                 udid=udid,
-                ledger_name=ledger_name,
+                output_path=str(output_path),
+                name=ledger_name,
             )
-            rec.recording_started_at = started_at_ms
+            cancelled = False
+            with self._lock:
+                rec = self._get_or_create_locked(session_id)
+                if self._shutdown.is_set() or rec.device_udid != udid:
+                    rec.starting_recording = False
+                    cancelled = True
+                else:
+                    rec.active_recording = _ActiveRecording(
+                        recording_id=recording_id,
+                        proc=proc,
+                        output_path=output_path,
+                        started_at_ms=started_at_ms,
+                        udid=udid,
+                        ledger_name=ledger_name,
+                    )
+                    rec.recording_started_at = started_at_ms
+                    rec.starting_recording = False
+            if cancelled:
+                raise SimulatorError(
+                    "ios_simulator.device_not_selected",
+                    "Simulator session changed while starting recording.",
+                    http_status=409,
+                )
+            proc = None
+        except BaseException:
+            with self._lock:
+                rec = self._sessions.get(session_id)
+                if rec is not None and rec.starting_recording:
+                    rec.starting_recording = False
+            if proc is not None:
+                try:
+                    self._backend.stop_recording(proc)
+                finally:
+                    self._ledger.clear_recording_process(pid=proc.pid, name=ledger_name)
+            raise
         snap = self.publish_session_state(session_id)
         return {
             "ok": True,

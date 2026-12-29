@@ -356,28 +356,12 @@ class MacosSimulatorInputDriver:
         to_y: float,
         duration_ms: int,
     ) -> dict[str, Any]:
-        wx, wy, ww, wh = self._window_bounds()
-        sx = int(round(wx + max(0.0, min(1.0, from_x)) * ww))
-        sy = int(round(wy + max(0.0, min(1.0, from_y)) * wh))
-        ex = int(round(wx + max(0.0, min(1.0, to_x)) * ww))
-        ey = int(round(wy + max(0.0, min(1.0, to_y)) * wh))
-        script = (
-            'tell application "System Events"\n'
-            f'  click at {{{sx}, {sy}}}\n'
-            'end tell'
+        del udid, from_x, from_y, to_x, to_y, duration_ms
+        raise SimulatorError(
+            "ios_simulator.swipe_unsupported",
+            "Swipe drag gesture is not supported by the macOS osascript input driver.",
+            http_status=501,
         )
-        rc, _out, err = self._run_osascript(script)
-        if rc != 0:
-            raise self._unavailable(err or "swipe_requires_accessibility")
-        return {
-            "ok": True,
-            "udid": udid,
-            "from": [sx, sy],
-            "to": [ex, ey],
-            "duration_ms": int(duration_ms),
-            "degraded": True,
-            "note": "Coordinate drag requires Accessibility CGEvent support; focused target window.",
-        }
 
     def type_text(self, udid: str, text: str, *, submit: bool = False) -> dict[str, Any]:
         # Copy via simctl first so text transfer still works when GUI pasting lacks TCC permission.
@@ -657,7 +641,7 @@ class XcrunSimctlBackend:
                 argv,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 shell=False,
                 start_new_session=True,
                 env=sanitized_subprocess_env(),
@@ -667,30 +651,37 @@ class XcrunSimctlBackend:
         return proc, argv
 
     def stop_recording(self, proc: subprocess.Popen[bytes], *, timeout_s: float = 10.0) -> None:
-        if proc.poll() is not None:
-            return
-        # SIGINT lets simctl finalize the MP4 container headers cleanly.
         try:
-            os.killpg(proc.pid, signal.SIGINT)
-        except OSError:
-            pass
-        try:
-            proc.wait(timeout=timeout_s)
-            return
-        except subprocess.TimeoutExpired:
-            pass
-        for sig in (signal.SIGTERM, signal.SIGKILL):
             if proc.poll() is not None:
                 return
+            # SIGINT lets simctl finalize the MP4 container headers cleanly.
             try:
-                os.killpg(proc.pid, sig)
+                os.killpg(proc.pid, signal.SIGINT)
             except OSError:
-                return
+                pass
             try:
-                proc.wait(timeout=2.0)
+                proc.wait(timeout=timeout_s)
                 return
             except subprocess.TimeoutExpired:
-                continue
+                pass
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                if proc.poll() is not None:
+                    return
+                try:
+                    os.killpg(proc.pid, sig)
+                except OSError:
+                    return
+                try:
+                    proc.wait(timeout=2.0)
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if proc.stderr is not None:
+                try:
+                    proc.stderr.close()
+                except OSError:
+                    pass
 
     def set_appearance(self, udid: str, appearance: str) -> None:
         if not is_valid_udid(udid):

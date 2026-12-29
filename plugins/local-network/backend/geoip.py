@@ -20,12 +20,7 @@ _MAX_DECODE_DEPTH = 32
 
 
 def _default_candidates() -> tuple[str, ...]:
-    home = os.path.expanduser("~")
     return (
-        os.path.join(home, ".config", "clash", "Country.mmdb"),
-        os.path.join(home, ".config", "mihomo", "Country.mmdb"),
-        os.path.join(home, ".config", "sing-box", "Country.mmdb"),
-        os.path.join(home, "Library", "Application Support", "clash", "Country.mmdb"),
         "/usr/local/share/GeoIP/GeoLite2-Country.mmdb",
         "/opt/homebrew/share/GeoIP/GeoLite2-Country.mmdb",
         "/usr/share/GeoIP/GeoLite2-Country.mmdb",

@@ -21,9 +21,64 @@ from .exporter_worker import ExporterWorker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+_HANDLER_TIMEOUT_S = 15
+_PARENT_WATCH_INTERVAL_S = 0.5
+
+
+class _OtlpPluginServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+
+def _parse_positive_pid(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned.isdigit():
+        return None
+    val = int(cleaned)
+    return val if val > 1 else None
+
+
+def _pid_is_dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError):
+        return False
+    return False
+
+
+def _start_parent_watcher(
+    stop_event: threading.Event,
+    on_parent_gone: Any,
+    *,
+    expected_parent_pid: int | None = None,
+) -> threading.Thread:
+    initial_ppid = os.getppid()
+    watch_pid = expected_parent_pid if expected_parent_pid is not None else initial_ppid
+
+    def _watch() -> None:
+        while not stop_event.is_set():
+            current_ppid = os.getppid()
+            if (
+                initial_ppid <= 1
+                or current_ppid != initial_ppid
+                or (watch_pid > 1 and _pid_is_dead(watch_pid))
+            ):
+                on_parent_gone()
+                return
+            stop_event.wait(_PARENT_WATCH_INTERVAL_S)
+
+    thread = threading.Thread(target=_watch, name="ops-otlp-parent-watch", daemon=True)
+    thread.start()
+    return thread
+
 
 def _make_handler(worker: ExporterWorker, proxy_token: str) -> type[BaseHTTPRequestHandler]:
     class _Handler(BaseHTTPRequestHandler):
+        timeout = _HANDLER_TIMEOUT_S
+
         def log_message(self, format: str, *args: Any) -> None:
             return
 
@@ -88,21 +143,40 @@ def main() -> int:
     worker = ExporterWorker(data_dir=data_dir, plugin_version=plugin_version)
     worker.start()
 
-    server = ThreadingHTTPServer((host, port), _make_handler(worker, proxy_token))
+    server = _OtlpPluginServer((host, port), _make_handler(worker, proxy_token))
     actual_port = int(server.server_address[1])
     port_file = os.environ.get("PLUGIN_PORT_FILE", "").strip()
     if port_file:
         Path(port_file).write_text(json.dumps({"port": actual_port}), encoding="utf-8")
     print(json.dumps({"event": "ready", "port": actual_port}), flush=True)
 
-    def _handle_signal(_signum: int, _frame: Any) -> None:
+    stop_event = threading.Event()
+    shutdown_lock = threading.Lock()
+    shutdown_started = False
+
+    def _request_shutdown() -> None:
+        nonlocal shutdown_started
+        with shutdown_lock:
+            if shutdown_started:
+                return
+            shutdown_started = True
+        stop_event.set()
         threading.Thread(target=server.shutdown, daemon=True).start()
+
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        _request_shutdown()
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    _start_parent_watcher(
+        stop_event,
+        _request_shutdown,
+        expected_parent_pid=_parse_positive_pid(os.environ.get("PLUGIN_PARENT_PID")),
+    )
     try:
-        server.serve_forever()
+        server.serve_forever(poll_interval=0.2)
     finally:
+        stop_event.set()
         worker.stop()
         server.server_close()
     return 0

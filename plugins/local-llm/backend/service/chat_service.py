@@ -8,6 +8,7 @@ import logging
 import os
 import queue
 import re
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -289,7 +290,8 @@ class Answer:
                 except queue.Full:
                     continue
 
-        threading.Thread(target=pump, name="local-llm-chat-stream", daemon=True).start()
+        pump_thread = threading.Thread(target=pump, name="local-llm-chat-stream", daemon=True)
+        pump_thread.start()
         state, tail, done = "cancelled", b"", False
         try:
             yield b"data: " + json.dumps({"route": self._route}).encode() + b"\n\n"
@@ -310,8 +312,34 @@ class Answer:
                 yield b"\n\n" + _TRUNCATED
         finally:
             closed.set()
+            # Shut down the underlying socket first so a blocked read1() releases BufferedReader before close().
+            if _shutdown_response_socket(self._response):
+                pump_thread.join(timeout=0.5)
             self._response.close()
             self._service._settle(self._message_id, state)
+
+
+def _shutdown_response_socket(response: object) -> bool:
+    """Wake any thread blocked in read1() by shutting down the raw socket."""
+    seen: set[int] = set()
+    current: object = response
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        shutdown = getattr(current, "shutdown", None)
+        if callable(shutdown):
+            try:
+                shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            return True
+        for attr in ("_sock", "raw", "fp"):
+            nxt = getattr(current, attr, None)
+            if nxt is not None and id(nxt) not in seen:
+                current = nxt
+                break
+        else:
+            break
+    return False
 
 
 def _number(body: dict, name: str, low: float, high: float, *, whole: bool = False):

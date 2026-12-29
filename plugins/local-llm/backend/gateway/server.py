@@ -7,6 +7,7 @@ import http.client
 import json
 import logging
 import secrets
+import select
 import socket
 import threading
 import time
@@ -315,6 +316,8 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 self._relay(response, payload, target, repeat.get("client_request_id"))
             finally:
+                if self._gone:
+                    _shutdown_response_socket(response)
                 response.close()
         finally:
             admission.settle(receipt, self._outcome)
@@ -418,6 +421,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._status = response.status
         tail, done = b"", False
+        stream_done = threading.Event()
+        client_gone = threading.Event()
+        watcher = self._watch_client_disconnect(response, stream_done, client_gone)
         try:
             self.send_response(response.status)
             self.send_header("Content-Type", response.headers.get("Content-Type", "text/event-stream"))
@@ -442,11 +448,51 @@ class _Handler(BaseHTTPRequestHandler):
             # The client left; the model had accepted the request.
             self._gone, self._outcome = True, "accepted"
             return
+        finally:
+            stream_done.set()
+            if watcher is not None:
+                watcher.join(timeout=0.5)
+        if client_gone.is_set():
+            self._gone, self._outcome = True, "accepted"
+            return
         if done:
             self._outcome = "completed"
             return
         self._error = "provider.stream_truncated"
         self._audit(target.wire, self._error, client_request_id, outcome="failed")
+
+    def _watch_client_disconnect(
+        self,
+        response: http.client.HTTPResponse,
+        stream_done: threading.Event,
+        client_gone: threading.Event,
+    ) -> threading.Thread | None:
+        """Detect client EOF while blocked in upstream read1() and abort the upstream socket."""
+        client_sock = getattr(self, "connection", None)
+        if client_sock is None or not hasattr(client_sock, "fileno") or not hasattr(client_sock, "recv"):
+            return None
+
+        def _watch() -> None:
+            while not stream_done.is_set():
+                try:
+                    readable, _, errored = select.select([client_sock], [], [client_sock], 0.2)
+                except (OSError, TypeError, ValueError):
+                    return
+                if not readable and not errored:
+                    continue
+                try:
+                    peek = client_sock.recv(1, socket.MSG_PEEK)
+                except OSError:
+                    peek = b""
+                if not peek:
+                    client_gone.set()
+                    _shutdown_response_socket(response)
+                    return
+                stream_done.wait(0.2)
+
+        thread = threading.Thread(target=_watch, name="local-llm-gateway-disconnect-watch", daemon=True)
+        thread.start()
+        return thread
 
     def _journal(self, path: str) -> None:
         """Numbers about the request, never its content."""
@@ -483,3 +529,26 @@ class _Handler(BaseHTTPRequestHandler):
                 elapsed,
                 self._request_id,
             )
+
+
+def _shutdown_response_socket(response: object) -> bool:
+    """Wake any thread blocked in read1() by shutting down the raw socket."""
+    seen: set[int] = set()
+    current: object = response
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        shutdown = getattr(current, "shutdown", None)
+        if callable(shutdown):
+            try:
+                shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            return True
+        for attr in ("_sock", "raw", "fp"):
+            nxt = getattr(current, attr, None)
+            if nxt is not None and id(nxt) not in seen:
+                current = nxt
+                break
+        else:
+            break
+    return False

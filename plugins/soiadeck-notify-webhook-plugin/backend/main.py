@@ -21,6 +21,54 @@ from delivery import WebhookDispatcher
 from sanitizer import sanitize_outbound_payload
 
 MAX_REQUEST_BODY_BYTES = 65536
+_HANDLER_TIMEOUT_S = 15
+_PARENT_WATCH_INTERVAL_S = 0.5
+
+
+def _parse_positive_pid(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned.isdigit():
+        return None
+    val = int(cleaned)
+    return val if val > 1 else None
+
+
+def _pid_is_dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OSError):
+        return False
+    return False
+
+
+def _start_parent_watcher(
+    stop_event: threading.Event,
+    on_parent_gone: Any,
+    *,
+    expected_parent_pid: int | None = None,
+) -> threading.Thread:
+    initial_ppid = os.getppid()
+    watch_pid = expected_parent_pid if expected_parent_pid is not None else initial_ppid
+
+    def _watch() -> None:
+        while not stop_event.is_set():
+            current_ppid = os.getppid()
+            if (
+                initial_ppid <= 1
+                or current_ppid != initial_ppid
+                or (watch_pid > 1 and _pid_is_dead(watch_pid))
+            ):
+                on_parent_gone()
+                return
+            stop_event.wait(_PARENT_WATCH_INTERVAL_S)
+
+    thread = threading.Thread(target=_watch, name="webhook-notify-parent-watch", daemon=True)
+    thread.start()
+    return thread
 
 
 def write_port_file_atomic(port_file_path: str, port: int) -> None:
@@ -72,6 +120,7 @@ class WebhookRequestHandler(BaseHTTPRequestHandler):
     """Authenticated local-only HTTP handler for health, config, status, and dispatch."""
 
     protocol_version = "HTTP/1.1"
+    timeout = _HANDLER_TIMEOUT_S
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -204,14 +253,33 @@ def main() -> int:
     sys.stderr.write(f"[INFO] soiadeck-notify-webhook-plugin: server ready port={actual_port}\n")
     sys.stderr.flush()
 
-    def _shutdown(_signum: int, _frame: Any) -> None:
+    stop_event = threading.Event()
+    shutdown_lock = threading.Lock()
+    shutdown_started = False
+
+    def _request_shutdown() -> None:
+        nonlocal shutdown_started
+        with shutdown_lock:
+            if shutdown_started:
+                return
+            shutdown_started = True
+        stop_event.set()
         threading.Thread(target=server.shutdown, daemon=True).start()
+
+    def _shutdown(_signum: int, _frame: Any) -> None:
+        _request_shutdown()
 
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
+    _start_parent_watcher(
+        stop_event,
+        _request_shutdown,
+        expected_parent_pid=_parse_positive_pid(os.environ.get("PLUGIN_PARENT_PID")),
+    )
     try:
         server.serve_forever(poll_interval=0.2)
     finally:
+        stop_event.set()
         dispatcher.stop()
         server.server_close()
     return 0

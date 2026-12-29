@@ -342,6 +342,69 @@ class TestSessionsAndHttp(unittest.TestCase):
         self.assertFalse(result_holder["res"]["isError"])
         self.assertEqual(self.notifications.sink.active, {})
 
+    def test_concurrent_start_recording_rejects_second_caller_without_orphan(self) -> None:
+        from backend.errors import SimulatorError
+
+        self._req("POST", "/api/plugins/ios-simulator/sessions/s-rec-race/device", {"action": "boot", "udid": UDID_A})
+        entered = threading.Event()
+        proceed = threading.Event()
+        orig_start = self.backend.start_recording
+        spawn_count = 0
+
+        def _slow_start(udid: str, output_path: Path):
+            nonlocal spawn_count
+            spawn_count += 1
+            entered.set()
+            proceed.wait(timeout=3.0)
+            return orig_start(udid, output_path)
+
+        self.backend.start_recording = _slow_start  # type: ignore[method-assign]
+        results: list[tuple[str, object]] = []
+
+        def _caller(tag: str) -> None:
+            try:
+                res = self.manager.start_recording("s-rec-race")
+                results.append((tag, res))
+            except SimulatorError as exc:
+                results.append((tag, exc))
+
+        t1 = threading.Thread(target=_caller, args=("first",))
+        t1.start()
+        self.assertTrue(entered.wait(timeout=2.0))
+        _caller("second")
+        proceed.set()
+        t1.join(timeout=3.0)
+        self.assertFalse(t1.is_alive())
+        self.assertEqual(spawn_count, 1)
+        by_tag = dict(results)
+        self.assertIsInstance(by_tag["first"], dict)
+        self.assertIsInstance(by_tag["second"], SimulatorError)
+        self.assertEqual(by_tag["second"].code, "ios_simulator.recording_active")
+        self.manager.stop_recording("s-rec-race")
+
+    def test_simctl_start_recording_uses_devnull_stderr_and_macos_swipe_unsupported(self) -> None:
+        import subprocess
+        from unittest import mock
+        from backend.errors import SimulatorError
+        from backend.simctl_driver import MacosSimulatorInputDriver, XcrunSimctlBackend
+
+        backend = XcrunSimctlBackend()
+        fake_proc = mock.MagicMock()
+        fake_proc.pid = 12345
+        with (
+            mock.patch.object(backend, "_xcrun_path", return_value="/usr/bin/xcrun"),
+            mock.patch("backend.simctl_driver.subprocess.Popen", return_value=fake_proc) as popen_mock,
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            backend.start_recording(UDID_A, Path(tmp) / "out.mp4")
+            self.assertEqual(popen_mock.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+        driver = MacosSimulatorInputDriver(self.backend)
+        with self.assertRaises(SimulatorError) as ctx:
+            driver.swipe(UDID_A, 0.2, 0.8, 0.2, 0.2, 250)
+        self.assertEqual(ctx.exception.code, "ios_simulator.swipe_unsupported")
+        self.assertEqual(ctx.exception.http_status, 501)
+
 
 if __name__ == "__main__":
     unittest.main()
