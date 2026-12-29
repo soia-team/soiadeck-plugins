@@ -41,6 +41,8 @@ class DownloaderAdapter:
                 mode = "ab"
             else:
                 have = 0
+            if stopping.is_set():
+                return False
             fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_APPEND if mode == "ab" else os.O_TRUNC), 0o644)
             with os.fdopen(fd, mode) as fh:
                 while True:
@@ -49,7 +51,11 @@ class DownloaderAdapter:
                     chunk = r.read(MARKET_CHUNK)
                     if not chunk:
                         break
+                    # Discard bytes arriving after hand-over so the next process owns the partial file.
+                    if stopping.is_set():
+                        return False
                     fh.write(chunk)
+                    fh.flush()
         return True
 
     def aria2c(self, url, destdir, name, stopping):

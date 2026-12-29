@@ -98,6 +98,15 @@ def read_listening_ports(*, timeout: float = 20.0) -> dict:
     return _parse_lsof(out)
 
 
+class _InFlightProbe:
+    __slots__ = ("event", "result", "error")
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: dict | None = None
+        self.error: BaseException | None = None
+
+
 class TcpSnapshot:
     """Shares one recent port listing between callers; a forced read always looks again."""
 
@@ -105,18 +114,53 @@ class TcpSnapshot:
         self._lock = threading.Lock()
         self._last: dict | None = None
         self._last_mono: float = float("-inf")
+        self._in_flight: _InFlightProbe | None = None
+        self._gen: int = 0
 
     def read(self, force: bool = False) -> dict:
-        with self._lock:
-            if not force and self._last is not None and (time.monotonic() - self._last_mono) < TCP_SNAPSHOT_TTL:
-                return dict(self._last)
-        # Run lsof outside self._lock so concurrent readers never stall for up to 20s.
-        fresh = _probe_tcp()
-        fresh_mono = time.monotonic()
+        start_gen: int | None = None
+        while True:
+            with self._lock:
+                if (
+                    not force
+                    and self._last is not None
+                    and (time.monotonic() - self._last_mono) < TCP_SNAPSHOT_TTL
+                ):
+                    return dict(self._last)
+                if force and start_gen is not None and self._gen > start_gen and self._last is not None:
+                    return dict(self._last)
+                flight = self._in_flight
+                if flight is not None:
+                    if force and start_gen is None:
+                        start_gen = self._gen
+                else:
+                    flight = _InFlightProbe()
+                    self._in_flight = flight
+                    break
+            # Coalesce concurrent cold/stale reads behind the single in-flight probe without holding self._lock.
+            flight.event.wait()
+            if flight.error is not None:
+                raise flight.error
+            if flight.result is not None:
+                return dict(flight.result)
+        # Run lsof outside self._lock so concurrent cached readers never stall for up to 20s.
+        try:
+            fresh = _probe_tcp()
+            fresh_mono = time.monotonic()
+        except BaseException as exc:
+            with self._lock:
+                flight.error = exc
+                self._in_flight = None
+                flight.event.set()
+            raise
         with self._lock:
             if fresh_mono >= self._last_mono:
                 self._last = fresh
                 self._last_mono = fresh_mono
+            self._gen += 1
+            flight.result = fresh
+            self._in_flight = None
+            flight.event.set()
             return dict(self._last)
 
 

@@ -247,7 +247,7 @@ class TestManifestAndHygiene(unittest.TestCase):
             "const start = raw.indexOf('export type PanelBridgeMessage =');\n"
             "const end = raw.indexOf('function emitOpenSession(');\n"
             "const snippet = raw.slice(start, end);\n"
-            "const js = stripTypeScriptTypes(snippet, { mode: 'transform' });\n"
+            "const js = stripTypeScriptTypes(snippet);\n"
             "const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));\n"
             "const validPayload = { kind: 'annotation', source: 'ios-simulator', sessionId: 'sess-1', "
             "deviceUdid: 'u1', deviceName: 'iPhone', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAAA' };\n"
