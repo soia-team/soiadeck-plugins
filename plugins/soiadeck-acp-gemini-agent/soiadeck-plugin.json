@@ -42,7 +42,7 @@
       "resource_id": "soiadeck-acp-gemini-agent.gemini",
       "agent_id": "gemini",
       "manifest_path": "agents/gemini/agent-manifest.json",
-      "manifest_sha256": "2a2fc51af1ed3eb2bd7354e717a7f0cec6c1f5e0754fb8cd0147ff9589f1c4b9",
+      "manifest_sha256": "f0e054fcac80063e49d252df71bce2284b50a4c224492a6d8d719bd7a8d64519",
       "extensions": [
         {
           "path": "ipc_worker.py",
