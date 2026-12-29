@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "namespace": "browser-host",
+  "args": {
+    "browser-host.attach.error": [
+      "reason"
+    ],
+    "browser-host.preview.frame_meta": [
+      "seq",
+      "size"
+    ],
+    "browser-host.runtime.counts": [
+      "sessions",
+      "tabs"
+    ],
+    "browser-host.runtime.version": [
+      "version"
+    ]
+  }
+}

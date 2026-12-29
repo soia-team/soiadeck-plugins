@@ -1,0 +1,24 @@
+{
+  "name": "@soiadeck/plugin-browser-host-web",
+  "private": true,
+  "version": "0.1.6",
+  "type": "module",
+  "description": "Web panel for the browser-host plugin: managed tabs, live screenshot preview, composer attach and takeover control",
+  "peerDependencies": {
+    "@stylexjs/stylex": "0.19.2",
+    "react": "^19.2.0"
+  },
+  "dependencies": {
+    "@soiadeck/client-sdk-ts": "workspace:*",
+    "@soiadeck/i18n-ts": "workspace:*",
+    "@soiadeck/plugin-api-ts": "workspace:*",
+    "@soiadeck/ui-system-ts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "vite": "^8.2.2"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "namespace": "browser-host",
+  "locale": "zh-CN",
+  "messages": {
+    "browser-host.error.cdp_failed": "浏览器调试命令执行失败，请刷新重试。",
+    "browser-host.error.cdp_timeout": "浏览器调试命令超时，请稍后重试。",
+    "browser-host.error.invalid_input": "请求参数不合法，请检查后重试。",
+    "browser-host.error.navigation_failed": "页面导航失败，请检查地址后重试。",
+    "browser-host.error.runtime_incompatible": "当前浏览器运行时不支持匿名管道调试。",
+    "browser-host.error.runtime_not_found": "未检测到可用的 Chromium 浏览器运行时。",
+    "browser-host.error.takeover_required": "请先发起人工接管后再执行操作。",
+    "browser-host.error.url_blocked": "目标地址被安全策略拦截。"
+  }
+}

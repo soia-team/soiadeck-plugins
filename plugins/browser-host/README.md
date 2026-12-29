@@ -10,8 +10,8 @@ SoiaDeck 官方作业台受管浏览器插件核心（`runtime: "subprocess"`）
 | `category` | `tools` |
 | `version`（源码 / 已发版最新） | `0.1.6` / `0.1.5`（`registry.json` 已上架 `0.1.0`–`0.1.5`） |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
-| `host_api` / `api_version` | `>=0.18.0 <1.0.0` / `soiadeck.plugin/v2` |
-| `entrypoints` | `backend`: `backend/main.py`；`web`: `""`（无独立 Web 包） |
+| `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
+| `entrypoints` | `backend`: `backend/main.py`；`web`: `web/dist/index.js`（独立 `PluginFrame` Web 面板） |
 | `storage.namespace` / `blob_classes` | `browser-host` / `profiles`, `downloads` |
 | `display_name_key` | `plugins.browser_host.title` |
 | `description_key` | `plugins.browser_host.description` |

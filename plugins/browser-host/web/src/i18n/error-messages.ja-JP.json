@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "namespace": "browser-host",
+  "locale": "ja-JP",
+  "messages": {
+    "browser-host.error.cdp_failed": "ブラウザデバッグコマンドに失敗しました。更新して再試行してください。",
+    "browser-host.error.cdp_timeout": "ブラウザデバッグコマンドがタイムアウトしました。後ほど再試行してください。",
+    "browser-host.error.invalid_input": "リクエストパラメーターが不正です。内容を確認して再試行してください。",
+    "browser-host.error.navigation_failed": "ページ遷移に失敗しました。URL を確認して再試行してください。",
+    "browser-host.error.runtime_incompatible": "現在のブラウザランタイムは匿名パイプデバッグに対応していません。",
+    "browser-host.error.runtime_not_found": "利用可能な Chromium ブラウザランタイムが見つかりませんでした。",
+    "browser-host.error.takeover_required": "この操作を行う前に手動引き継ぎを開始してください。",
+    "browser-host.error.url_blocked": "対象 URL はセキュリティポリシーによりブロックされました。"
+  }
+}

@@ -4,7 +4,8 @@
   "kind": "product",
   "version": "0.1.6",
   "api_version": "soiadeck.plugin/v2",
-  "host_api": ">=0.18.0 <1.0.0",
+  "host_api": ">=0.20.0 <1.0.0",
+  "web_protocol": 1,
   "display_name_key": "plugins.browser_host.title",
   "description_key": "plugins.browser_host.description",
   "category": "tools",
@@ -418,7 +419,7 @@
   },
   "entrypoints": {
     "backend": "backend/main.py",
-    "web": ""
+    "web": "web/dist/index.js"
   },
   "children": [],
   "contributions": [

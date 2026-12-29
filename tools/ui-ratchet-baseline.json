@@ -6,6 +6,11 @@
     "hex_colors"
   ],
   "plugins": {
+    "browser-host": {
+      "raw_controls": 0,
+      "inline_styles": 0,
+      "hex_colors": 0
+    },
     "ios-simulator": {
       "raw_controls": 22,
       "inline_styles": 1,
