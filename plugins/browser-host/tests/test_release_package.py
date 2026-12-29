@@ -34,7 +34,7 @@ def _resolve_package_source_dir(tmp_path: Path) -> tuple[Path, bool]:
     if (_PLUGIN_DIR / "web" / "dist" / web_bundle.BUILD_INFO).is_file():
         return _PLUGIN_DIR, False
     web_bundle.released_dist_digests(_PLUGIN_DIR)
-    staged = tmp_path / "plugin-stage"
+    staged = tmp_path / _PLUGIN_DIR.name
     shutil.copytree(
         _PLUGIN_DIR,
         staged,
