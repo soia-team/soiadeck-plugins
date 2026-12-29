@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import http.client
+import json
 from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -15,11 +18,13 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 from backend.browser_engine import BrowserEngine
 from backend.chromium_discovery import discover_compatible_chromium
-from backend.engine_adapters import EngineBrowserPageAdapter
+from backend.engine_adapters import BrowserEngineCdpTransport, EngineBrowserPageAdapter
 from backend.errors import BrowserEngineError
+from backend.main import _UnifiedServer, _make_handler
 from backend.mcp_errors import BrowserToolError
 from backend.mcp_tools import InMemoryStubPageEngine
 from backend.mcp_takeover_service import P13BrowserService
+from backend.session_runtime.http_server import BrowserHostP14Runtime
 from backend.takeover_notifications import InMemoryNotificationSink
 from backend.takeover_state import detect_sensitive_reason, is_multiline_element, sanitize_element_for_agent
 
@@ -91,6 +96,10 @@ _HTML_PAGES = {
       <input name="answer" placeholder="Code" />
       <button type="submit">Verify</button>
     </form></body></html>""",
+    "/click-loop": """<!doctype html><html><head><title>Click Loop</title></head><body>
+    <button id="inc" type="button" onclick="window.__clicks=(window.__clicks||0)+1;document.getElementById('cnt').textContent='clicks:'+window.__clicks;">Increment</button>
+    <p id="cnt">clicks:0</p>
+    </body></html>""",
 }
 
 
@@ -353,6 +362,75 @@ class FormSubmitStubContractTests(unittest.TestCase):
         self.assertEqual(service.takeover.snapshot_state(sid)["state"], "awaiting_human")
         self.assertEqual(len(sink.active), 1)
 
+    def test_submit_outcome_ignores_unrelated_noise_when_submit_not_fired(self) -> None:
+        from types import SimpleNamespace
+
+        cases = [
+            # Form input with submit_fired=False ignores DOM changes and network traffic.
+            (True, False, 10, 10, [("Other", "http://127.0.0.1:9000/favicon.ico")], "no_effect", False),
+            (True, False, 10, 11, [("Fetch", "http://127.0.0.1:9000/api/poll")], "no_effect", False),
+            # Form input with submit_fired=True still reports DOM changes.
+            (True, True, 10, 11, [], "page_changed", True),
+            # Non-form input ignores favicon noise but reports real fetch activity.
+            (False, False, 10, 10, [("Other", "http://127.0.0.1:9000/favicon.ico")], "no_effect", False),
+            (False, False, 10, 10, [("Fetch", "http://127.0.0.1:9000/api/search")], "page_changed", True),
+        ]
+        for has_form, submit_fired, body_before, body_after, extra_net, expected_outcome, expected_changed in cases:
+            net_rows: list[dict[str, str]] = [{"resource_type": "Document", "url": "http://127.0.0.1:9000/page"}]
+            probe_calls = [0]
+            tab = SimpleNamespace(tab_id="t1", chat_session_id="s1", cdp_session_id="c1", current_url="http://127.0.0.1:9000/page")
+
+            class _FakeEngine:
+                def call_cdp(self, *_args: object, **_kwargs: object) -> dict[str, object]:
+                    return {}
+
+                def get_network_requests(self, *_args: object, **_kwargs: object) -> list[dict[str, str]]:
+                    return list(net_rows)
+
+            adapter = EngineBrowserPageAdapter(_FakeEngine())  # type: ignore[arg-type]
+            adapter._tab_for_session_page = lambda _s, _p, _t=tab: _t  # type: ignore[method-assign]
+            adapter._resolve_ref_coords = lambda _t, _r: (10.0, 10.0)  # type: ignore[method-assign]
+            adapter._disarm_submit_probe = lambda _t: None  # type: ignore[method-assign]
+
+            def _probe(_t: object, _r: str, *, arm: bool) -> dict[str, object]:
+                if arm:
+                    return {
+                        "url": "http://127.0.0.1:9000/page",
+                        "title": "Test",
+                        "time_origin": 1.0,
+                        "body_len": body_before,
+                        "body_hash": body_before,
+                        "el_len": 0,
+                        "el_hash": 0,
+                        "multiline": False,
+                        "has_form": has_form,
+                        "submit_fired": False,
+                        "default_prevented": False,
+                    }
+                probe_calls[0] += 1
+                if probe_calls[0] == 1:
+                    for rtype, url in extra_net:
+                        net_rows.append({"resource_type": rtype, "url": url})
+                return {
+                    "url": "http://127.0.0.1:9000/page",
+                    "title": "Test",
+                    "time_origin": 1.0,
+                    "body_len": body_after,
+                    "body_hash": body_after,
+                    "el_len": 1,
+                    "el_hash": 1,
+                    "multiline": False,
+                    "has_form": has_form,
+                    "submit_fired": submit_fired,
+                    "default_prevented": submit_fired,
+                }
+
+            adapter._probe_submit_state = _probe  # type: ignore[method-assign]
+            res = adapter.type_ref("s1", "t1", ref="e1", text="x", submit=True)
+            self.assertEqual(res["outcome"], expected_outcome, (has_form, submit_fired, extra_net))
+            self.assertEqual(res["changed"], expected_changed, (has_form, submit_fired, extra_net))
+            self.assertFalse(res["submitted"])
+
 
 class FormSubmitRealBrowserTests(unittest.TestCase):
     """End-to-end form submit tests against a local isolated HTTP server in headless Chromium."""
@@ -579,6 +657,165 @@ class FormSubmitRealBrowserTests(unittest.TestCase):
                 self.assertEqual(self.hits.get("/done", 0), 0)
             finally:
                 self._close_page(sid, pid)
+
+    def test_localhost_exemption_real_button_click_and_control_handback_loop(self) -> None:
+        sid = "e2e-exempt-click"
+        proxy_token = "loop-test-token"
+        transport = BrowserEngineCdpTransport(self.engine)
+        # Use an isolated service so handback profile tainting does not disable browser_evaluate for sibling tests.
+        local_sink = InMemoryNotificationSink()
+        local_service = P13BrowserService(engine=self.adapter, notification_sink=local_sink)
+
+        def _exemption_handler(
+            *,
+            session_id: str,
+            action: str,
+            url: str | None = None,
+            host: str | None = None,
+            port: int | None = None,
+            protected_ports: tuple[int, ...] = (),
+        ) -> dict[str, object]:
+            if action == "grant":
+                chost, cport, origin = self.engine.grant_localhost_exemption(
+                    session_id,
+                    url=url,
+                    host=host,
+                    port=port,
+                    extra_protected_ports=protected_ports,
+                )
+                return {"ok": True, "action": "grant", "session_id": session_id, "host": chost, "port": cport, "origin": origin}
+            if url is None and host is None and port is None:
+                count = self.engine.revoke_session_exemptions(session_id)
+                return {"ok": True, "action": "revoke", "session_id": session_id, "revoked_count": count}
+            removed = self.engine.revoke_localhost_exemption(session_id, url=url, host=host, port=port)
+            return {"ok": True, "action": "revoke", "session_id": session_id, "revoked": removed}
+
+        p14 = BrowserHostP14Runtime(
+            transport,
+            data_dir=Path(self.tmpdir.name) / "p14-loop",
+            proxy_token=proxy_token,
+            navigate_handler=lambda s, act, u, w, h: transport.navigate_session(s, action=act, url=u, width=w, height=h),
+            exemption_handler=_exemption_handler,
+            security_policy=self.engine.policy,
+        )
+        server = _UnifiedServer(("127.0.0.1", 0), _make_handler(local_service, self.engine, p14, cdp_transport=transport), p14)
+        port = int(server.server_address[1])
+        st_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        st_thread.start()
+
+        def _post(path: str, payload: dict[str, object]) -> tuple[int, dict[str, object]]:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                raw = json.dumps(payload).encode("utf-8")
+                conn.request(
+                    "POST",
+                    path,
+                    body=raw,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Content-Length": str(len(raw)),
+                        "X-SoiaDeck-Proxy-Token": proxy_token,
+                    },
+                )
+                resp = conn.getresponse()
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+            finally:
+                conn.close()
+
+        pid = ""
+        try:
+            self.hits.clear()
+            blocked_st, blocked_body = _post(
+                f"/api/plugins/browser-host/sessions/{sid}/navigate",
+                {"action": "goto", "url": f"{self.base_url}/click-loop"},
+            )
+            self.assertEqual(blocked_st, 403)
+            self.assertEqual(blocked_body["code"], "browser.url_blocked")
+
+            grant_st, grant_body = _post(
+                f"/api/plugins/browser-host/sessions/{sid}/localhost-exemptions",
+                {"action": "grant", "url": self.base_url},
+            )
+            self.assertEqual(grant_st, 200)
+            self.assertEqual(grant_body["origin"], self.base_url)
+
+            opened = local_service.dispatcher.call_tool(sid, "browser_open", {"url": f"{self.base_url}/click-loop"})
+            self.assertFalse(opened["isError"], f"open failed: {opened}")
+            pid = opened["structuredContent"]["page_id"]
+
+            snap = local_service.dispatcher.call_tool(sid, "browser_snapshot", {"page_id": pid})
+            self.assertFalse(snap["isError"])
+            btn = next(el for el in snap["structuredContent"]["elements"] if el.get("role") == "button")
+            clicked = local_service.dispatcher.call_tool(sid, "browser_click", {"page_id": pid, "ref": btn["ref"]})
+            self.assertFalse(clicked["isError"], f"click failed: {clicked}")
+
+            cnt = local_service.dispatcher.call_tool(
+                sid,
+                "browser_evaluate",
+                {"page_id": pid, "expression": "document.getElementById('cnt').textContent"},
+            )
+            self.assertEqual(cnt["structuredContent"]["result"], "clicks:1")
+
+            started = time.monotonic()
+            takeover_res = local_service.dispatcher.call_tool(
+                sid,
+                "browser_request_human_takeover",
+                {"page_id": pid, "reason": "manual_review"},
+            )
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 2.0)
+            self.assertFalse(takeover_res["isError"])
+            self.assertEqual(takeover_res["structuredContent"]["status"], "awaiting_human")
+            self.assertFalse(takeover_res["structuredContent"]["waited"])
+            self.assertEqual(len(local_sink.active), 1)
+
+            for tool_name, args in (
+                ("browser_navigate", {"page_id": pid, "action": "reload"}),
+                ("browser_close", {"page_id": pid}),
+                ("browser_click", {"page_id": pid, "ref": btn["ref"]}),
+            ):
+                blocked = local_service.dispatcher.call_tool(sid, tool_name, args)
+                self.assertTrue(blocked["isError"], f"{tool_name} must be blocked while awaiting_human")
+                self.assertEqual(blocked["structuredContent"]["error"]["code"], "user_takeover")
+
+            hb_st, hb_body = _post(
+                f"/api/plugins/browser-host/sessions/{sid}/control",
+                {"action": "handback", "note": "verified"},
+            )
+            self.assertEqual(hb_st, 200)
+            self.assertEqual(hb_body["state"], "agent_active")
+            self.assertEqual(len(local_sink.active), 0)
+
+            nav_after = local_service.dispatcher.call_tool(
+                sid,
+                "browser_navigate",
+                {"page_id": pid, "url": f"{self.base_url}/done"},
+            )
+            self.assertFalse(nav_after["isError"])
+            close_after = local_service.dispatcher.call_tool(sid, "browser_close", {"page_id": pid})
+            self.assertFalse(close_after["isError"])
+            pid = ""
+
+            rv_st, _ = _post(
+                f"/api/plugins/browser-host/sessions/{sid}/localhost-exemptions",
+                {"action": "revoke", "url": self.base_url},
+            )
+            self.assertEqual(rv_st, 200)
+            denied_st, _ = _post(
+                f"/api/plugins/browser-host/sessions/{sid}/navigate",
+                {"action": "goto", "url": f"{self.base_url}/click-loop"},
+            )
+            self.assertEqual(denied_st, 403)
+        finally:
+            if pid:
+                local_service.control(sid, action="handback")
+                local_service.dispatcher.call_tool(sid, "browser_close", {"page_id": pid})
+            local_service.close_session(sid)
+            local_service.stop()
+            server.shutdown()
+            server.server_close()
+            st_thread.join(timeout=2.0)
+            p14.close()
 
 
 if __name__ == "__main__":

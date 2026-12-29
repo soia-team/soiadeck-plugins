@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from .browser_engine import BrowserEngine, _TabState
 from .session_runtime.cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
@@ -150,6 +151,7 @@ _SUBMIT_DISARM_JS = """(() => {
 
 _SUBMIT_SETTLE_MAX_S = 1.5
 _SUBMIT_POLL_INTERVAL_S = 0.04
+_SUBMIT_NET_TYPES = frozenset({"document", "fetch", "xhr"})
 
 
 def _validate_viewport(width: int, height: int) -> tuple[int, int]:
@@ -692,7 +694,17 @@ class EngineBrowserPageAdapter:
             pass
 
     def _net_event_count(self, tab: _TabState) -> int:
-        return len(self._engine.get_network_requests(tab.chat_session_id, tab.tab_id, limit=200))
+        # Ignore favicon and static background subresources when inferring Enter submit effects.
+        rows = self._engine.get_network_requests(tab.chat_session_id, tab.tab_id, limit=200)
+        count = 0
+        for row in rows:
+            rtype = str(row.get("resource_type") or "").strip().lower()
+            if rtype not in _SUBMIT_NET_TYPES:
+                continue
+            if urlsplit(str(row.get("url") or "")).path.lower() == "/favicon.ico":
+                continue
+            count += 1
+        return count
 
     def type_ref(
         self,
@@ -723,6 +735,7 @@ class EngineBrowserPageAdapter:
             before_body = (before.get("body_len"), before.get("body_hash"))
             before_el = (before.get("el_len"), before.get("el_hash"))
             before_net = self._net_event_count(tab)
+            has_form = bool(before.get("has_form"))
             is_multiline = bool(before.get("multiline"))
 
             # Dispatch Enter strictly once; never retry form submission automatically.
@@ -767,6 +780,8 @@ class EngineBrowserPageAdapter:
                 after_origin = float(probe.get("time_origin") or before_origin)
                 after_body = (probe.get("body_len"), probe.get("body_hash"))
                 after_net = self._net_event_count(tab)
+                has_form = has_form or bool(probe.get("has_form"))
+                probe_submit_fired = bool(probe.get("submit_fired"))
                 navigated = (
                     after_url != before_url
                     or (before_origin > 0.0 and after_origin > 0.0 and after_origin != before_origin)
@@ -774,9 +789,10 @@ class EngineBrowserPageAdapter:
                 )
                 dom_changed = (after_body != before_body) or (after_title != before_title)
                 net_changed = after_net > before_net
+                relevant_change = (dom_changed or net_changed) if (probe_submit_fired or not has_form) else False
                 if navigated:
                     break
-                if dom_changed or net_changed or probe.get("submit_fired"):
+                if probe_submit_fired or relevant_change:
                     if settle_until is None:
                         settle_until = time.monotonic() + 0.25
                     elif time.monotonic() >= settle_until:
@@ -794,7 +810,8 @@ class EngineBrowserPageAdapter:
                     dom_changed = True
             submit_fired = bool(after.get("submit_fired")) if after else False
             default_prevented = bool(after.get("default_prevented")) if after else False
-            changed = navigated or dom_changed or net_changed
+            # Do not attribute unrelated DOM or network noise to Enter on a form that never fired submit.
+            changed = navigated or ((dom_changed or net_changed) and (submit_fired or not has_form))
             if navigated:
                 outcome = "navigated"
                 submitted = True

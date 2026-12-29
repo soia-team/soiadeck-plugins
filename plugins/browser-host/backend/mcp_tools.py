@@ -7,6 +7,7 @@ import base64
 from collections import deque
 from dataclasses import dataclass, field
 import json
+import math
 import re
 import struct
 import threading
@@ -17,6 +18,8 @@ import zlib
 from .mcp_errors import BrowserToolError
 from .takeover_state import (
     ControlState,
+    DEFAULT_TAKEOVER_WAIT_SECONDS,
+    MAX_TAKEOVER_WAIT_SECONDS,
     TakeoverStateMachine,
     build_sanitized_handback_summary,
     detect_sensitive_reason,
@@ -870,7 +873,12 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
         },
         {
             "name": "browser_request_human_takeover",
-            "description": "Pause automation, notify the user to take over (login/CAPTCHA/payment), and return a sanitized summary upon handback.",
+            "description": (
+                "Pause automation, enforce the human-takeover barrier, and notify the user "
+                "(login/CAPTCHA/payment). By default (timeout_seconds=0), returns immediately with "
+                "awaiting_human status and handback guidance; pass a short positive timeout_seconds "
+                f"(capped at {int(MAX_TAKEOVER_WAIT_SECONDS)}s) to wait briefly for handback."
+            ),
             "inputSchema": {
                 "type": "object",
                 "required": ["reason"],
@@ -878,7 +886,12 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
                     "page_id": {"type": "string"},
                     "reason": {"type": "string", "minLength": 1},
                     "prompt": {"type": "string"},
-                    "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": 1800, "default": 300},
+                    "timeout_seconds": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": MAX_TAKEOVER_WAIT_SECONDS,
+                        "default": DEFAULT_TAKEOVER_WAIT_SECONDS,
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -1478,7 +1491,55 @@ class McpToolDispatcher:
     def _handle_request_takeover(self, session_id: str, args: dict[str, Any]) -> dict[str, Any]:
         reason = self._require_str(args, "reason")
         page_id = args.get("page_id") if isinstance(args.get("page_id"), str) and args["page_id"].strip() else None
-        timeout_seconds = float(args.get("timeout_seconds", 300.0))
+        raw_timeout = args.get("timeout_seconds", DEFAULT_TAKEOVER_WAIT_SECONDS)
+        if isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)):
+            raise BrowserToolError(
+                "invalid_argument",
+                "Argument 'timeout_seconds' must be a non-negative number.",
+                details={"field": "timeout_seconds"},
+            )
+        timeout_val = float(raw_timeout)
+        if not math.isfinite(timeout_val) or timeout_val < 0.0:
+            raise BrowserToolError(
+                "invalid_argument",
+                "Argument 'timeout_seconds' must be a finite non-negative number.",
+                details={"field": "timeout_seconds"},
+            )
+        timeout_seconds = min(timeout_val, MAX_TAKEOVER_WAIT_SECONDS)
+
+        if timeout_seconds <= 0.0:
+            newly_entered = self._takeover.trigger_awaiting_human(
+                session_id,
+                reason=reason,
+                page_id=page_id,
+            )
+            if newly_entered and self._notifications is not None:
+                self._notifications.emit_takeover_required(session_id, reason=reason)
+            self._emit_session_state(session_id, page_id=page_id)
+            snap = self._takeover.snapshot_state(session_id)
+            state_value = str(snap["state"])
+            self._log("takeover_request_async", sid=session_id, reason=reason, state=state_value)
+            out = {
+                "status": state_value,
+                "state": state_value,
+                "session_id": session_id,
+                "page_id": page_id or snap.get("active_page_id"),
+                "reason": snap.get("reason") or reason,
+                "takeover_required": True,
+                "waited": False,
+                "timeout_seconds": 0.0,
+                "max_wait_seconds": MAX_TAKEOVER_WAIT_SECONDS,
+                "next_action": (
+                    "Wait for the user to finish and hand control back via /control (action=handback), "
+                    "or call browser_request_human_takeover with a short timeout_seconds (<=20s) to check. "
+                    "Do not call navigate, click, type, or close while awaiting_human or human_takeover is active."
+                ),
+            }
+            return {
+                "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}],
+                "structuredContent": out,
+                "isError": False,
+            }
 
         # Register the waiter before publishing state so an early handback cannot be missed.
         _newly_entered, waiter = self._takeover.begin_awaiting_human_wait(

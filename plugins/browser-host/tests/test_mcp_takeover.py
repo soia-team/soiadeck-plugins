@@ -18,9 +18,10 @@ if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
 from backend.mcp_errors import BrowserToolError
-from backend.mcp_tools import InMemoryStubPageEngine, encode_solid_png, read_png_dimensions
+from backend.mcp_tools import InMemoryStubPageEngine, encode_solid_png, phase1_tool_definitions, read_png_dimensions
 from backend.mcp_takeover_service import P13BrowserService
 from backend.takeover_notifications import InMemoryNotificationSink
+from backend.takeover_state import DEFAULT_TAKEOVER_WAIT_SECONDS, MAX_TAKEOVER_WAIT_SECONDS, TakeoverStateMachine
 
 
 def _rpc_roundtrip(proc: subprocess.Popen[str], msg: dict[str, object]) -> dict[str, object]:
@@ -399,6 +400,108 @@ class P13McpTakeoverTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 st.join(timeout=2.0)
+        finally:
+            service.stop()
+
+    def test_request_takeover_nonblocking_default_clamps_wait_and_preserves_barrier(self) -> None:
+        from unittest import mock
+
+        tool_defs = {t["name"]: t for t in phase1_tool_definitions()}
+        timeout_schema = tool_defs["browser_request_human_takeover"]["inputSchema"]["properties"]["timeout_seconds"]
+        self.assertEqual(timeout_schema["default"], DEFAULT_TAKEOVER_WAIT_SECONDS)
+        self.assertEqual(timeout_schema["minimum"], 0)
+        self.assertEqual(timeout_schema["maximum"], MAX_TAKEOVER_WAIT_SECONDS)
+
+        engine = InMemoryStubPageEngine()
+        sink = InMemoryNotificationSink()
+        service = P13BrowserService(engine=engine, notification_sink=sink, settle_timeout_s=0.1)
+        sid = "sess-nonblock-1"
+        try:
+            open_res = service.dispatcher.call_tool(sid, "browser_open", {"url": "https://example.test/app"})
+            page_id = open_res["structuredContent"]["page_id"]
+
+            # Omitting timeout_seconds returns awaiting_human immediately without clearing the barrier.
+            started = time.monotonic()
+            req = service.dispatcher.call_tool(
+                sid,
+                "browser_request_human_takeover",
+                {"page_id": page_id, "reason": "captcha"},
+            )
+            self.assertLess(time.monotonic() - started, 1.0)
+            self.assertFalse(req["isError"])
+            sc = req["structuredContent"]
+            self.assertEqual(sc["status"], "awaiting_human")
+            self.assertEqual(sc["state"], "awaiting_human")
+            self.assertEqual(sc["reason"], "captcha")
+            self.assertTrue(sc["takeover_required"])
+            self.assertFalse(sc["waited"])
+            self.assertEqual(sc["timeout_seconds"], 0.0)
+            self.assertIn("handback", sc["next_action"])
+            self.assertEqual(len(sink.active), 1)
+            self.assertEqual(service.takeover.snapshot_state(sid)["state"], "awaiting_human")
+
+            # Navigate, close, click, and snapshot stay blocked with user_takeover.
+            for tool_name, args in (
+                ("browser_navigate", {"page_id": page_id, "action": "reload"}),
+                ("browser_close", {"page_id": page_id}),
+                ("browser_click", {"page_id": page_id, "ref": "e1"}),
+                ("browser_snapshot", {"page_id": page_id}),
+            ):
+                blocked = service.dispatcher.call_tool(sid, tool_name, args)
+                self.assertTrue(blocked["isError"], f"{tool_name} must remain blocked")
+                self.assertEqual(blocked["structuredContent"]["error"]["code"], "user_takeover")
+
+            # Invalid timeout values fail closed with invalid_argument.
+            for bad_timeout in (True, -1.0, "5", float("inf"), float("nan")):
+                bad = service.dispatcher.call_tool(
+                    sid,
+                    "browser_request_human_takeover",
+                    {"page_id": page_id, "reason": "captcha", "timeout_seconds": bad_timeout},
+                )
+                self.assertTrue(bad["isError"])
+                self.assertEqual(bad["structuredContent"]["error"]["code"], "invalid_argument")
+
+            # Calling non-blocking takeover while already in human_takeover preserves human_takeover state.
+            service.control(sid, action="takeover", page_id=page_id)
+            keep = service.dispatcher.call_tool(
+                sid,
+                "browser_request_human_takeover",
+                {"page_id": page_id, "reason": "captcha", "timeout_seconds": 0},
+            )
+            self.assertFalse(keep["isError"])
+            self.assertEqual(keep["structuredContent"]["state"], "human_takeover")
+            self.assertEqual(service.takeover.snapshot_state(sid)["state"], "human_takeover")
+
+            # Handback resolves the notification and restores agent operations.
+            service.control(sid, action="handback", note="ready")
+            self.assertEqual(len(sink.active), 0)
+            after_hb = service.dispatcher.call_tool(sid, "browser_snapshot", {"page_id": page_id})
+            self.assertFalse(after_hb["isError"])
+
+            # Oversized explicit timeout is clamped to MAX_TAKEOVER_WAIT_SECONDS.
+            observed: list[float] = []
+
+            def _fake_wait(_sid: str, *, timeout_seconds: float = 0.0, waiter: object = None) -> tuple[str, str | None]:
+                observed.append(timeout_seconds)
+                if waiter is not None:
+                    service.takeover.release_handback_waiter(_sid, waiter)  # type: ignore[arg-type]
+                return "handed_back", "ok"
+
+            with mock.patch.object(service.takeover, "await_human_handback", side_effect=_fake_wait):
+                clamped_res = service.dispatcher.call_tool(
+                    sid,
+                    "browser_request_human_takeover",
+                    {"page_id": page_id, "reason": "login", "timeout_seconds": 300.0},
+                )
+            self.assertFalse(clamped_res["isError"])
+            self.assertEqual(observed, [MAX_TAKEOVER_WAIT_SECONDS])
+            service.control(sid, action="handback")
+
+            # Direct TakeoverStateMachine.await_human_handback default is non-blocking.
+            sm = TakeoverStateMachine()
+            sm.trigger_awaiting_human("sm-s1", reason="payment")
+            self.assertEqual(sm.await_human_handback("sm-s1"), ("awaiting_human", None))
+            self.assertEqual(sm.snapshot_state("sm-s1")["state"], "awaiting_human")
         finally:
             service.stop()
 
