@@ -1,9 +1,10 @@
 {
-  "source_digest": "sha256:e96d7b515df6c19ca20f400553ce307d17dba58a182d45a0c5466db079816f72",
-  "host_commit": "10ef193723ae8ab21505d67037559ad94153b23b",
+  "source_digest": "sha256:0bc42dd7a7f292b8539e72efcc71adafc54d28b480548a8e26f48f12c2634a2c",
+  "host_commit": "6f96a833a187fc45c9df17053395ed0eb4ef83d8",
+  "sdk_digest": "sha256:47cd3932cfc1982e1cbbcdc812b212ead4b6bdc07d5d22f3941e6eb42c3ad057",
   "files": {
     "THIRD_PARTY_LICENSES.txt": "0a9334dc769b267507eb8892add3b803de4aa5efcb6258f72bf44747d07174ca",
-    "index.css": "a9c471facdf1edb2866b5e74e8e4f596103dfcdfcf12ff2dfa4b51a1186712b5",
-    "index.js": "1db9640f441a791f3e62bc0a412009fbdb89d9c178f066fa40dca70130b96f36"
+    "index.css": "d7afbcff2f4c236c6c4efee2782239ff38611c16092fb56e9bdf3fe7d7a5db6c",
+    "index.js": "aaa59b7a2fa2de712e596db795140925a0c6f12dc38d6e6a8ad9ef9477623bcc"
   }
 }
