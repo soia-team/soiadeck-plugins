@@ -42,7 +42,7 @@
       "resource_id": "soiadeck-acp-opencode-agent.opencode",
       "agent_id": "opencode",
       "manifest_path": "agents/opencode/agent-manifest.json",
-      "manifest_sha256": "b40940cfa645816acb30f9de62e9580482e003a9e944ca804c5f13dfa5d76c82",
+      "manifest_sha256": "d4dfd1a3b5aae558520f7cfabbae9e7635e9522855b02a2773307ff8c3e378a7",
       "extensions": [
         {
           "path": "ipc_worker.py",

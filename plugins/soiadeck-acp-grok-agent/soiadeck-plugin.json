@@ -42,7 +42,7 @@
       "resource_id": "soiadeck-acp-grok-agent.grok",
       "agent_id": "grok",
       "manifest_path": "agents/grok/agent-manifest.json",
-      "manifest_sha256": "24d0f7e05571e15aff7370d851fd3da7bf1cbb319ba3b60a6f79075cc8399b9e",
+      "manifest_sha256": "2cc6af139e51737da0ffe6f5c5cc99250e35608271a68442fb1640b42af063bb",
       "extensions": [
         {
           "path": "ipc_worker.py",
