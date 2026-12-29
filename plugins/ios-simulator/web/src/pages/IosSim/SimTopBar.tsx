@@ -1,7 +1,9 @@
 import { useEffect } from "react";
+import { Badge, Button, IconButton, Spinner, StatusDot } from "@soiadeck/ui-system-ts";
 import * as stylex from "@stylexjs/stylex";
 import { iosSimStyles as styles } from "./iossim.stylex";
-import { CheckIcon, ChevronDownIcon } from "./SimIcons";
+import type { SimDisplayStatus } from "./sim-lifecycle";
+import { CheckIcon, ChevronDownIcon, RefreshIcon } from "./SimIcons";
 import type { PaneState, SimulatorDevice, ZoomLevel } from "./types";
 
 export const ZOOM_LEVELS: readonly ZoomLevel[] = ["fit", "50", "75", "100", "150"];
@@ -14,6 +16,8 @@ export interface SimTopBarLabels {
   readonly statusOn: string;
   readonly statusOff: string;
   readonly statusBusy: string;
+  readonly refreshLabel: string;
+  readonly badgeText: string;
   readonly zoomOut: string;
   readonly zoomFit: string;
   readonly zoomFitTitle: string;
@@ -24,7 +28,10 @@ export interface SimTopBarLabels {
 
 export interface SimTopBarProps {
   readonly paneState: PaneState;
+  readonly displayStatus: SimDisplayStatus;
   readonly loading?: boolean;
+  readonly refreshing?: boolean;
+  readonly powerBusy?: boolean;
   readonly sessionId: string;
   readonly devices: readonly SimulatorDevice[];
   readonly activeUdid: string | null;
@@ -36,12 +43,45 @@ export interface SimTopBarProps {
   readonly onToggleMenu: () => void;
   readonly onCloseMenu: () => void;
   readonly onSelectDevice: (udid: string) => void;
+  readonly onRefresh: () => void;
   readonly onZoomChange: (zoom: ZoomLevel) => void;
+}
+
+function isTransitionStatus(status: SimDisplayStatus): boolean {
+  return (
+    status === "loading" ||
+    status === "booting" ||
+    status === "shutting_down" ||
+    status === "restarting" ||
+    status === "refreshing" ||
+    status === "reconnecting" ||
+    status === "capturing" ||
+    status === "recording_starting" ||
+    status === "recording_stopping"
+  );
+}
+
+function badgeVariant(status: SimDisplayStatus): "neutral" | "blue" | "orange" | "red" | "green" {
+  if (status === "running") return "green";
+  if (status === "recording" || status === "fail" || status === "noxcode") return "red";
+  if (status === "busy" || status === "lost" || status === "nosim") return "orange";
+  if (isTransitionStatus(status)) return "blue";
+  return "neutral";
+}
+
+function dotVariant(status: SimDisplayStatus): "success" | "warning" | "error" | "neutral" {
+  if (status === "running") return "success";
+  if (status === "recording" || status === "fail" || status === "noxcode") return "error";
+  if (status === "busy" || status === "lost" || status === "nosim" || isTransitionStatus(status)) return "warning";
+  return "neutral";
 }
 
 export function SimTopBar({
   paneState,
+  displayStatus,
   loading = false,
+  refreshing = false,
+  powerBusy = false,
   sessionId,
   devices,
   activeUdid,
@@ -53,6 +93,7 @@ export function SimTopBar({
   onToggleMenu,
   onCloseMenu,
   onSelectDevice,
+  onRefresh,
   onZoomChange,
 }: SimTopBarProps) {
   useEffect(() => {
@@ -67,17 +108,19 @@ export function SimTopBar({
   const live = paneState === "ok";
   const emptyList = paneState === "noxcode" || paneState === "nosim";
   const selectorDisabled =
-    emptyList || paneState === "fail" || loading || devices.length === 0;
+    emptyList || paneState === "fail" || loading || powerBusy || devices.length === 0;
   const displayName = emptyList ? labels.noDevice : (activeName ?? labels.noDevice);
   const displayVersion = emptyList ? null : activeVersion;
   const zi = Math.max(0, ZOOM_LEVELS.indexOf(zoom));
+  const transitioning = isTransitionStatus(displayStatus);
 
   return (
     <div {...stylex.props(styles.topBar)} role="toolbar" aria-label={labels.toolbarLabel}>
       <span {...stylex.props(styles.menuWrap)}>
-        <button
-          type="button"
-          {...stylex.props(styles.deviceButton, menuOpen && styles.deviceButtonActive)}
+        <Button
+          size="sm"
+          variant="ghost"
+          xstyle={[styles.deviceButton, menuOpen && styles.deviceButtonActive]}
           aria-expanded={menuOpen}
           aria-haspopup="menu"
           aria-label={labels.selectLabel}
@@ -88,7 +131,7 @@ export function SimTopBar({
           <span {...stylex.props(styles.deviceName)}>{displayName}</span>
           {displayVersion ? <span {...stylex.props(styles.deviceVersion)}>{displayVersion}</span> : null}
           <ChevronDownIcon size={12} />
-        </button>
+        </Button>
         {menuOpen ? (
           <>
             <span {...stylex.props(styles.scrim)} onClick={onCloseMenu} aria-hidden="true" />
@@ -104,12 +147,14 @@ export function SimTopBar({
                     ? labels.statusOn
                     : labels.statusOff;
                 return (
-                  <button
+                  <Button
                     key={device.udid}
-                    type="button"
+                    size="sm"
+                    variant="ghost"
                     role="menuitemradio"
                     aria-checked={selected}
-                    {...stylex.props(styles.menuItem)}
+                    xstyle={styles.menuItem}
+                    disabled={powerBusy}
                     onClick={() => {
                       onCloseMenu();
                       onSelectDevice(device.udid);
@@ -130,62 +175,84 @@ export function SimTopBar({
                     >
                       {statusText}
                     </span>
-                  </button>
+                  </Button>
                 );
               })}
             </div>
           </>
         ) : null}
       </span>
+
+      <span {...stylex.props(styles.statusGroup)} data-testid="ios-status-badge" role="status" aria-live="polite">
+        {transitioning ? (
+          <Spinner size="sm" aria-hidden="true" />
+        ) : (
+          <StatusDot variant={dotVariant(displayStatus)} label={labels.badgeText} />
+        )}
+        <Badge label={labels.badgeText} variant={badgeVariant(displayStatus)} />
+      </span>
+
       <span {...stylex.props(styles.grow)} />
-      <button
-        type="button"
-        {...stylex.props(styles.zoomButton)}
+
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={styles.zoomButton}
+        label={labels.refreshLabel}
+        icon={<RefreshIcon size={14} />}
+        pending={refreshing}
+        disabled={refreshing || powerBusy}
+        onClick={onRefresh}
+        data-testid="ios-refresh-button"
+      />
+      <Button
+        size="xs"
+        variant="ghost"
+        xstyle={styles.zoomButton}
         title={labels.zoomOut}
         aria-label={labels.zoomOut}
         disabled={!live || zi <= 1}
         onClick={() => onZoomChange(ZOOM_LEVELS[Math.max(1, zi - 1)]!)}
-      >
-        −
-      </button>
-      <button
-        type="button"
-        {...stylex.props(
+        label="−"
+      />
+      <Button
+        size="xs"
+        variant="ghost"
+        xstyle={[
           styles.zoomButton,
           styles.zoomButtonWide,
           zoom === "fit" && styles.zoomButtonActive,
-        )}
+        ]}
         title={labels.zoomFitTitle}
         aria-label={labels.zoomFitTitle}
         disabled={!live}
         onClick={() => onZoomChange("fit")}
-      >
-        {labels.zoomFit}
-      </button>
-      <button
-        type="button"
-        {...stylex.props(
+        label={labels.zoomFit}
+      />
+      <Button
+        size="xs"
+        variant="ghost"
+        xstyle={[
           styles.zoomButton,
           styles.zoomButtonWide,
           zoom === "100" && styles.zoomButtonActive,
-        )}
+        ]}
         title={labels.zoomActualTitle}
         aria-label={labels.zoomActualTitle}
         disabled={!live}
         onClick={() => onZoomChange("100")}
-      >
-        {labels.zoomActual}
-      </button>
-      <button
-        type="button"
-        {...stylex.props(styles.zoomButton)}
+        label={labels.zoomActual}
+      />
+      <Button
+        size="xs"
+        variant="ghost"
+        xstyle={styles.zoomButton}
         title={labels.zoomIn}
         aria-label={labels.zoomIn}
         disabled={!live || zi === ZOOM_LEVELS.length - 1}
         onClick={() => onZoomChange(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, zi === 0 ? 3 : zi + 1)]!)}
-      >
-        +
-      </button>
+        label="+"
+      />
     </div>
   );
 }

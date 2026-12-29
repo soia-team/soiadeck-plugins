@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Button, IconButton } from "@soiadeck/ui-system-ts";
 import * as stylex from "@stylexjs/stylex";
 import { iosSimStyles as styles } from "./iossim.stylex";
 import {
@@ -11,6 +12,7 @@ import {
   PhotoIcon,
   PowerIcon,
   RecIcon,
+  RestartIcon,
   RotIcon,
   StopSquareIcon,
   SunIcon,
@@ -30,6 +32,7 @@ export interface SimToolbarLabels {
   readonly lock: string;
   readonly appearanceDark: string;
   readonly appearanceLight: string;
+  readonly restart: string;
   readonly shutdown: string;
 }
 
@@ -39,6 +42,8 @@ export interface SimToolbarProps {
   readonly recording: boolean;
   readonly mode: InteractionMode;
   readonly blocked: boolean;
+  readonly captureBusy?: boolean;
+  readonly powerBusy?: boolean;
   readonly moreOpen: boolean;
   readonly labels: SimToolbarLabels;
   readonly onHome: () => void;
@@ -50,6 +55,7 @@ export interface SimToolbarProps {
   readonly onCloseMore: () => void;
   readonly onLock: () => void;
   readonly onToggleAppearance: () => void;
+  readonly onRestart: () => void;
   readonly onShutdown: () => void;
 }
 
@@ -59,6 +65,8 @@ export function SimToolbar({
   recording,
   mode,
   blocked,
+  captureBusy = false,
+  powerBusy = false,
   moreOpen,
   labels,
   onHome,
@@ -70,6 +78,7 @@ export function SimToolbar({
   onCloseMore,
   onLock,
   onToggleAppearance,
+  onRestart,
   onShutdown,
 }: SimToolbarProps) {
   useEffect(() => {
@@ -86,134 +95,155 @@ export function SimToolbar({
 
   return (
     <div {...stylex.props(styles.toolbar)} role="toolbar" aria-label={labels.toolbarLabel} data-testid="ios-toolbar">
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton)}
-        title={labels.home}
-        aria-label={labels.home}
-        disabled={blocked}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={styles.toolButton}
+        label={labels.home}
+        icon={<HomeIcon size={16} />}
+        disabled={blocked || powerBusy}
         onClick={onHome}
-      >
-        <HomeIcon size={16} />
-      </button>
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton, isLandscape && styles.toolButtonActive)}
-        title={labels.rotate}
-        aria-label={labels.rotate}
-        aria-pressed={isLandscape || undefined}
-        disabled={blocked}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={[styles.toolButton, isLandscape && styles.toolButtonActive]}
+        label={labels.rotate}
+        isActive={isLandscape}
+        icon={<RotIcon size={16} />}
+        disabled={blocked || powerBusy}
         onClick={onRotate}
         data-testid="ios-tool-rotate"
-      >
-        <RotIcon size={16} />
-      </button>
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton)}
-        title={labels.screenshot}
-        aria-label={labels.screenshot}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={styles.toolButton}
+        label={labels.screenshot}
+        icon={<PhotoIcon size={16} />}
+        disabled={captureBusy || powerBusy}
+        pending={captureBusy}
         onClick={onScreenshot}
         data-testid="ios-tool-screenshot"
-      >
-        <PhotoIcon size={16} />
-      </button>
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton, recording && styles.toolButtonRecording)}
-        title={recording ? labels.recordStop : labels.record}
-        aria-label={recording ? labels.recordStop : labels.record}
-        aria-pressed={recording || undefined}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={[styles.toolButton, recording && styles.toolButtonRecording]}
+        label={recording ? labels.recordStop : labels.record}
+        isActive={recording}
+        icon={recording ? <StopSquareIcon size={16} /> : <RecIcon size={16} />}
+        disabled={captureBusy || powerBusy}
+        pending={captureBusy}
         onClick={onToggleRecord}
         data-testid="ios-tool-record"
-      >
-        {recording ? <StopSquareIcon size={16} /> : <RecIcon size={16} />}
-      </button>
+      />
 
       <span {...stylex.props(styles.toolSeparator)} aria-hidden="true" />
 
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton, mode === "point" && styles.toolButtonActive)}
-        title={labels.point}
-        aria-label={labels.point}
-        aria-pressed={mode === "point" || undefined}
-        disabled={blocked}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={[styles.toolButton, mode === "point" && styles.toolButtonActive]}
+        label={labels.point}
+        isActive={mode === "point"}
+        icon={<HandIcon size={16} />}
+        disabled={blocked || powerBusy}
         onClick={() => onSetMode("point")}
         data-testid="ios-tool-point"
-      >
-        <HandIcon size={16} />
-      </button>
-      <button
-        type="button"
-        {...stylex.props(styles.toolButton, mode === "mark" && styles.toolButtonActive)}
-        title={labels.mark}
-        aria-label={labels.mark}
-        aria-pressed={mode === "mark" || undefined}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        xstyle={[styles.toolButton, mode === "mark" && styles.toolButtonActive]}
+        label={labels.mark}
+        isActive={mode === "mark"}
+        icon={<PencilIcon size={16} />}
+        disabled={powerBusy}
         onClick={() => onSetMode(mode === "mark" ? "point" : "mark")}
         data-testid="ios-tool-mark"
-      >
-        <PencilIcon size={16} />
-      </button>
+      />
 
       <span {...stylex.props(styles.toolSeparator)} aria-hidden="true" />
 
       <span {...stylex.props(styles.menuWrap)}>
-        <button
-          type="button"
-          {...stylex.props(styles.toolButton, moreOpen && styles.toolButtonActive)}
-          title={labels.more}
-          aria-label={labels.more}
+        <IconButton
+          size="sm"
+          variant="ghost"
+          xstyle={[styles.toolButton, moreOpen && styles.toolButtonActive]}
+          label={labels.more}
           aria-expanded={moreOpen}
           aria-haspopup="menu"
+          icon={<MoreIcon size={16} />}
+          disabled={powerBusy}
           onClick={onToggleMore}
           data-testid="ios-tool-more"
-        >
-          <MoreIcon size={16} />
-        </button>
+        />
         {moreOpen ? (
           <>
             <span {...stylex.props(styles.scrim)} onClick={onCloseMore} aria-hidden="true" />
             <div {...stylex.props(styles.menu, styles.menuUp)} role="menu" data-testid="ios-more-menu">
-              <button
-                type="button"
+              <Button
+                size="sm"
+                variant="ghost"
                 role="menuitem"
-                {...stylex.props(styles.menuItem)}
+                xstyle={styles.menuItem}
+                leading={<LockIcon size={15} />}
+                disabled={powerBusy}
                 onClick={() => {
                   onCloseMore();
                   onLock();
                 }}
               >
-                <LockIcon size={15} />
                 <span {...stylex.props(styles.grow)}>{labels.lock}</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
                 role="menuitem"
-                {...stylex.props(styles.menuItem)}
+                xstyle={styles.menuItem}
+                leading={isDark ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+                disabled={powerBusy}
                 onClick={() => {
                   onCloseMore();
                   onToggleAppearance();
                 }}
               >
-                {isDark ? <SunIcon size={15} /> : <MoonIcon size={15} />}
                 <span {...stylex.props(styles.grow)}>
                   {isDark ? labels.appearanceLight : labels.appearanceDark}
                 </span>
-              </button>
-              <div {...stylex.props(styles.menuDivider)} role="separator" />
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
                 role="menuitem"
-                {...stylex.props(styles.menuItem, styles.menuItemDanger)}
+                xstyle={styles.menuItem}
+                leading={<RestartIcon size={15} />}
+                disabled={powerBusy}
+                onClick={() => {
+                  onCloseMore();
+                  onRestart();
+                }}
+                data-testid="ios-more-restart"
+              >
+                <span {...stylex.props(styles.grow)}>{labels.restart}</span>
+              </Button>
+              <div {...stylex.props(styles.menuDivider)} role="separator" />
+              <Button
+                size="sm"
+                variant="ghost"
+                role="menuitem"
+                xstyle={[styles.menuItem, styles.menuItemDanger]}
+                leading={<PowerIcon size={15} />}
+                disabled={powerBusy}
                 onClick={() => {
                   onCloseMore();
                   onShutdown();
                 }}
+                data-testid="ios-more-shutdown"
               >
-                <PowerIcon size={15} />
                 <span {...stylex.props(styles.grow)}>{labels.shutdown}</span>
-              </button>
+              </Button>
             </div>
           </>
         ) : null}

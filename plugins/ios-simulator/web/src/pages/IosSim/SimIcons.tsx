@@ -164,3 +164,21 @@ export function WarnIcon({ size = 16, ...props }: SvgIconProps) {
     </svg>
   );
 }
+
+export function RefreshIcon({ size = 16, ...props }: SvgIconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M16 10a6 6 0 1 1-1.7-4.2" />
+      <path d="M16 3.5v3h-3" />
+    </svg>
+  );
+}
+
+export function RestartIcon({ size = 16, ...props }: SvgIconProps) {
+  return (
+    <svg {...baseProps(size, props)}>
+      <path d="M4.2 10a5.8 5.8 0 1 0 1.6-4" />
+      <path d="M4.2 3.8v3h3" />
+    </svg>
+  );
+}

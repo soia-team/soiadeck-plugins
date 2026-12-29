@@ -6,6 +6,7 @@ import {
   IconTile,
   ProgressBar,
   SegmentBar,
+  Spinner,
   Text,
   VStack,
   MonitorFrame,
@@ -83,11 +84,12 @@ export function NetAppPanel({
           size="md"
           variant="primary"
           xstyle={styles.panelAction}
+          leading={probing ? <Spinner size="sm" aria-hidden="true" /> : <Icon name="pulse" size={14} />}
           onClick={onProbe}
           disabled={disabled ?? probing}
+          isLoading={probing}
           data-testid="net-panel-probe"
         >
-          <Icon name="pulse" size={14} />
           {probing ? t("local-network.network.probe.busy") : t("local-network.network.probe.now")}
         </Button>
       }

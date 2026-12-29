@@ -1,3 +1,4 @@
+import { Button } from "@soiadeck/ui-system-ts";
 import * as stylex from "@stylexjs/stylex";
 import { iosSimStyles as styles } from "./iossim.stylex";
 import { HandIcon, LockIcon } from "./SimIcons";
@@ -22,6 +23,7 @@ export interface SimCtlBarProps {
   readonly controlState: ControlState;
   readonly agentAction?: string | null;
   readonly controlReason?: string | null;
+  readonly busy?: boolean;
   readonly tips: SimCtlBarTips;
   readonly labels: SimCtlBarLabels;
   readonly onTakeover: () => void;
@@ -33,6 +35,7 @@ export function SimCtlBar({
   controlState,
   agentAction,
   controlReason,
+  busy = false,
   tips,
   labels,
   onTakeover,
@@ -50,10 +53,16 @@ export function SimCtlBar({
             <span {...stylex.props(styles.ctlDot)} aria-hidden="true" />
             <span>{labels.agent}</span>
           </span>
-          <button type="button" {...stylex.props(styles.ctlAction)} onClick={onTakeover}>
-            <HandIcon size={14} />
-            <span>{labels.takeover}</span>
-          </button>
+          <Button
+            size="xs"
+            variant="secondary"
+            xstyle={styles.ctlAction}
+            leading={<HandIcon size={14} />}
+            label={labels.takeover}
+            disabled={busy}
+            isLoading={busy}
+            onClick={onTakeover}
+          />
         </div>
       </div>
     );
@@ -68,17 +77,24 @@ export function SimCtlBar({
             <LockIcon size={14} />
             <span>{labels.awaiting}</span>
           </span>
-          <button type="button" {...stylex.props(styles.ctlAction)} onClick={onCancelWait}>
-            <span>{labels.cancelWait}</span>
-          </button>
-          <button
-            type="button"
-            {...stylex.props(styles.ctlAction, styles.ctlActionPrimary)}
+          <Button
+            size="xs"
+            variant="secondary"
+            xstyle={styles.ctlAction}
+            label={labels.cancelWait}
+            disabled={busy}
+            onClick={onCancelWait}
+          />
+          <Button
+            size="xs"
+            variant="primary"
+            xstyle={[styles.ctlAction, styles.ctlActionPrimary]}
+            leading={<HandIcon size={14} />}
+            label={labels.takeover}
+            disabled={busy}
+            isLoading={busy}
             onClick={onTakeover}
-          >
-            <HandIcon size={14} />
-            <span>{labels.takeover}</span>
-          </button>
+          />
         </div>
       </div>
     );
@@ -91,13 +107,15 @@ export function SimCtlBar({
           <HandIcon size={14} />
           <span>{labels.takeoverBar}</span>
         </span>
-        <button
-          type="button"
-          {...stylex.props(styles.ctlAction, styles.ctlActionPrimary)}
+        <Button
+          size="xs"
+          variant="primary"
+          xstyle={[styles.ctlAction, styles.ctlActionPrimary]}
+          label={labels.handback}
+          disabled={busy}
+          isLoading={busy}
           onClick={onHandback}
-        >
-          <span>{labels.handback}</span>
-        </button>
+        />
       </div>
     </div>
   );
@@ -110,18 +128,18 @@ export interface SimCtlHintProps {
 
 export function SimCtlHint({ label, onClose }: SimCtlHintProps) {
   return (
-    <button
-      type="button"
-      {...stylex.props(styles.ctlHint)}
+    <Button
+      size="xs"
+      variant="ghost"
+      xstyle={styles.ctlHint}
       role="status"
+      leading={<HandIcon size={14} />}
+      label={label}
       onClick={(event) => {
         event.stopPropagation();
         onClose();
       }}
       data-testid="ios-ctl-hint"
-    >
-      <HandIcon size={14} />
-      <span>{label}</span>
-    </button>
+    />
   );
 }

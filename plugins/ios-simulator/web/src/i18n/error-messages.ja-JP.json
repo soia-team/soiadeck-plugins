@@ -9,9 +9,12 @@
     "ios-simulator.error.device_busy": "このシミュレータは別の会話で使用中です。",
     "ios-simulator.error.no_devices": "Xcode はインストールされていますが、シミュレータがありません。",
     "ios-simulator.error.platform_unsupported": "iOS シミュレータは macOS でのみ利用できます。",
+    "ios-simulator.error.restart_failed": "シミュレータの再起動が完了しませんでした。状態を確認して再試行してください。",
+    "ios-simulator.error.shutdown_failed": "シミュレータを停止できませんでした。しばらくしてから再試行してください。",
     "ios-simulator.error.simctl_failed": "Xcode からデバイス一覧を読み取れませんでした。起動中のシミュレータには影響しません。",
     "ios-simulator.error.stream_disconnected": "シミュレータの画面が切断されました。再接続しています。",
     "ios-simulator.error.takeover_required": "操作する前に「操作を引き継ぐ」をクリックしてください。",
+    "ios-simulator.error.timeout": "操作がタイムアウトしました。再試行するか Xcode の状態を確認してください。",
     "ios-simulator.error.xcode_unavailable": "この Mac には Xcode がインストールされていません。"
   }
 }

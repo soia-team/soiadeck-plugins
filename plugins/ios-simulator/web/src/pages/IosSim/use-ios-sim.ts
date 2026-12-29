@@ -12,6 +12,20 @@ import {
 } from "../../api/client";
 import { consumeSimulatorStream } from "../../api/stream";
 import { renderAnnotatedImage } from "./SimAnnotationOverlay";
+import {
+  createSimOpEntry,
+  formatElapsedSeconds,
+  hasDeviceReachedTargetState,
+  isActiveSimOp,
+  isSimActionBusy,
+  isSimCaptureBusy,
+  isSimDevicePowerBusy,
+  transitionSimOpOnFailure,
+  transitionSimOpOnPoll,
+  transitionSimOpOnSuccess,
+  type SimOpEntry,
+  type SimOpKind,
+} from "./sim-lifecycle";
 import type {
   AnnotationShape,
   ComposerAttachmentPayload,
@@ -29,6 +43,14 @@ import type {
 const MAX_RECONNECT_DELAY_MS = 8000;
 const BASE_RECONNECT_DELAY_MS = 1000;
 const TOAST_DURATION_MS = 2600;
+const SIM_OP_POLL_INTERVAL_MS = 1000;
+const SIM_OP_TIMEOUT_MS = 45_000;
+
+export interface SimActionErrorNotice {
+  readonly code: string;
+  readonly message: string;
+  readonly retryKind: SimOpKind;
+}
 
 function defaultSessionState(sessionId: string): SessionSimState {
   return {
@@ -282,6 +304,9 @@ export interface UseIosSimOptions {
     readonly recheck: string;
     readonly reconnect: string;
     readonly booting: string;
+    readonly shuttingDown: string;
+    readonly restarting: string;
+    readonly restartDone: string;
     readonly home: string;
     readonly screenshot: string;
     readonly recordStart: string;
@@ -296,7 +321,11 @@ export interface UseIosSimOptions {
     readonly handback: string;
     readonly cancelWait: string;
     readonly actionFailed: string;
+    readonly bootFailed: string;
+    readonly shutdownFailed: string;
+    readonly restartFailed: string;
     readonly captureFailed: string;
+    readonly opTimeout: string;
   };
 }
 
@@ -322,12 +351,19 @@ export function useIosSim({
   const [sendingAnnotation, setSendingAnnotation] = useState(false);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [streamGeneration, setStreamGeneration] = useState(0);
+  const [activeOp, setActiveOp] = useState<SimOpEntry | null>(null);
+  const [lastError, setLastError] = useState<SimActionErrorNotice | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const pollSeqRef = useRef(0);
+  const pollAbortRef = useRef<AbortController | null>(null);
   const frameEpochRef = useRef(0);
   const mountedRef = useRef(true);
+  const activeOpRef = useRef<SimOpEntry | null>(null);
+  activeOpRef.current = activeOp;
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   const sessionStateRef = useRef(sessionState);
@@ -339,13 +375,145 @@ export function useIosSim({
   const actionFailedRef = useRef(toastMessages.actionFailed);
   actionFailedRef.current = toastMessages.actionFailed;
 
+  const cancelActivePoll = useCallback(() => {
+    pollSeqRef.current += 1;
+    if (pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      cancelActivePoll();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
+  }, [cancelActivePoll]);
+
+  const opActive = isActiveSimOp(activeOp);
+  useEffect(() => {
+    if (!opActive) return undefined;
+    setClockNow(Date.now());
+    const id = window.setInterval(() => {
+      if (mountedRef.current) setClockNow(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [opActive]);
+
+  const beginOp = useCallback(
+    (kind: SimOpKind, deviceUdid?: string | null, deviceName?: string | null): SimOpEntry => {
+      const entry = createSimOpEntry(
+        kind,
+        Date.now(),
+        deviceUdid ?? sessionStateRef.current.device_udid,
+        deviceName ?? sessionStateRef.current.device_name,
+      );
+      activeOpRef.current = entry;
+      setActiveOp(entry);
+      setClockNow(entry.startedAt);
+      setLastError(null);
+      return entry;
+    },
+    [],
+  );
+
+  const finishOpSuccess = useCallback((entry: SimOpEntry) => {
+    if (!mountedRef.current) return;
+    if (activeOpRef.current?.startedAt !== entry.startedAt || activeOpRef.current?.kind !== entry.kind) {
+      return;
+    }
+    const done = transitionSimOpOnSuccess(entry, Date.now());
+    activeOpRef.current = done;
+    setActiveOp(done);
+    setLastError(null);
   }, []);
+
+  const finishOpFailure = useCallback((entry: SimOpEntry, code: string, message: string) => {
+    if (!mountedRef.current) return;
+    if (activeOpRef.current?.startedAt !== entry.startedAt || activeOpRef.current?.kind !== entry.kind) {
+      return;
+    }
+    const failed = transitionSimOpOnFailure(entry, Date.now(), code, message);
+    activeOpRef.current = failed;
+    setActiveOp(failed);
+    setLastError({ code, message, retryKind: entry.kind });
+  }, []);
+
+  const clearLastError = useCallback(() => {
+    setLastError(null);
+    setActiveOp((prev) => (prev && !isActiveSimOp(prev) ? null : prev));
+  }, []);
+
+  const pollUntilTargetState = useCallback(
+    async (
+      entry: SimOpEntry,
+      targetKind: SimOpKind,
+      targetUdid: string | null | undefined,
+      timeoutMs = SIM_OP_TIMEOUT_MS,
+    ): Promise<{ ok: true; state: SessionSimState } | { ok: false; code: string; cancelled?: boolean }> => {
+      cancelActivePoll();
+      const seq = pollSeqRef.current;
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
+      const deadline = Date.now() + timeoutMs;
+
+      if (mountedRef.current && activeOpRef.current?.startedAt === entry.startedAt) {
+        const polling = transitionSimOpOnPoll(entry);
+        activeOpRef.current = polling;
+        setActiveOp(polling);
+      }
+
+      try {
+        while (mountedRef.current && seq === pollSeqRef.current && !controller.signal.aborted) {
+          if (hasDeviceReachedTargetState(targetKind, sessionStateRef.current, targetUdid)) {
+            return { ok: true, state: sessionStateRef.current };
+          }
+          if (Date.now() >= deadline) {
+            return { ok: false, code: "ios_simulator.timeout" };
+          }
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, SIM_OP_POLL_INTERVAL_MS);
+            controller.signal.addEventListener(
+              "abort",
+              () => {
+                window.clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          if (!mountedRef.current || seq !== pollSeqRef.current || controller.signal.aborted) {
+            return { ok: false, code: "cancelled", cancelled: true };
+          }
+          try {
+            const latest = await fetchSessionState(sessionIdRef.current, controller.signal);
+            if (!mountedRef.current || seq !== pollSeqRef.current || controller.signal.aborted) {
+              return { ok: false, code: "cancelled", cancelled: true };
+            }
+            setSessionState(latest);
+            if (hasDeviceReachedTargetState(targetKind, latest, targetUdid)) {
+              return { ok: true, state: latest };
+            }
+            if (latest.pane_state === "fail" || latest.pane_state === "busy") {
+              return { ok: false, code: latest.error_code ?? `ios_simulator.${latest.pane_state}` };
+            }
+          } catch (pollErr) {
+            if (isAbortError(pollErr) || controller.signal.aborted) {
+              return { ok: false, code: "cancelled", cancelled: true };
+            }
+          }
+        }
+        return { ok: false, code: "cancelled", cancelled: true };
+      } finally {
+        if (pollAbortRef.current === controller) {
+          pollAbortRef.current = null;
+        }
+      }
+    },
+    [cancelActivePoll],
+  );
 
   const showToast = useCallback((text: string, tone: "info" | "warn" = "info") => {
     if (!mountedRef.current) return;
@@ -471,6 +639,10 @@ export function useIosSim({
 
   useEffect(() => {
     const controller = new AbortController();
+    cancelActivePoll();
+    activeOpRef.current = null;
+    setActiveOp(null);
+    setLastError(null);
     frameEpochRef.current += 1;
     setFrame(null);
     setHintVisible(false);
@@ -478,8 +650,11 @@ export function useIosSim({
     setAnnotationNote("");
     setMode("point");
     void loadSnapshot(false, controller.signal);
-    return () => controller.abort();
-  }, [sessionId, loadSnapshot]);
+    return () => {
+      controller.abort();
+      cancelActivePoll();
+    };
+  }, [sessionId, loadSnapshot, cancelActivePoll]);
 
   useEffect(() => {
     if (runtimeState !== "ok") return undefined;
@@ -547,13 +722,47 @@ export function useIosSim({
     };
   }, [runtimeState, sessionId, streamGeneration, applyServerState]);
 
-  const recheck = useCallback(() => {
+  const refreshDevicesQuietly = useCallback(async () => {
+    try {
+      const deviceResult = await fetchDevices(true);
+      if (mountedRef.current && deviceResult.status === "ok") {
+        setDevices(deviceResult.devices);
+      }
+    } catch {
+      // Best-effort refresh after state transition converges.
+    }
+  }, []);
+
+  const recheck = useCallback(async () => {
+    if (isSimActionBusy(activeOpRef.current, "refresh")) return;
+    cancelActivePoll();
+    const op = beginOp("refresh");
     showToast(toastMessages.recheck);
-    void loadSnapshot(true);
-  }, [loadSnapshot, showToast, toastMessages.recheck]);
+    try {
+      await loadSnapshot(true);
+      if (!mountedRef.current) return;
+      if (sessionStateRef.current.pane_state === "fail") {
+        finishOpFailure(
+          op,
+          sessionStateRef.current.error_code ?? "ios_simulator.simctl_failed",
+          toastMessages.actionFailed,
+        );
+      } else {
+        finishOpSuccess(op);
+      }
+    } catch (error) {
+      if (isAbortError(error)) return;
+      const code = error instanceof IosSimApiError ? error.code : "ios_simulator.simctl_failed";
+      finishOpFailure(op, code, toastMessages.actionFailed);
+    }
+  }, [cancelActivePoll, beginOp, loadSnapshot, showToast, toastMessages.recheck, toastMessages.actionFailed, finishOpSuccess, finishOpFailure]);
 
   const selectDevice = useCallback(
     async (udid: string) => {
+      if (isSimDevicePowerBusy(activeOpRef.current)) return;
+      cancelActivePoll();
+      const targetDevice = devices.find((item) => item.udid === udid);
+      const op = beginOp("select", udid, targetDevice?.name ?? null);
       frameEpochRef.current += 1;
       setFrame(null);
       try {
@@ -566,59 +775,213 @@ export function useIosSim({
         frameEpochRef.current += 1;
         setFrame(null);
         setStreamGeneration((n) => n + 1);
+        finishOpSuccess(op);
       } catch (error) {
+        if (!isAbortError(error)) {
+          const code = error instanceof IosSimApiError ? error.code : "ios_simulator.action_failed";
+          finishOpFailure(op, code, toastMessages.actionFailed);
+        }
         handleActionError(error, toastMessages.actionFailed);
       }
     },
-    [sessionId, sessionTitle, applyServerState, handleActionError, toastMessages.actionFailed],
+    [sessionId, sessionTitle, devices, cancelActivePoll, beginOp, applyServerState, finishOpSuccess, finishOpFailure, handleActionError, toastMessages.actionFailed],
   );
 
   const bootDevice = useCallback(async () => {
+    if (isSimDevicePowerBusy(activeOpRef.current)) return;
+    cancelActivePoll();
+    const udid = sessionStateRef.current.device_udid ?? undefined;
+    const prevState = sessionStateRef.current;
+    const op = beginOp("boot", udid ?? null, prevState.device_name);
+    // Optimistically show booting immediately before the daemon replies.
+    setSessionState((prev) => ({ ...prev, pane_state: "boot", error_code: null }));
     showToast(toastMessages.booting);
     try {
-      const udid = sessionStateRef.current.device_udid ?? undefined;
       const next = await postDeviceAction(sessionId, {
         action: "boot",
         ...(udid ? { udid } : {}),
         ...(sessionTitle ? { session_title: sessionTitle } : {}),
       });
       applyServerState(next);
+      if (!hasDeviceReachedTargetState("boot", next, udid)) {
+        const polled = await pollUntilTargetState(op, "boot", udid);
+        if (!polled.ok && !polled.cancelled) {
+          const msg = polled.code === "ios_simulator.timeout" ? toastMessages.opTimeout : toastMessages.bootFailed;
+          finishOpFailure(op, polled.code, msg);
+          showToast(msg, "warn");
+          return;
+        }
+        if (!polled.ok) return;
+      }
+      finishOpSuccess(op);
+      setStreamGeneration((n) => n + 1);
+      void refreshDevicesQuietly();
     } catch (error) {
-      handleActionError(error, toastMessages.actionFailed);
+      if (isAbortError(error)) return;
+      const code = error instanceof IosSimApiError ? error.code : "ios_simulator.boot_failed";
+      setSessionState((prev) => (prev.pane_state === "boot" ? prevState : prev));
+      finishOpFailure(op, code, toastMessages.bootFailed);
+      handleActionError(error, toastMessages.bootFailed);
     }
-  }, [sessionId, sessionTitle, applyServerState, handleActionError, showToast, toastMessages.booting, toastMessages.actionFailed]);
+  }, [
+    sessionId,
+    sessionTitle,
+    cancelActivePoll,
+    beginOp,
+    applyServerState,
+    pollUntilTargetState,
+    finishOpSuccess,
+    finishOpFailure,
+    refreshDevicesQuietly,
+    handleActionError,
+    showToast,
+    toastMessages.booting,
+    toastMessages.bootFailed,
+    toastMessages.opTimeout,
+  ]);
 
   const shutdownDevice = useCallback(async () => {
+    if (isSimDevicePowerBusy(activeOpRef.current)) return;
+    cancelActivePoll();
+    const udid = sessionStateRef.current.device_udid ?? undefined;
+    const prevState = sessionStateRef.current;
+    const op = beginOp("shutdown", udid ?? null, prevState.device_name);
     try {
-      const udid = sessionStateRef.current.device_udid ?? undefined;
       const next = await postDeviceAction(sessionId, {
         action: "shutdown",
         ...(udid ? { udid } : {}),
       });
       applyServerState(next);
+      if (!hasDeviceReachedTargetState("shutdown", next, udid)) {
+        const polled = await pollUntilTargetState(op, "shutdown", udid);
+        if (!polled.ok && !polled.cancelled) {
+          const msg = polled.code === "ios_simulator.timeout" ? toastMessages.opTimeout : toastMessages.shutdownFailed;
+          finishOpFailure(op, polled.code, msg);
+          showToast(msg, "warn");
+          return;
+        }
+        if (!polled.ok) return;
+      }
       frameEpochRef.current += 1;
       setFrame(null);
+      finishOpSuccess(op);
       showToast(toastMessages.shutdown);
+      void refreshDevicesQuietly();
     } catch (error) {
-      handleActionError(error, toastMessages.actionFailed);
+      if (isAbortError(error)) return;
+      const code = error instanceof IosSimApiError ? error.code : "ios_simulator.shutdown_failed";
+      finishOpFailure(op, code, toastMessages.shutdownFailed);
+      handleActionError(error, toastMessages.shutdownFailed);
     }
-  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.shutdown, toastMessages.actionFailed]);
+  }, [
+    sessionId,
+    cancelActivePoll,
+    beginOp,
+    applyServerState,
+    pollUntilTargetState,
+    finishOpSuccess,
+    finishOpFailure,
+    refreshDevicesQuietly,
+    handleActionError,
+    showToast,
+    toastMessages.shutdown,
+    toastMessages.shutdownFailed,
+    toastMessages.opTimeout,
+  ]);
+
+  const restartDevice = useCallback(async () => {
+    if (isSimDevicePowerBusy(activeOpRef.current)) return;
+    cancelActivePoll();
+    const udid = sessionStateRef.current.device_udid ?? undefined;
+    const op = beginOp("restart", udid ?? null, sessionStateRef.current.device_name);
+    showToast(toastMessages.restarting);
+    try {
+      const down = await postDeviceAction(sessionId, {
+        action: "shutdown",
+        ...(udid ? { udid } : {}),
+      });
+      applyServerState(down);
+      if (!hasDeviceReachedTargetState("shutdown", down, udid)) {
+        const polledDown = await pollUntilTargetState(op, "shutdown", udid);
+        if (!polledDown.ok) {
+          if (!polledDown.cancelled) {
+            const msg = polledDown.code === "ios_simulator.timeout" ? toastMessages.opTimeout : toastMessages.restartFailed;
+            finishOpFailure(op, polledDown.code, msg);
+            showToast(msg, "warn");
+          }
+          return;
+        }
+      }
+      frameEpochRef.current += 1;
+      setFrame(null);
+      setSessionState((prev) => ({ ...prev, pane_state: "boot", error_code: null }));
+      const up = await postDeviceAction(sessionId, {
+        action: "boot",
+        ...(udid ? { udid } : {}),
+        ...(sessionTitle ? { session_title: sessionTitle } : {}),
+      });
+      applyServerState(up);
+      if (!hasDeviceReachedTargetState("boot", up, udid)) {
+        const polledUp = await pollUntilTargetState(op, "boot", udid);
+        if (!polledUp.ok) {
+          if (!polledUp.cancelled) {
+            const msg = polledUp.code === "ios_simulator.timeout" ? toastMessages.opTimeout : toastMessages.restartFailed;
+            finishOpFailure(op, polledUp.code, msg);
+            showToast(msg, "warn");
+          }
+          return;
+        }
+      }
+      finishOpSuccess(op);
+      setStreamGeneration((n) => n + 1);
+      showToast(toastMessages.restartDone);
+      void refreshDevicesQuietly();
+    } catch (error) {
+      if (isAbortError(error)) return;
+      const code = error instanceof IosSimApiError ? error.code : "ios_simulator.restart_failed";
+      finishOpFailure(op, code, toastMessages.restartFailed);
+      handleActionError(error, toastMessages.restartFailed);
+    }
+  }, [
+    sessionId,
+    sessionTitle,
+    cancelActivePoll,
+    beginOp,
+    applyServerState,
+    pollUntilTargetState,
+    finishOpSuccess,
+    finishOpFailure,
+    refreshDevicesQuietly,
+    handleActionError,
+    showToast,
+    toastMessages.restarting,
+    toastMessages.restartDone,
+    toastMessages.restartFailed,
+    toastMessages.opTimeout,
+  ]);
 
   const reconnectStream = useCallback(async () => {
+    if (isSimActionBusy(activeOpRef.current, "reconnect")) return;
+    const udid = sessionStateRef.current.device_udid ?? undefined;
+    const op = beginOp("reconnect", udid ?? null, sessionStateRef.current.device_name);
     showToast(toastMessages.reconnect);
     try {
-      const udid = sessionStateRef.current.device_udid ?? undefined;
       const next = await postDeviceAction(sessionId, {
         action: "reconnect",
         ...(udid ? { udid } : {}),
       });
       applyServerState(next);
+      finishOpSuccess(op);
     } catch (error) {
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.stream_disconnected";
+        finishOpFailure(op, code, toastMessages.actionFailed);
+      }
       handleActionError(error, toastMessages.actionFailed);
     } finally {
       setStreamGeneration((n) => n + 1);
     }
-  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.reconnect, toastMessages.actionFailed]);
+  }, [sessionId, beginOp, applyServerState, finishOpSuccess, finishOpFailure, handleActionError, showToast, toastMessages.reconnect, toastMessages.actionFailed]);
 
   const sendInput = useCallback(
     async (payload: InputRequestPayload) => {
@@ -685,6 +1048,8 @@ export function useIosSim({
   ]);
 
   const captureScreenshot = useCallback(async () => {
+    if (isSimCaptureBusy(activeOpRef.current)) return;
+    const op = beginOp("screenshot");
     try {
       const result = await postCapture(sessionId, { action: "screenshot" });
       const current = sessionStateRef.current;
@@ -706,16 +1071,25 @@ export function useIosSim({
         onAttachToComposer,
       );
       if (delivery.ok) {
+        finishOpSuccess(op);
         showToast(toastMessages.screenshot);
       } else {
+        finishOpFailure(op, "ios_simulator.capture_failed", toastMessages.attachFailed);
         showToast(toastMessages.attachFailed, "warn");
       }
     } catch (error) {
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.capture_failed";
+        finishOpFailure(op, code, toastMessages.captureFailed);
+      }
       handleActionError(error, toastMessages.captureFailed);
     }
   }, [
     sessionId,
     onAttachToComposer,
+    beginOp,
+    finishOpSuccess,
+    finishOpFailure,
     handleActionError,
     showToast,
     toastMessages.screenshot,
@@ -724,7 +1098,11 @@ export function useIosSim({
   ]);
 
   const toggleRecord = useCallback(async () => {
+    if (isSimCaptureBusy(activeOpRef.current)) return;
     const wasRecording = sessionStateRef.current.recording;
+    const op = beginOp(wasRecording ? "record_stop" : "record_start");
+    // Optimistically reflect the pending recording state so repeated clicks are blocked.
+    setSessionState((prev) => ({ ...prev, recording: !wasRecording }));
     try {
       const result = await postCapture(sessionId, {
         action: wasRecording ? "record_stop" : "record_start",
@@ -749,19 +1127,30 @@ export function useIosSim({
           onAttachToComposer,
         );
         if (delivery.ok) {
+          finishOpSuccess(op);
           showToast(toastMessages.recordStop);
         } else {
+          finishOpFailure(op, "ios_simulator.capture_failed", toastMessages.attachFailed);
           showToast(toastMessages.attachFailed, "warn");
         }
       } else {
+        finishOpSuccess(op);
         showToast(toastMessages.recordStart);
       }
     } catch (error) {
+      setSessionState((prev) => ({ ...prev, recording: wasRecording }));
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.capture_failed";
+        finishOpFailure(op, code, toastMessages.captureFailed);
+      }
       handleActionError(error, toastMessages.captureFailed);
     }
   }, [
     sessionId,
     onAttachToComposer,
+    beginOp,
+    finishOpSuccess,
+    finishOpFailure,
     handleActionError,
     showToast,
     toastMessages.recordStart,
@@ -896,37 +1285,76 @@ export function useIosSim({
   ]);
 
   const takeover = useCallback(async () => {
+    if (isSimActionBusy(activeOpRef.current, "takeover")) return;
+    const op = beginOp("takeover");
     try {
       const next = await postControl(sessionId, { action: "takeover" });
       applyServerState(next);
       setHintVisible(false);
+      finishOpSuccess(op);
       showToast(toastMessages.takeover);
     } catch (error) {
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.action_failed";
+        finishOpFailure(op, code, toastMessages.actionFailed);
+      }
       handleActionError(error, toastMessages.actionFailed);
     }
-  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.takeover, toastMessages.actionFailed]);
+  }, [sessionId, beginOp, finishOpSuccess, finishOpFailure, applyServerState, handleActionError, showToast, toastMessages.takeover, toastMessages.actionFailed]);
 
   const handback = useCallback(async () => {
+    if (isSimActionBusy(activeOpRef.current, "handback")) return;
+    const op = beginOp("handback");
     try {
       const next = await postControl(sessionId, { action: "handback" });
       applyServerState(next);
       setHintVisible(false);
+      finishOpSuccess(op);
       showToast(toastMessages.handback);
     } catch (error) {
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.action_failed";
+        finishOpFailure(op, code, toastMessages.actionFailed);
+      }
       handleActionError(error, toastMessages.actionFailed);
     }
-  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.handback, toastMessages.actionFailed]);
+  }, [sessionId, beginOp, finishOpSuccess, finishOpFailure, applyServerState, handleActionError, showToast, toastMessages.handback, toastMessages.actionFailed]);
 
   const cancelWait = useCallback(async () => {
+    if (isSimActionBusy(activeOpRef.current, "cancel_wait")) return;
+    const op = beginOp("cancel_wait");
     try {
       const next = await postControl(sessionId, { action: "cancel_wait" });
       applyServerState(next);
       setHintVisible(false);
+      finishOpSuccess(op);
       showToast(toastMessages.cancelWait);
     } catch (error) {
+      if (!isAbortError(error)) {
+        const code = error instanceof IosSimApiError ? error.code : "ios_simulator.action_failed";
+        finishOpFailure(op, code, toastMessages.actionFailed);
+      }
       handleActionError(error, toastMessages.actionFailed);
     }
-  }, [sessionId, applyServerState, handleActionError, showToast, toastMessages.cancelWait, toastMessages.actionFailed]);
+  }, [sessionId, beginOp, finishOpSuccess, finishOpFailure, applyServerState, handleActionError, showToast, toastMessages.cancelWait, toastMessages.actionFailed]);
+
+  const retryLastError = useCallback(() => {
+    const err = lastError;
+    if (!err) {
+      void recheck();
+      return;
+    }
+    if (err.retryKind === "boot") void bootDevice();
+    else if (err.retryKind === "shutdown") void shutdownDevice();
+    else if (err.retryKind === "restart") void restartDevice();
+    else if (err.retryKind === "reconnect") void reconnectStream();
+    else if (err.retryKind === "screenshot") void captureScreenshot();
+    else if (err.retryKind === "record_start" || err.retryKind === "record_stop") void toggleRecord();
+    else if (err.retryKind === "takeover") void takeover();
+    else if (err.retryKind === "handback") void handback();
+    else if (err.retryKind === "cancel_wait") void cancelWait();
+    else void recheck();
+  }, [lastError, recheck, bootDevice, shutdownDevice, restartDevice, reconnectStream, captureScreenshot, toggleRecord, takeover, handback, cancelWait]);
 
   const openOwner = useCallback(() => {
     const ownerId = sessionStateRef.current.busy_owner?.session_id;
@@ -934,10 +1362,14 @@ export function useIosSim({
   }, [onOpenSession]);
 
   const effectivePaneState: PaneState = sessionState.pane_state;
+  const elapsedSec = activeOp && isActiveSimOp(activeOp) ? formatElapsedSeconds(activeOp.startedAt, clockNow) : 0;
 
   return {
     paneState: effectivePaneState,
     initialLoading,
+    activeOp,
+    lastError,
+    elapsedSec,
     devices,
     sessionState,
     frame,
@@ -960,6 +1392,7 @@ export function useIosSim({
     selectDevice,
     bootDevice,
     shutdownDevice,
+    restartDevice,
     reconnectStream,
     sendInput,
     goHome,
@@ -976,6 +1409,8 @@ export function useIosSim({
     takeover,
     handback,
     cancelWait,
+    retryLastError,
+    clearLastError,
     openOwner,
   };
 }

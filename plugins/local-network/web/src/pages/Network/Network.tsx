@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Badge,
   Button,
   HStack,
   Icon,
@@ -19,6 +20,7 @@ import {
 } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
 import { networkStyles as styles } from "./network.stylex";
+import { isNetworkOpFailedOrTimedOut, type NetworkBannerState } from "./network-lifecycle";
 import { NetAppsSection } from "./NetAppsSection";
 import { NetChartsSection } from "./NetChartsSection";
 import { NetErrorRow } from "./NetErrorRow";
@@ -78,6 +80,8 @@ function NetworkRefreshButton({
 
 function NetworkStatusBar({
   t,
+  bannerState,
+  opElapsedSec,
   isLive,
   sampling,
   liveMin,
@@ -85,21 +89,61 @@ function NetworkStatusBar({
   refreshClock,
 }: {
   t: ReturnType<typeof usePluginMessages>["t"];
+  bannerState: NetworkBannerState;
+  opElapsedSec: number;
   isLive: boolean;
   sampling: string;
   liveMin: number;
   seriesCount: number;
   refreshClock: string | null;
 }) {
-  const idle = isLive && seriesCount === 0 && refreshClock === null;
-  const labelKey = idle ? "local-network.network.live.not_sampled" : "local-network.network.live.sampling";
+  const isBusy = bannerState === "probing" || bannerState === "scanning";
+  const badgeVariant: "neutral" | "blue" | "orange" | "red" | "green" =
+    bannerState === "ready"
+      ? "green"
+      : bannerState === "offline" || bannerState === "error"
+        ? "red"
+        : bannerState === "no_perm" || bannerState === "no_devices"
+          ? "orange"
+          : isBusy
+            ? "blue"
+            : "neutral";
+  const dotVariant: "success" | "warning" | "error" | "neutral" =
+    bannerState === "ready"
+      ? "success"
+      : bannerState === "offline" || bannerState === "error"
+        ? "error"
+        : bannerState === "no_perm" || bannerState === "no_devices" || isBusy
+          ? "warning"
+          : "neutral";
+  const labelKey =
+    bannerState === "offline"
+      ? "local-network.network.state.offline_badge"
+      : bannerState === "no_perm"
+        ? "local-network.network.state.no_perm_badge"
+        : bannerState === "probing"
+          ? "local-network.network.probe.busy"
+          : bannerState === "scanning"
+            ? "local-network.network.refresh.busy"
+            : bannerState === "error"
+              ? "local-network.network.state.error_badge"
+              : bannerState === "no_devices"
+                ? "local-network.network.state.no_devices_badge"
+                : bannerState === "idle"
+                  ? "local-network.network.live.not_sampled"
+                  : "local-network.network.live.sampling";
+  const badgeText = isBusy && opElapsedSec > 0 ? `${t(labelKey)} (${opElapsedSec}s)` : t(labelKey);
   return (
     <HStack gap={1.5} align="center" minWidthZero data-testid="net-live">
-      <StatusDot variant={idle ? "neutral" : "success"} label={t(labelKey)} />
+      {isBusy ? (
+        <Spinner size="sm" aria-hidden="true" />
+      ) : (
+        <StatusDot variant={dotVariant} label={badgeText} />
+      )}
+      <Badge label={badgeText} variant={badgeVariant} data-testid="net-status-badge" />
       <Text as="span" type="supporting" color="secondary" minWidthZero maxLines={1}>
-        {t(labelKey)}
-        {idle ? "" : ` · ${sampling}`}
-        {isLive ? ` · ${t("local-network.network.live.window", { minutes: liveMin, count: seriesCount })}` : ""}
+        {bannerState === "idle" ? "" : sampling}
+        {isLive ? `${bannerState === "idle" ? "" : " · "}${t("local-network.network.live.window", { minutes: liveMin, count: seriesCount })}` : ""}
         {refreshClock !== null ? ` · ${t("local-network.network.refresh.last-at", { time: refreshClock })}` : ""}
       </Text>
     </HStack>
@@ -143,16 +187,23 @@ export function Network() {
     liveMin,
     liveSeries,
     probing,
+    probeOp,
     refreshingAll,
+    refreshOp,
     refreshedAt,
+    opElapsedSec,
+    bannerState,
+    probeDisabled,
+    refreshDisabled,
     probeMsg,
     apps,
     offline,
     noPerm,
   } = data;
-  const probeDisabled = probing || offline || noPerm;
-  const refreshDisabled = refreshingAll || probing || offline || noPerm;
-  const askProbe = () => setPlanOpen(true);
+  const askProbe = () => {
+    if (probeDisabled) return;
+    setPlanOpen(true);
+  };
   const metrics = buildNetMetrics(data, t);
   const currentApp = apps?.apps.find((a) => appKey(a) === selected) ?? null;
   const refreshClock = refreshedAt !== null ? formatRefreshClock(refreshedAt, locale) : null;
@@ -198,13 +249,14 @@ export function Network() {
                 ? t("local-network.network.probe.no_perm_hint")
                 : t("local-network.network.probe.now")
         }
-        icon={<Icon name="pulse" size={14} />}
+        icon={probing ? <Spinner size="sm" aria-hidden="true" /> : <Icon name="pulse" size={14} />}
         size="sm"
         variant="quiet"
         radius="row"
         xstyle={styles.toolButton}
         onClick={askProbe}
         disabled={probeDisabled}
+        pending={probing}
         data-testid="net-probe-now"
       />
       <NetworkRefreshButton
@@ -216,12 +268,101 @@ export function Network() {
     </>
   );
 
+  const probeFailedOrTimedOut = isNetworkOpFailedOrTimedOut(probeOp);
+  const refreshFailedOrTimedOut = isNetworkOpFailedOrTimedOut(refreshOp);
   const notices = (
     <>
-      {live.error ? (
-        <NetErrorRow error={live.error} onRetry={() => void refreshNetwork()} testId="net-live-error" />
+      {offline ? (
+        <MonitorFrame.ErrorRow
+          code="local-network.offline"
+          action={
+            <Button size="sm" variant="secondary" onClick={data.retryConnection} data-testid="net-offline-retry">
+              {t("local-network.network.action.retry")}
+            </Button>
+          }
+          data-testid="net-offline-banner"
+        >
+          {t("local-network.network.state.offline_title")} {t("local-network.network.state.offline_body")}
+        </MonitorFrame.ErrorRow>
       ) : null}
-      {n?.error ? <NetErrorRow error={n.error} onRetry={() => void refreshNetwork()} testId="net-live-error" /> : null}
+      {!offline && noPerm ? (
+        <MonitorFrame.ErrorRow
+          code="permission.capability_denied"
+          action={
+            <Button size="sm" variant="secondary" onClick={data.retryConnection} data-testid="net-no-perm-retry">
+              {t("local-network.network.action.retry")}
+            </Button>
+          }
+          data-testid="net-no-perm-banner"
+        >
+          {t("local-network.network.state.no_perm_title")} {t("local-network.network.state.no_perm_body")}
+        </MonitorFrame.ErrorRow>
+      ) : null}
+      {bannerState === "no_devices" ? (
+        <MonitorFrame.ErrorRow
+          code="local-network.no_interface"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void data.refreshAll()}
+              disabled={refreshDisabled}
+              data-testid="net-no-iface-retry"
+            >
+              {t("local-network.network.action.retry")}
+            </Button>
+          }
+          data-testid="net-no-iface-banner"
+        >
+          {t("local-network.network.state.no_devices_title")} {t("local-network.network.state.no_devices_body")}
+        </MonitorFrame.ErrorRow>
+      ) : null}
+      {probeFailedOrTimedOut && !offline && !noPerm ? (
+        <MonitorFrame.ErrorRow
+          code={probeOp.errorCode ?? "local-network.probe_failed"}
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void data.runProbe(false)}
+              disabled={probeDisabled}
+              data-testid="net-probe-retry-banner"
+            >
+              {t("local-network.network.action.retry")}
+            </Button>
+          }
+          data-testid="net-probe-op-error"
+        >
+          {probeOp.phase === "timed_out"
+            ? t("local-network.network.probe.timeout")
+            : t("local-network.network.probe.failed")}
+        </MonitorFrame.ErrorRow>
+      ) : null}
+      {refreshFailedOrTimedOut && !offline && !noPerm ? (
+        <MonitorFrame.ErrorRow
+          code={refreshOp.errorCode ?? "local-network.refresh_failed"}
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void data.refreshAll()}
+              disabled={refreshDisabled}
+              data-testid="net-refresh-retry-banner"
+            >
+              {t("local-network.network.action.retry")}
+            </Button>
+          }
+          data-testid="net-refresh-op-error"
+        >
+          {refreshOp.phase === "timed_out"
+            ? t("local-network.network.refresh.timeout")
+            : t("local-network.network.refresh.failed", { message: refreshOp.errorMessage ?? "" })}
+        </MonitorFrame.ErrorRow>
+      ) : null}
+      {live.error ? (
+        <NetErrorRow error={live.error} onRetry={() => void refreshNetwork(true)} testId="net-live-error" />
+      ) : null}
+      {n?.error ? <NetErrorRow error={n.error} onRetry={() => void refreshNetwork(true)} testId="net-live-error" /> : null}
     </>
   );
 
@@ -233,6 +374,8 @@ export function Network() {
   const statusBar = (
     <NetworkStatusBar
       t={t}
+      bannerState={bannerState}
+      opElapsedSec={opElapsedSec}
       isLive={isLive}
       sampling={sampling}
       liveMin={liveMin}
@@ -245,7 +388,7 @@ export function Network() {
       size="sm"
       variant="quiet"
       leading={probing || refreshingAll ? <Spinner size="sm" aria-hidden="true" /> : undefined}
-      onClick={() => data.setProbeMsg(null)}
+      onClick={data.clearOpStatus}
       data-testid="network-act-msg"
     >
       {probeMsg}

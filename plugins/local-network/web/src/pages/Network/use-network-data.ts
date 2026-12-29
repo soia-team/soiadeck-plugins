@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAppRefocus } from "@soiadeck/cache-core-ts";
 import { classifyBridgeError } from "@soiadeck/client-sdk-ts";
 import type { NetSample } from "../../types/dto";
@@ -14,6 +14,21 @@ import {
   readCachedProbe,
 } from "./api";
 import { targetName } from "./labels";
+import {
+  cancelNetworkOp,
+  canTriggerProbe,
+  canTriggerRefresh,
+  completeNetworkOp,
+  createIdleNetworkOp,
+  createNetworkOp,
+  extractNetworkErrorCode,
+  failNetworkOp,
+  formatNetworkElapsedSeconds,
+  isNetworkOpActive,
+  resolveNetworkBannerState,
+  timeoutNetworkOp,
+  type NetworkOpState,
+} from "./network-lifecycle";
 import type { NetAppHistory, NetAppsResponse, NetworkHistoryResponse, ProbeResponse } from "./types";
 
 export type Translate = ReturnType<typeof usePluginMessages>["t"];
@@ -51,6 +66,50 @@ export const DEFAULT_RANGE = 2;
 
 export const HOUR_RANGE = 3;
 
+const PROBE_TIMEOUT_MS = 35_000;
+const REFRESH_TIMEOUT_MS = 15_000;
+
+class NetworkTimeoutError extends Error {
+  readonly code = "local-network.timeout";
+  constructor() {
+    super("timeout");
+    this.name = "NetworkTimeoutError";
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): { promise: Promise<T>; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let settled = false;
+  const wrapped = new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new NetworkTimeoutError());
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+  return {
+    promise: wrapped,
+    cancel: () => {
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+    },
+  };
+}
+
 export type LiveAgg = {
   down: { peak: number | null; avg: number | null };
   up: { peak: number | null; avg: number | null };
@@ -59,87 +118,127 @@ export type LiveAgg = {
 function useNetworkApps() {
   const [apps, setApps] = useState<NetAppsResponse | null>(null);
   const [appsErr, setAppsErr] = useState<unknown>(null);
+  const [appsLoading, setAppsLoading] = useState(true);
   const [appHist, setAppHist] = useState<NetAppHistory | null>(null);
   const [appHistOpen, setAppHistOpen] = useState(false);
+  const [appHistAttempt, setAppHistAttempt] = useState(0);
+  const mountedRef = useRef(true);
+  const appsSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      appsSeqRef.current += 1;
+    };
+  }, []);
 
   const loadApps = useCallback(async (refresh = false) => {
+    const seq = ++appsSeqRef.current;
+    setAppsLoading(true);
     try {
-      setApps(await fetchNetworkApps(refresh));
+      const next = await fetchNetworkApps(refresh);
+      if (!mountedRef.current || seq !== appsSeqRef.current) return;
+      setApps(next);
       setAppsErr(null);
     } catch (e) {
+      if (!mountedRef.current || seq !== appsSeqRef.current) return;
       setAppsErr(e);
+    } finally {
+      if (mountedRef.current && seq === appsSeqRef.current) {
+        setAppsLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
-    const pull = () =>
-      fetchNetworkApps()
-        .then((next) => {
-          if (!active) return;
-          setApps(next);
-          setAppsErr(null);
-        })
-        .catch((e) => {
-          if (active) setAppsErr(e);
-        });
-    void pull();
-    const stopRefocus = onAppRefocus(() => void pull());
+    void loadApps(false);
+    const stopRefocus = onAppRefocus(() => void loadApps(false));
     return () => {
-      active = false;
       stopRefocus();
     };
-  }, []);
+  }, [loadApps]);
 
   useEffect(() => {
-    if (!appHistOpen || appHist) return;
+    if (!appHistOpen || (appHist && !appHist.error)) return;
+    let active = true;
     fetchNetworkAppsHistory(7)
-      .then(setAppHist)
-      .catch((e) => setAppHist({ days: [], apps: [], since: "", until: "", error: (e as Error).message }));
-  }, [appHistOpen, appHist]);
+      .then((next) => {
+        if (active) setAppHist(next);
+      })
+      .catch((e) => {
+        if (active) {
+          setAppHist({ days: [], apps: [], since: "", until: "", error: (e as Error).message });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [appHistOpen, appHistAttempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { apps, appsErr, loadApps, appHist, setAppHist, appHistOpen, toggleAppHist: () => setAppHistOpen((v) => !v) };
+  const retryAppHist = useCallback(() => {
+    setAppHist(null);
+    setAppHistAttempt((n) => n + 1);
+  }, []);
+
+  return {
+    apps,
+    appsErr,
+    appsLoading,
+    loadApps,
+    appHist,
+    setAppHist,
+    retryAppHist,
+    appHistOpen,
+    toggleAppHist: () => setAppHistOpen((v) => !v),
+  };
 }
 
 function useNetworkHistory(hours: number) {
   const [hist, setHist] = useState<NetworkHistoryResponse | null>(null);
   const [histErr, setHistErr] = useState<unknown>(null);
   const [loadingHist, setLoadingHist] = useState(hours > 0);
+  const mountedRef = useRef(true);
+  const histSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      histSeqRef.current += 1;
+    };
+  }, []);
 
   const loadHist = useCallback(async (h: number) => {
     if (h === 0) return;
+    const seq = ++histSeqRef.current;
     setLoadingHist(true);
     setHistErr(null);
     try {
-      setHist(await fetchNetworkHistory(h));
+      const next = await fetchNetworkHistory(h);
+      if (!mountedRef.current || seq !== histSeqRef.current) return;
+      setHist(next);
     } catch (e) {
+      if (!mountedRef.current || seq !== histSeqRef.current) return;
       setHist(null);
       setHistErr(e);
     } finally {
-      setLoadingHist(false);
+      if (mountedRef.current && seq === histSeqRef.current) {
+        setLoadingHist(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (hours === 0) return;
-    let active = true;
-    fetchNetworkHistory(hours)
-      .then((next) => {
-        if (!active) return;
-        setHist(next);
-        setHistErr(null);
-        setLoadingHist(false);
-      })
-      .catch((e) => {
-        if (!active) return;
-        setHist(null);
-        setHistErr(e);
-        setLoadingHist(false);
-      });
+    if (hours === 0) {
+      setLoadingHist(false);
+      return;
+    }
+    void loadHist(hours);
     return () => {
-      active = false;
+      histSeqRef.current += 1;
     };
-  }, [hours]);
+  }, [hours, loadHist]);
 
   return { hist, histErr, loadingHist, setLoadingHist, setHistErr, loadHist };
 }
@@ -155,6 +254,7 @@ function initialProbeTrail(cached: ProbeResponse | null): Record<string, number[
 
 function useNetworkProbe(t: Translate) {
   const [probing, setProbing] = useState(false);
+  const [probeOp, setProbeOp] = useState<NetworkOpState>(() => createIdleNetworkOp("probe"));
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const [probe, setProbe] = useState<ProbeResponse | null>(() => peekCachedProbe());
   const [probeErr, setProbeErr] = useState<unknown>(null);
@@ -164,6 +264,22 @@ function useNetworkProbe(t: Translate) {
   });
 
   const [probeTrail, setProbeTrail] = useState<Record<string, number[]>>(() => initialProbeTrail(peekCachedProbe()));
+  const mountedRef = useRef(true);
+  const probingRef = useRef(false);
+  const probeSeqRef = useRef(0);
+  const cancelTimerRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      probeSeqRef.current += 1;
+      cancelTimerRef.current?.();
+      cancelTimerRef.current = null;
+      setProbeOp((prev) => cancelNetworkOp(prev, Date.now()));
+    };
+  }, []);
+
   const remember = useCallback((r: ProbeResponse) => {
     setProbeTrail((prev) => {
       const next = { ...prev };
@@ -176,18 +292,28 @@ function useNetworkProbe(t: Translate) {
 
   const runProbe = useCallback(
     async (quiet: boolean) => {
+      if (probingRef.current) return;
+      const seq = ++probeSeqRef.current;
+      const started = createNetworkOp("probe", Date.now());
       if (!quiet) {
+        probingRef.current = true;
         setProbing(true);
-
+        setProbeOp(started);
+        setProbeErr(null);
         setProbeMsg(t("local-network.network.probe.running"));
       }
+      cancelTimerRef.current?.();
+      const timed = withTimeout(probeNetwork(), PROBE_TIMEOUT_MS);
+      cancelTimerRef.current = timed.cancel;
       try {
-        const r = await probeNetwork();
+        const r = await timed.promise;
+        if (!mountedRef.current || seq !== probeSeqRef.current) return;
         setProbe(r);
         remember(r);
         setProbeErr(null);
         setProbeAge(Math.max(0, Math.round(Date.now() / 1000 - r.checked_at)));
         if (!quiet) {
+          setProbeOp(completeNetworkOp(started, Date.now()));
           const ok = r.targets.filter((target) => target.ok);
           const bad = r.targets.filter((target) => !target.ok);
           setProbeMsg(
@@ -199,13 +325,29 @@ function useNetworkProbe(t: Translate) {
                   })}`
                 : ""),
           );
-          refreshNetwork();
+          void refreshNetwork();
         }
       } catch (e) {
+        if (!mountedRef.current || seq !== probeSeqRef.current) return;
         setProbeErr(e);
-        if (!quiet) setProbeMsg(t("local-network.network.probe.failed"));
+        if (!quiet) {
+          if (e instanceof NetworkTimeoutError) {
+            setProbeOp(timeoutNetworkOp(started, Date.now()));
+            setProbeMsg(t("local-network.network.probe.timeout"));
+          } else {
+            setProbeOp(failNetworkOp(started, Date.now(), extractNetworkErrorCode(e), (e as Error)?.message ?? ""));
+            setProbeMsg(t("local-network.network.probe.failed"));
+          }
+        }
       } finally {
-        if (!quiet) setProbing(false);
+        cancelTimerRef.current?.();
+        cancelTimerRef.current = null;
+        if (!quiet) {
+          probingRef.current = false;
+          if (mountedRef.current && seq === probeSeqRef.current) {
+            setProbing(false);
+          }
+        }
       }
     },
     [t, remember],
@@ -233,7 +375,7 @@ function useNetworkProbe(t: Translate) {
     return () => clearInterval(timer);
   }, []);
 
-  return { probe, probeErr, probeAge, probeTrail, probing, probeMsg, setProbeMsg, runProbe };
+  return { probe, probeErr, probeAge, probeTrail, probing, probeOp, setProbeOp, probeMsg, setProbeMsg, runProbe };
 }
 
 const PERMISSION_CODES = new Set([
@@ -292,27 +434,89 @@ export function useNetworkData() {
   const [range, setRange] = useState(DEFAULT_RANGE);
   const [, hours, liveMin] = RANGES[range];
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const [refreshOp, setRefreshOp] = useState<NetworkOpState>(() => createIdleNetworkOp("refresh"));
   const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const mountedRef = useRef(true);
+  const refreshingRef = useRef(false);
+  const refreshCancelRef = useRef<(() => void) | null>(null);
   const history = useNetworkHistory(hours);
   const apps = useNetworkApps();
   const probe = useNetworkProbe(t);
   const { loadHist, setLoadingHist, setHistErr } = history;
-  const { setProbeMsg } = probe;
+  const { setProbeMsg, setProbeOp } = probe;
   const { loadApps } = apps;
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshCancelRef.current?.();
+      refreshCancelRef.current = null;
+    };
+  }, []);
+
+  const anyActiveOp = isNetworkOpActive(probe.probeOp) || isNetworkOpActive(refreshOp);
+  useEffect(() => {
+    if (!anyActiveOp) return;
+    setClockNow(Date.now());
+    const id = setInterval(() => {
+      if (mountedRef.current) setClockNow(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [anyActiveOp]);
+
   const refreshAll = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    const started = createNetworkOp("refresh", Date.now());
     setRefreshingAll(true);
+    setRefreshOp(started);
     setProbeMsg(t("local-network.network.refresh.running"));
+    refreshCancelRef.current?.();
+    const timed = withTimeout(
+      Promise.all([refreshNetwork(true), loadHist(hours), loadApps(true)]),
+      REFRESH_TIMEOUT_MS,
+    );
+    refreshCancelRef.current = timed.cancel;
     try {
-      await Promise.all([refreshNetwork(true), loadHist(hours), loadApps(true)]);
+      await timed.promise;
+      if (!mountedRef.current) return;
+      setRefreshOp(completeNetworkOp(started, Date.now()));
       setProbeMsg(t("local-network.network.refresh.done"));
     } catch (e) {
-      setProbeMsg(t("local-network.network.refresh.failed", { message: (e as Error).message }));
+      if (!mountedRef.current) return;
+      if (e instanceof NetworkTimeoutError) {
+        setRefreshOp(timeoutNetworkOp(started, Date.now()));
+        setProbeMsg(t("local-network.network.refresh.timeout"));
+      } else {
+        setRefreshOp(failNetworkOp(started, Date.now(), extractNetworkErrorCode(e), (e as Error)?.message ?? ""));
+        setProbeMsg(t("local-network.network.refresh.failed", { message: (e as Error).message }));
+      }
     } finally {
-      setRefreshingAll(false);
-      setRefreshedAt(Date.now());
+      refreshCancelRef.current?.();
+      refreshCancelRef.current = null;
+      refreshingRef.current = false;
+      if (mountedRef.current) {
+        setRefreshingAll(false);
+        setRefreshedAt(Date.now());
+      }
     }
   }, [hours, loadApps, loadHist, setProbeMsg, t]);
+
+  const retryConnection = useCallback(() => {
+    setRefreshOp(createIdleNetworkOp("refresh"));
+    setProbeOp(createIdleNetworkOp("probe"));
+    void refreshNetwork(true);
+    void loadApps(true);
+    if (hours > 0) void loadHist(hours);
+  }, [hours, loadApps, loadHist, setProbeOp]);
+
+  const clearOpStatus = useCallback(() => {
+    setProbeMsg(null);
+    setProbeOp((prev) => (isNetworkOpActive(prev) ? prev : createIdleNetworkOp("probe")));
+    setRefreshOp((prev) => (isNetworkOpActive(prev) ? prev : createIdleNetworkOp("refresh")));
+  }, [setProbeMsg, setProbeOp]);
 
   const pickRange = useCallback(
     (i: number) => {
@@ -351,6 +555,24 @@ export function useNetworkData() {
   const effectiveProbeAge = probe.probeAge ?? n?.probe_age_sec ?? null;
   const offline = !browserOnline || isOfflineError(live.error);
   const noPerm = isPermissionError(live.error) || isPermissionError(apps.appsErr) || isPermissionError(probe.probeErr);
+  const probeDisabled = !canTriggerProbe({ probing: probe.probing, offline, noPerm });
+  const refreshDisabled = !canTriggerRefresh({ refreshing: refreshingAll, probing: probe.probing, offline, noPerm });
+  const bannerState = resolveNetworkBannerState({
+    offline,
+    noPerm,
+    probing: probe.probing,
+    refreshing: refreshingAll,
+    hasError: Boolean(live.error || n?.error || probe.probeErr || apps.appsErr || history.histErr),
+    hasData: Boolean(n),
+    hasInterface: Boolean(n?.interface),
+    seriesCount: liveSeries.length,
+  });
+  const activeStart = isNetworkOpActive(probe.probeOp)
+    ? probe.probeOp.startedAt
+    : isNetworkOpActive(refreshOp)
+      ? refreshOp.startedAt
+      : null;
+  const opElapsedSec = formatNetworkElapsedSeconds(activeStart, clockNow);
 
   return {
     live,
@@ -368,17 +590,27 @@ export function useNetworkData() {
     probeAge: effectiveProbeAge,
     probeTrail: probe.probeTrail,
     probing: probe.probing,
+    probeOp: probe.probeOp,
     probeMsg: probe.probeMsg,
     setProbeMsg,
     refreshingAll,
+    refreshOp,
     refreshedAt,
+    opElapsedSec,
+    bannerState,
+    probeDisabled,
+    refreshDisabled,
     runProbe: probe.runProbe,
     refreshAll,
+    retryConnection,
+    clearOpStatus,
     apps: apps.apps,
     appsErr: apps.appsErr,
+    appsLoading: apps.appsLoading,
     loadApps,
     appHist: apps.appHist,
     setAppHist: apps.setAppHist,
+    retryAppHist: apps.retryAppHist,
     appHistOpen: apps.appHistOpen,
     toggleAppHist: apps.toggleAppHist,
     pickRange,

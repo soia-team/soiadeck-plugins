@@ -13,6 +13,15 @@
     ],
     "ios-simulator.state.off.title": [
       "device"
+    ],
+    "ios-simulator.state.restarting.title": [
+      "device"
+    ],
+    "ios-simulator.state.shutting_down.title": [
+      "device"
+    ],
+    "ios-simulator.status.elapsed": [
+      "seconds"
     ]
   }
 }
