@@ -13,8 +13,8 @@
     "en-US": "Qoder CLI ACP Adapter"
   },
   "summary": {
-    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 Qoder CLI，支持可用性探测与协议事件规范化。",
-    "en-US": "ACP adapter with an isolated IPC worker for Qoder CLI availability probing and event normalization."
+    "zh-CN": "通过声明式 ACP 清单接入 Qoder CLI，零第三方代码进入宿主主进程。",
+    "en-US": "Declarative ACP adapter connecting Qoder CLI with no third-party code in the host daemon."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -42,14 +42,7 @@
       "resource_id": "soiadeck-acp-qoder-agent.qoder",
       "agent_id": "qoder",
       "manifest_path": "agents/qoder/agent-manifest.json",
-      "manifest_sha256": "2a096f2943d2d51e793342cc0b3fb446dad716a84e5cc55cbc614064f15757a5",
-      "extensions": [
-        {
-          "path": "ipc_worker.py",
-          "sha256": "2278219fe69c228ed1b7725cb7b7206afa65e28c15ccaf184562c9ed7f90d05a"
-        }
-      ],
-      "probe_handler": "soiadeck-acp-qoder-agent.ipc"
+      "manifest_sha256": "2a096f2943d2d51e793342cc0b3fb446dad716a84e5cc55cbc614064f15757a5"
     }
   ],
   "storage": {

@@ -13,8 +13,8 @@
     "en-US": "OpenCode ACP Adapter"
   },
   "summary": {
-    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 OpenCode CLI，支持可用性探测与协议事件规范化。",
-    "en-US": "ACP adapter with an isolated IPC worker for OpenCode CLI availability probing and event normalization."
+    "zh-CN": "通过声明式 ACP 清单接入 OpenCode CLI，零第三方代码进入宿主主进程。",
+    "en-US": "Declarative ACP adapter connecting OpenCode CLI with no third-party code in the host daemon."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -42,14 +42,7 @@
       "resource_id": "soiadeck-acp-opencode-agent.opencode",
       "agent_id": "opencode",
       "manifest_path": "agents/opencode/agent-manifest.json",
-      "manifest_sha256": "d4dfd1a3b5aae558520f7cfabbae9e7635e9522855b02a2773307ff8c3e378a7",
-      "extensions": [
-        {
-          "path": "ipc_worker.py",
-          "sha256": "a303831ea42b750e7d29b0888e20364dda928c553ddb81d46d2602b658b03513"
-        }
-      ],
-      "probe_handler": "soiadeck-acp-opencode-agent.ipc"
+      "manifest_sha256": "d4dfd1a3b5aae558520f7cfabbae9e7635e9522855b02a2773307ff8c3e378a7"
     }
   ],
   "storage": {

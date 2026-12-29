@@ -13,8 +13,8 @@
     "en-US": "Grok ACP Adapter"
   },
   "summary": {
-    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 Grok CLI，支持可用性探测与协议事件规范化。",
-    "en-US": "ACP adapter with an isolated IPC worker for Grok CLI availability probing and event normalization."
+    "zh-CN": "通过声明式 ACP 清单接入 Grok CLI，零第三方代码进入宿主主进程。",
+    "en-US": "Declarative ACP adapter connecting Grok CLI with no third-party code in the host daemon."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -42,14 +42,7 @@
       "resource_id": "soiadeck-acp-grok-agent.grok",
       "agent_id": "grok",
       "manifest_path": "agents/grok/agent-manifest.json",
-      "manifest_sha256": "2cc6af139e51737da0ffe6f5c5cc99250e35608271a68442fb1640b42af063bb",
-      "extensions": [
-        {
-          "path": "ipc_worker.py",
-          "sha256": "aa53ad11463201860946119a185e9080d597ba3231c8fd33b17229e234b5c72e"
-        }
-      ],
-      "probe_handler": "soiadeck-acp-grok-agent.ipc"
+      "manifest_sha256": "2cc6af139e51737da0ffe6f5c5cc99250e35608271a68442fb1640b42af063bb"
     }
   ],
   "storage": {

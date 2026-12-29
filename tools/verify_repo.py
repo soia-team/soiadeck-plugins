@@ -173,7 +173,6 @@ def _check_schemas(repo_root: Path, errors: list[str]) -> None:
         "official-publishers.schema.json",
         "registry.schema.json",
         "revocations.schema.json",
-        "signed-inventory.schema.json",
     )
     schemas_dir = repo_root / "schemas"
     for filename in expected_schemas:
@@ -301,7 +300,13 @@ def _check_jsonschema_if_available(repo_root: Path, errors: list[str]) -> None:
     _validate_manifest_jsonschema(repo_root, jsonschema, errors)
 
 
-def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
+def _check_backend_ast(
+    py_file: Path,
+    rel_str: str,
+    errors: list[str],
+    *,
+    check_imports: bool = True,
+) -> None:
     try:
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel_str)
     except (OSError, UnicodeDecodeError, SyntaxError) as exc:
@@ -311,11 +316,19 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top_mod = alias.name.split(".", 1)[0]
-                if top_mod == "nacl" or (top_mod not in STDLIB_MODULES and not (py_file.parent / f"{top_mod}.py").is_file()):
+                if top_mod == "nacl" or (
+                    check_imports
+                    and top_mod not in STDLIB_MODULES
+                    and not (py_file.parent / f"{top_mod}.py").is_file()
+                ):
                     errors.append(f"Forbidden non-stdlib import '{alias.name}' in {rel_str}:{node.lineno}")
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top_mod = node.module.split(".", 1)[0]
-            if top_mod == "nacl" or (top_mod not in STDLIB_MODULES and not (py_file.parent / f"{top_mod}.py").is_file()):
+            if top_mod == "nacl" or (
+                check_imports
+                and top_mod not in STDLIB_MODULES
+                and not (py_file.parent / f"{top_mod}.py").is_file()
+            ):
                 errors.append(f"Forbidden non-stdlib import '{node.module}' in {rel_str}:{node.lineno}")
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
@@ -327,6 +340,20 @@ def _check_backend_ast(py_file: Path, rel_str: str, errors: list[str]) -> None:
                     for kw in node.keywords:
                         if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
                             errors.append(f"Forbidden subprocess shell=True in {rel_str}:{node.lineno}")
+
+
+def _check_plugin_python_files(repo_root: Path, plugins_dir: Path, errors: list[str]) -> None:
+    for py_file in sorted(plugins_dir.rglob("*.py")):
+        rel = py_file.relative_to(plugins_dir)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        is_plugin_test = len(rel.parts) >= 3 and rel.parts[1] == "tests"
+        _check_backend_ast(
+            py_file,
+            py_file.relative_to(repo_root).as_posix(),
+            errors,
+            check_imports=not is_plugin_test,
+        )
 
 
 def _check_plugin_id_naming(label: str, plugin_id: object, errors: list[str]) -> None:
@@ -467,10 +494,6 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
                             f"plugins/{plugin_dir.name} interface[{idx}] omits conflict.idempotency for idempotency={eff_idem!r}"
                         )
         _check_web(repo_root, plugin_dir, manifest, errors)
-        backend_dir = plugin_dir / "backend"
-        if backend_dir.is_dir():
-            for py_file in sorted(backend_dir.rglob("*.py")):
-                _check_backend_ast(py_file, py_file.relative_to(repo_root).as_posix(), errors)
         assets_dir = plugin_dir / "assets"
         if assets_dir.is_dir():
             for svg_file in sorted(assets_dir.rglob("*.svg")):
@@ -501,6 +524,7 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
                     for pattern in SVG_UNSAFE_PATTERNS:
                         if pattern.search(svg_text):
                             errors.append(f"Unsafe SVG content in {svg_file.relative_to(repo_root).as_posix()}")
+    _check_plugin_python_files(repo_root, plugins_dir, errors)
     return plugin_count
 
 
@@ -732,6 +756,33 @@ def run_self_test() -> None:
         if not any("Forbidden subprocess shell=True" in msg for msg in bad_shell_errors):
             raise AssertionError(f"Expected shell=True to be rejected, got: {bad_shell_errors}")
 
+        plugins_root = root / "plugins"
+        (plugins_root / "sample" / "scripts").mkdir(parents=True)
+        (plugins_root / "sample" / "tests").mkdir(parents=True)
+        (plugins_root / "sample" / "node_modules").mkdir(parents=True)
+        (plugins_root / "sample" / "helper.py").write_text("import requests\n", encoding="utf-8")
+        (plugins_root / "sample" / "scripts" / "run.py").write_text('import os\nos.system("id")\n', encoding="utf-8")
+        (plugins_root / "sample" / "tests" / "test_ok.py").write_text("import backend.main\n", encoding="utf-8")
+        (plugins_root / "sample" / "tests" / "test_bad.py").write_text(
+            "import nacl\neval('1+1')\n",
+            encoding="utf-8",
+        )
+        (plugins_root / "sample" / "node_modules" / "ignored.py").write_text("eval('1')\n", encoding="utf-8")
+        scan_errors: list[str] = []
+        _check_plugin_python_files(root, plugins_root, scan_errors)
+        if not any("requests" in msg and "plugins/sample/helper.py" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected non-backend import violation to be caught, got: {scan_errors}")
+        if not any("os.system" in msg and "plugins/sample/scripts/run.py" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected non-backend os.system violation to be caught, got: {scan_errors}")
+        if any("test_ok.py" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected plugin test local import to pass, got: {scan_errors}")
+        if not any("nacl" in msg and "plugins/sample/tests/test_bad.py" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected nacl import in plugin tests to be caught, got: {scan_errors}")
+        if not any("eval" in msg and "plugins/sample/tests/test_bad.py" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected eval call in plugin tests to be caught, got: {scan_errors}")
+        if any("node_modules" in msg for msg in scan_errors):
+            raise AssertionError(f"Expected SKIP_DIRS files to be ignored, got: {scan_errors}")
+
     for host_api, accepted in (
         (">=0.20.0 <1.0.0", True),
         (">=1.0.0, <2.0.0", True),
@@ -810,6 +861,8 @@ def run_self_test() -> None:
     for rev_doc, accepted in (
         ({"expires_at": "2027-06-07T00:00:00Z"}, True),
         ({"expires_at": "2027-01-29T00:00:00Z"}, True),
+        ({"expires_at": "2027-01-28T00:00:01Z"}, True),
+        ({"expires_at": "2027-01-28T00:00:00Z"}, False),
         ({"expires_at": "2027-01-15T00:00:00Z"}, False),
         ({"expires_at": "2026-12-01T00:00:00Z"}, False),
         ({"expires_at": "2027-06-07T00:00:00"}, False),

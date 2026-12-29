@@ -78,13 +78,13 @@
 |---|---|---|---|
 | `agent-copilot` | `soiadeck-acp-copilot-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
 | `agent-cursor` | `soiadeck-acp-cursor-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
-| `agent-gemini` | `soiadeck-acp-gemini-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
-| `agent-grok` | `soiadeck-acp-grok-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
+| `agent-gemini` | `soiadeck-acp-gemini-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
+| `agent-grok` | `soiadeck-acp-grok-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
 | `agent-hermes` | `soiadeck-acp-hermes-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
-| `agent-kimi` | `soiadeck-acp-kimi-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
-| `agent-opencode` | `soiadeck-acp-opencode-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
-| `agent-qoder` | `soiadeck-acp-qoder-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
-| `agent-qwen` | `soiadeck-acp-qwen-agent` | `agents` | `runtime: "none"`（含 IPC worker），源码就绪待发版 |
+| `agent-kimi` | `soiadeck-acp-kimi-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
+| `agent-opencode` | `soiadeck-acp-opencode-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
+| `agent-qoder` | `soiadeck-acp-qoder-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
+| `agent-qwen` | `soiadeck-acp-qwen-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
 | `agent-si` | `soiadeck-acp-si-agent` | `agents` | `runtime: "none"`，源码就绪待发版 |
 | `theme-pack-official` | `soiadeck-theme-official-pack` | `themes` | `runtime: "none"`，旧包仍位于宿主 `bundled_market/registry.json` |
 | `webhook-notify`（更早别称 `webhook-notifier`） | `soiadeck-notify-webhook-plugin` | `notify` | `runtime: "subprocess"`，旧包仍位于宿主 `bundled_market/registry.json` |

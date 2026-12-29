@@ -620,7 +620,29 @@
           "minLength": 1,
           "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*\\.(?:png|webp|svg)$"
         },
-        "icon_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "icon_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "cli_binary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "min_cli_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+        },
+        "verified_cli_versions": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+          }
+        }
       }
     },
     "storage": {
@@ -653,13 +675,13 @@
       "required": ["default_locale", "supported_locales", "resources"],
       "additionalProperties": false,
       "properties": {
-        "default_locale": {"enum": ["zh-CN", "en-US"]},
+        "default_locale": {"enum": ["zh-CN", "en-US", "zh-TW", "ja-JP", "de-DE"]},
         "supported_locales": {
           "type": "array",
           "minItems": 2,
-          "maxItems": 2,
+          "maxItems": 5,
           "uniqueItems": true,
-          "items": {"enum": ["zh-CN", "en-US"]}
+          "items": {"enum": ["zh-CN", "en-US", "zh-TW", "ja-JP", "de-DE"]}
         },
         "resources": {
           "type": "object",
@@ -667,7 +689,10 @@
           "additionalProperties": false,
           "properties": {
             "zh-CN": {"const": "locales/zh-CN.json"},
-            "en-US": {"const": "locales/en-US.json"}
+            "en-US": {"const": "locales/en-US.json"},
+            "zh-TW": {"const": "locales/zh-TW.json"},
+            "ja-JP": {"const": "locales/ja-JP.json"},
+            "de-DE": {"const": "locales/de-DE.json"}
           }
         }
       }
