@@ -65,6 +65,8 @@ def _uds_call(sock_path: str, payload: dict) -> dict:
 
 
 def _has_simctl() -> bool:
+    if os.environ.get("CI") == "true" and os.environ.get("SOIADECK_RUN_REAL_SIMCTL_E2E") != "1":
+        return False
     if sys.platform != "darwin" or shutil.which("xcrun") is None:
         return False
     try:
