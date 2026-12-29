@@ -170,6 +170,7 @@ class BrowserEngine:
         self._ledger = BrowserProcessLedger(self._data_root)
         self._policy = UrlSecurityPolicy(protected_ports=protected_ports, resolver=resolver)
         self._lock = threading.RLock()
+        self._start_lock = threading.Lock()
         self._open_tab_lock = threading.RLock()
         self._safe_logs: list[str] = []
         self._proxy = LocalFilteringProxy(
@@ -336,9 +337,8 @@ class BrowserEngine:
     @property
     def launch_args(self) -> list[str]:
         """Return profile-isolated hardened Chromium CLI arguments."""
-        with self._lock:
-            proxy_port = self._proxy.start()
-            self._policy.add_protected_ports([proxy_port])
+        proxy_port = self._proxy.start()
+        self._policy.add_protected_ports([proxy_port])
         profile_dir = self._data_root / "profiles" / "engine-default"
         _seed_isolated_profile_preferences(profile_dir)
         return build_chromium_launch_args(
@@ -379,29 +379,42 @@ class BrowserEngine:
             }
 
     def start(self) -> DiscoveredRuntime:
-        """Probe Chromium read-only and boot the --remote-debugging-pipe transport."""
+        """Probe Chromium read-only and boot the --remote-debugging-pipe transport outside self._lock."""
         with self._lock:
             if self._client is not None and self._runtime is not None and self._client.returncode is None:
                 self._last_activity_at = time.monotonic()
                 return self._runtime
-            if self._client is not None:
-                stale_client = self._client
-                stale_pid = stale_client.pid
-                self._client = None
-                self._runtime = None
+        with self._start_lock:
+            stale_client: CdpPipeClient | None = None
+            stale_pid: int | None = None
+            with self._lock:
+                if self._client is not None and self._runtime is not None and self._client.returncode is None:
+                    self._last_activity_at = time.monotonic()
+                    return self._runtime
+                if self._client is not None:
+                    stale_client = self._client
+                    stale_pid = stale_client.pid
+                    self._client = None
+                    self._runtime = None
+                configured_executable = self._configured_executable
+                search_paths = self._search_paths
+                env_path = self._env_path
+                headless = self._headless
+            if stale_client is not None:
                 stale_client.close()
                 if stale_pid is not None:
                     self._ledger.clear_browser_process(pid=stale_pid)
             self._ledger.cleanup_stale_browser_processes()
             try:
                 runtime = discover_compatible_chromium(
-                    configured_path=self._configured_executable,
-                    search_paths=self._search_paths,
-                    env_path=self._env_path,
+                    configured_path=configured_executable,
+                    search_paths=search_paths,
+                    env_path=env_path,
                     probe_pipe=True,
                 )
             except BrowserEngineError as exc:
-                self._degraded_error = exc
+                with self._lock:
+                    self._degraded_error = exc
                 self._log_event("browser_runtime_unavailable", code=exc.code)
                 raise
 
@@ -411,7 +424,7 @@ class BrowserEngine:
             _seed_isolated_profile_preferences(profile_dir)
             cmd = [runtime.executable_path] + build_chromium_launch_args(
                 profile_dir=profile_dir,
-                headless=self._headless,
+                headless=headless,
                 proxy_port=proxy_port,
                 proxy_host=self._proxy.host,
             ) + ["about:blank"]
@@ -423,15 +436,17 @@ class BrowserEngine:
             )
             client.start()
             spawned_pid = client.pid
-            self._active_browser_pid = spawned_pid
+            with self._lock:
+                self._active_browser_pid = spawned_pid
             if spawned_pid is not None:
                 self._ledger.record_browser_process(spawned_pid, cmd)
             try:
                 client.call("Browser.getVersion", timeout=5.0)
             except BrowserEngineError as exc:
                 client.close()
-                if self._active_browser_pid == spawned_pid:
-                    self._active_browser_pid = None
+                with self._lock:
+                    if self._active_browser_pid == spawned_pid:
+                        self._active_browser_pid = None
                 if spawned_pid is not None:
                     self._ledger.clear_browser_process(pid=spawned_pid)
                 self._proxy.stop()
@@ -444,13 +459,15 @@ class BrowserEngine:
                         details={"reason": "pipe_handshake_failed"},
                     )
                 )
-                self._degraded_error = wrapped
+                with self._lock:
+                    self._degraded_error = wrapped
                 self._log_event("browser_pipe_start_failed", code=wrapped.code)
                 raise wrapped from exc
-            self._runtime = runtime
-            self._client = client
-            self._degraded_error = None
-            self._last_activity_at = time.monotonic()
+            with self._lock:
+                self._runtime = runtime
+                self._client = client
+                self._degraded_error = None
+                self._last_activity_at = time.monotonic()
             self._log_event("browser_engine_started", source=runtime.source, proxy_port=proxy_port)
             return runtime
 

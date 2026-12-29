@@ -6,15 +6,16 @@ import os
 import subprocess
 from collections.abc import Sequence
 
+from ._vendor.plugin_protocol import sanitized_subprocess_env
+
 _STRIPPED_ENV_KEYS = frozenset({"PLUGIN_PROXY_TOKEN"})
 
 
 def _sanitized_child_env() -> dict[str, str]:
-    return {
-        key: value
-        for key, value in os.environ.items()
-        if key not in _STRIPPED_ENV_KEYS and not key.startswith("SOIADECK_") and not key.endswith("_PROXY_TOKEN")
-    }
+    return sanitized_subprocess_env(
+        strip_keys=_STRIPPED_ENV_KEYS,
+        strip_proxy_token_suffix=True,
+    )
 
 ALLOWED_COMMANDS = frozenset({
     "route",

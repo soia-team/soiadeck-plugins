@@ -235,6 +235,7 @@ class GeoIpLookup:
         self._error: str | None = None
         self._configured_path: str = ""
         self._loaded_for: str | None = None
+        self._config_generation = 0
 
     def configure(self, mmdb_path: str | None) -> None:
         clean = str(mmdb_path or "").strip()
@@ -244,41 +245,45 @@ class GeoIpLookup:
                 self._reader = None
                 self._error = None
                 self._loaded_for = None
+                self._config_generation += 1
+
+    def _resolve_target(self, configured: str) -> tuple[str | None, str | None]:
+        if configured:
+            if configured.lower() in ("off", "none", "0", "disable"):
+                return None, "geoip_disabled"
+            if os.path.lexists(configured):
+                return configured, None
+            return None, "geoip_path_missing"
+        for candidate in _default_candidates():
+            if candidate and os.path.lexists(candidate):
+                return candidate, None
+        return None, "database_not_found"
 
     def _ensure_loaded(self) -> GeoIpReader | None:
         with self._lock:
             if self._loaded_for == self._configured_path:
                 return self._reader
             configured = self._configured_path
-            self._loaded_for = configured
-            target = None
-            if configured:
-                if configured.lower() in ("off", "none", "0", "disable"):
-                    self._error = "geoip_disabled"
-                    self._reader = None
-                    return None
-                if os.path.lexists(configured):
-                    target = configured
-                else:
-                    self._error = "geoip_path_missing"
-                    self._reader = None
-                    return None
-            else:
-                for candidate in _default_candidates():
-                    if candidate and os.path.lexists(candidate):
-                        target = candidate
-                        break
-            if not target:
-                self._error = "database_not_found"
-                self._reader = None
-                return None
+            generation = self._config_generation
+
+        target, err = self._resolve_target(configured)
+        reader: GeoIpReader | None = None
+        if target is not None:
             try:
-                self._reader = GeoIpReader(target)
-                self._error = None
+                # Read and parse up to 64 MiB outside self._lock so concurrent callers never stall.
+                reader = GeoIpReader(target)
+                err = None
             except Exception as exc:  # noqa: BLE001
                 _LOG.warning("local_network.geoip.load_failed error_type=%s", type(exc).__name__)
-                self._reader = None
-                self._error = f"{type(exc).__name__}"
+                reader = None
+                err = f"{type(exc).__name__}"
+
+        with self._lock:
+            if self._config_generation != generation:
+                return self._reader
+            self._loaded_for = configured
+            self._reader = reader
+            self._error = err
             return self._reader
 
     def ready(self) -> bool:
@@ -287,7 +292,9 @@ class GeoIpLookup:
     def status(self) -> dict[str, Any]:
         reader = self._ensure_loaded()
         if reader is None:
-            return {"ready": False, "error": self._error}
+            with self._lock:
+                err = self._error
+            return {"ready": False, "error": err}
         return {"ready": True, "error": None, **reader.info()}
 
     def country(self, ip_str: str) -> tuple[str | None, str | None]:

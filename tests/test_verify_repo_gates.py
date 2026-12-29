@@ -106,6 +106,65 @@ class VerifyRepoGatesTest(unittest.TestCase):
         for key in ("cli_binary", "min_cli_version", "verified_cli_versions"):
             self.assertIn(key, contrib_props)
 
+        for field, expected_enum in (
+            ("platforms", ["darwin", "win32", "linux"]),
+            ("arch", ["arm64", "x64"]),
+        ):
+            self.assertIn(field, manifest_schema["properties"])
+            prop = manifest_schema["properties"][field]
+            self.assertEqual(prop["type"], "array")
+            self.assertEqual(prop["minItems"], 1)
+            self.assertTrue(prop["uniqueItems"])
+            self.assertEqual(prop["items"]["enum"], expected_enum)
+
+    def test_shared_vendor_zero_drift_and_platform_gates(self) -> None:
+        import shared_vendor
+
+        vendor_errors: list[str] = []
+        shared_vendor.check_all_vendors(REPO_ROOT, vendor_errors)
+        self.assertEqual(vendor_errors, [])
+
+        bad_errors: list[str] = []
+        verify_repo._check_platform_constraints("plugins/demo", {"platforms": ["freebsd"]}, bad_errors)
+        self.assertTrue(bad_errors)
+        bad_errors = []
+        verify_repo._check_platform_constraints("plugins/demo", {"arch": ["arm64", "arm64"]}, bad_errors)
+        self.assertTrue(bad_errors)
+        ok_errors: list[str] = []
+        verify_repo._check_platform_constraints(
+            "plugins/demo",
+            {"platforms": ["darwin", "linux"], "arch": ["arm64", "x64"]},
+            ok_errors,
+        )
+        self.assertEqual(ok_errors, [])
+
+    def test_web_host_package_allowlist_gate(self) -> None:
+        for plugin_id in ("ios-simulator", "local-llm", "local-network"):
+            errors: list[str] = []
+            verify_repo._check_web_host_packages(REPO_ROOT / "plugins" / plugin_id, errors)
+            self.assertEqual(errors, [], f"Unexpected errors for {plugin_id}: {errors}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin_dir = Path(tmp) / "plugins" / "local-llm"
+            (plugin_dir / "web" / "src").mkdir(parents=True)
+            (plugin_dir / "web" / "src" / "extra.ts").write_text(
+                'import { foo } from "@soiadeck/agent-session-core-ts";\n',
+                encoding="utf-8",
+            )
+            errors = []
+            verify_repo._check_web_host_packages(plugin_dir, errors)
+            self.assertTrue(any("@soiadeck/agent-session-core-ts" in e for e in errors))
+
+            ios_dir = Path(tmp) / "plugins" / "ios-simulator"
+            (ios_dir / "web" / "src").mkdir(parents=True)
+            (ios_dir / "web" / "src" / "extra.ts").write_text(
+                'import { createStore } from "@soiadeck/cache-core-ts";\n',
+                encoding="utf-8",
+            )
+            errors = []
+            verify_repo._check_web_host_packages(ios_dir, errors)
+            self.assertTrue(any("@soiadeck/cache-core-ts" in e for e in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

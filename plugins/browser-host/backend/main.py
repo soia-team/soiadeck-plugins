@@ -20,6 +20,12 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "backend"
 
+from ._vendor.plugin_protocol import (
+    parse_positive_pid as _parse_positive_pid,
+    read_plugin_env,
+    start_parent_watcher as _shared_start_parent_watcher,
+    write_socket_pointer_atomic as _write_socket_pointer_atomic,
+)
 from .browser_engine import (
     BrowserEngine,
     DEFAULT_IDLE_TIMEOUT_S,
@@ -89,7 +95,7 @@ def _is_posix() -> bool:
 def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
     """Resolve 0600 MCP socket path within sun_path limit without creating world-writable paths."""
     is_posix = _is_posix()
-    override = os.environ.get("SOIADECK_BROWSER_MCP_SOCKET", "").strip()
+    override = read_plugin_env("BROWSER_MCP_SOCKET", legacy_name="SOIADECK_BROWSER_MCP_SOCKET")
     if override:
         target = Path(override)
         if not target.parent.exists():
@@ -107,43 +113,6 @@ def _resolve_mcp_socket_target(runtime_dir: Path) -> tuple[Path, Path | None]:
     return fallback_dir / "mcp.sock", fallback_dir
 
 
-def _write_socket_pointer_atomic(pointer_file: Path, socket_path: str) -> None:
-    pointer_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = pointer_file.with_name(f".{pointer_file.name}.{os.getpid()}.tmp")
-    payload = socket_path.encode("utf-8") + b"\n"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        view = memoryview(payload)
-        sent = 0
-        while sent < len(payload):
-            sent += os.write(fd, view[sent:])
-    finally:
-        os.close(fd)
-    os.replace(tmp, pointer_file)
-
-
-def _parse_positive_pid(raw: str | None) -> int | None:
-    if not raw:
-        return None
-    cleaned = raw.strip()
-    if not cleaned.isdigit():
-        return None
-    val = int(cleaned)
-    return val if val > 1 else None
-
-
-def _pid_is_dead(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    except OSError:
-        return False
-    return False
-
-
 def _start_parent_watcher(
     stop_event: threading.Event,
     on_parent_gone: Any,
@@ -152,25 +121,13 @@ def _start_parent_watcher(
     interval_s: float = _PARENT_WATCH_INTERVAL_S,
 ) -> threading.Thread:
     """Exit when the parent process that spawned this plugin is no longer alive."""
-    initial_ppid = os.getppid()
-    watch_pid = expected_parent_pid if expected_parent_pid is not None else initial_ppid
-
-    def _watch() -> None:
-        while not stop_event.is_set():
-            current_ppid = os.getppid()
-            parent_lost = (
-                initial_ppid <= 1
-                or current_ppid != initial_ppid
-                or (watch_pid > 1 and _pid_is_dead(watch_pid))
-            )
-            if parent_lost:
-                on_parent_gone("parent_gone")
-                return
-            stop_event.wait(interval_s)
-
-    thread = threading.Thread(target=_watch, name="browser-host-parent-watch", daemon=True)
-    thread.start()
-    return thread
+    return _shared_start_parent_watcher(
+        stop_event,
+        on_parent_gone,
+        expected_parent_pid=expected_parent_pid,
+        interval_s=interval_s,
+        thread_name="browser-host-parent-watch",
+    )
 
 
 def _start_idle_reaper(
@@ -389,7 +346,10 @@ def main(argv: list[str] | None = None) -> int:
     cdp_transport = BrowserEngineCdpTransport(engine)
     sink = DaemonHttpNotificationSink.from_env(base_url=args.notification_url, fail_open=True)
     mcp_socket_target, fallback_sock_dir = _resolve_mcp_socket_target(runtime_dir)
-    mcp_bridge_token = os.environ.get("SOIADECK_BROWSER_MCP_BRIDGE_TOKEN", "").strip()
+    mcp_bridge_token = read_plugin_env(
+        "BROWSER_MCP_BRIDGE_TOKEN",
+        legacy_name="SOIADECK_BROWSER_MCP_BRIDGE_TOKEN",
+    )
 
     def _ensure_session_tab(session_id: str, state: Any) -> None:
         tab = cdp_transport.ensure_session_tab(
@@ -516,6 +476,7 @@ def main(argv: list[str] | None = None) -> int:
         profiles_root=p1_4.profiles_root,
     )
     mcp_socket_path = service.start_uds()
+    os.environ["SOIADECK_PLUGIN_BROWSER_MCP_SOCKET"] = mcp_socket_path
     os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path
     socket_pointer_file = runtime_dir / "mcp.socket-path"
     _write_socket_pointer_atomic(socket_pointer_file, mcp_socket_path)

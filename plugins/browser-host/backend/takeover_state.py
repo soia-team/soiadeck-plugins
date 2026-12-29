@@ -14,9 +14,13 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from ._vendor.takeover_state_core import (
+    InflightCallLease,
+    MAX_INFLIGHT_SETTLE_SECONDS,
+    WaiterBarrier,
+    await_barrier_locked,
+)
 from .mcp_errors import BrowserToolError
-
-MAX_INFLIGHT_SETTLE_SECONDS = 2.0
 
 # Fail-closed takeover allowlist: during HUMAN_TAKEOVER and AWAITING_HUMAN, only
 # handback requests and pure status queries (no screenshots or DOM reads) are allowed.
@@ -350,24 +354,13 @@ def build_sanitized_handback_summary(
 
 
 @dataclass
-class InflightCallLease:
-    """Tracks one in-flight atomic agent tool execution against takeover preemption."""
-
-    call_id: int
-    tool_name: str
-    epoch: int
-    cancel_event: threading.Event = field(default_factory=threading.Event)
-
-
-@dataclass
 class _SessionTakeoverState:
     session_id: str
     state: ControlState = ControlState.IDLE
     reason: str | None = None
     active_page_id: str | None = None
     epoch: int = 0
-    waiting_request: bool = False
-    wait_outcome: str | None = None
+    barrier: WaiterBarrier = field(default_factory=WaiterBarrier)
     handback_note: str | None = None
     pending_submit_grant: tuple[str, str] | None = None
     had_human_takeover: bool = False
@@ -461,7 +454,8 @@ class TakeoverStateMachine:
                 "reason": rec.reason,
                 "active_page_id": rec.active_page_id,
                 "epoch": rec.epoch,
-                "waiting_request": rec.waiting_request,
+                "waiting_request": rec.barrier.active,
+                "waiting_count": rec.barrier.count,
             }
 
     def mark_agent_active(self, session_id: str, *, page_id: str | None = None) -> None:
@@ -603,19 +597,17 @@ class TakeoverStateMachine:
             rec.handback_note = note
             # Plain handback never implicitly authorizes form submission.
             rec.pending_submit_grant = None
-            if rec.waiting_request:
-                rec.wait_outcome = "handed_back"
+            rec.barrier.resolve_all("handed_back", note)
             self._cond.notify_all()
             self._log("handback", sid=session_id, page_id=rec.active_page_id, prev=prev.value)
             return self.snapshot_state(session_id)
 
     def cancel_wait(self, session_id: str) -> dict[str, Any]:
-        """Cancel a pending browser_request_human_takeover wait barrier."""
+        """Cancel all pending browser_request_human_takeover wait barriers."""
         with self._lock:
             rec = self._get_or_create(session_id)
             rec.pending_submit_grant = None
-            if rec.waiting_request:
-                rec.wait_outcome = "cancelled"
+            rec.barrier.resolve_all("cancelled", None)
             if rec.state == ControlState.AWAITING_HUMAN:
                 rec.state = ControlState.AGENT_ACTIVE
                 rec.reason = None
@@ -624,31 +616,22 @@ class TakeoverStateMachine:
             return self.snapshot_state(session_id)
 
     def await_human_handback(self, session_id: str, *, timeout_seconds: float = 300.0) -> tuple[str, str | None]:
-        """Block on explicit browser_request_human_takeover barrier until handback, cancel, or timeout."""
-        deadline = time.monotonic() + max(0.05, float(timeout_seconds))
+        """Block on explicit browser_request_human_takeover counted barrier until handback, cancel, or timeout."""
         with self._lock:
             rec = self._get_or_create(session_id)
-            rec.waiting_request = True
-            rec.wait_outcome = None
-            rec.handback_note = None
-            try:
-                while True:
-                    if rec.wait_outcome in ("handed_back", "cancelled"):
-                        outcome = rec.wait_outcome
-                        note = rec.handback_note
-                        rec.handback_note = None
-                        rec.wait_outcome = None
-                        return outcome, note
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        if rec.state == ControlState.AWAITING_HUMAN:
-                            rec.state = ControlState.AGENT_ACTIVE
-                            rec.reason = None
-                        self._log("takeover_wait_timeout", sid=session_id)
-                        return "timeout", None
-                    self._cond.wait(timeout=remaining)
-            finally:
-                rec.waiting_request = False
+
+            def _on_timeout() -> None:
+                if rec.state == ControlState.AWAITING_HUMAN:
+                    rec.state = ControlState.AGENT_ACTIVE
+                    rec.reason = None
+                self._log("takeover_wait_timeout", sid=session_id)
+
+            return await_barrier_locked(
+                self._cond,
+                rec.barrier,
+                timeout_seconds=timeout_seconds,
+                on_timeout=_on_timeout,
+            )
 
     def has_active_or_takeover_sessions(self) -> bool:
         """Return True while any session is awaiting human, in takeover, waiting, or running a tool."""
@@ -656,7 +639,7 @@ class TakeoverStateMachine:
             for rec in self._sessions.values():
                 if (
                     rec.state in (ControlState.AWAITING_HUMAN, ControlState.HUMAN_TAKEOVER)
-                    or rec.waiting_request
+                    or rec.barrier.active
                     or rec.inflight
                 ):
                     return True
@@ -717,8 +700,7 @@ class TakeoverStateMachine:
             rec = self._sessions.get(session_id)
             if rec is not None:
                 rec.pending_submit_grant = None
-                if rec.waiting_request:
-                    rec.wait_outcome = "cancelled"
+                rec.barrier.resolve_all("cancelled", None)
                 rec.state = ControlState.IDLE
                 rec.inflight.clear()
                 self._cond.notify_all()

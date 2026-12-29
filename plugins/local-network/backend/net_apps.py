@@ -155,7 +155,13 @@ class NetAppsTracker:
             self._proxy_cidrs = labels
         return list(labels)
 
-    def _classify(self, sock: str) -> tuple[str, str]:
+    def _classify(
+        self,
+        sock: str,
+        *,
+        proxy_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | None = None,
+        iso_names: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
         host = _remote_of(sock)
         if host is None:
             return "other", ""
@@ -165,8 +171,11 @@ class NetAppsTracker:
             return "other", ""
         if ip.is_loopback:
             return "local", ""
+        if proxy_nets is None:
+            with self._lock:
+                proxy_nets = self._proxy_nets
         # Check proxy fake-IP ranges before is_private because RFC2544 is marked private.
-        for net in self._proxy_nets:
+        for net in proxy_nets:
             if ip.version == net.version and ip in net:
                 return "proxy", ""
         if (
@@ -181,8 +190,12 @@ class NetAppsTracker:
         if not iso:
             return "wan", ""
         iso_low = iso.lower()
-        if iso_low not in self._iso_names and name:
-            self._iso_names[iso_low] = name
+        if name:
+            if iso_names is not None:
+                iso_names.setdefault(iso_low, name)
+            else:
+                with self._lock:
+                    self._iso_names.setdefault(iso_low, name)
         return "wan", iso_low
 
     def _proc_paths(self) -> dict[int, str]:
@@ -203,6 +216,9 @@ class NetAppsTracker:
         rc, text = self._runner.run_rc(NETTOP_CMD, timeout=12.0)
         if rc != 0:
             raise RuntimeError(f"nettop exit {rc}")
+        with self._lock:
+            proxy_nets = self._proxy_nets
+        discovered_iso_names: dict[str, str] = {}
         procs: dict[tuple[str, int], dict[str, Any]] = {}
         wild: dict[tuple[tuple[str, int], str], list[int]] = {}
         cur: tuple[str, int] | None = None
@@ -227,7 +243,7 @@ class NetAppsTracker:
                 continue
             if bi <= 0 and bo <= 0:
                 continue
-            link, region = self._classify(head)
+            link, region = self._classify(head, proxy_nets=proxy_nets, iso_names=discovered_iso_names)
             if link == "other":
                 # Wildcard UDP sockets repeat identically per interface; take max to avoid overcounting.
                 slot = wild.setdefault((cur, head), [0, 0])
@@ -243,6 +259,10 @@ class NetAppsTracker:
             acc = procs[key]["links"].setdefault(("other", ""), [0, 0])
             acc[0] += bi
             acc[1] += bo
+        if discovered_iso_names:
+            with self._lock:
+                for iso_code, label in discovered_iso_names.items():
+                    self._iso_names.setdefault(iso_code, label)
         paths = self._proc_paths()
         for (_proc, pid), entry in procs.items():
             entry["path"] = paths.get(pid)

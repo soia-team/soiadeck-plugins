@@ -2,76 +2,24 @@
 
 from __future__ import annotations
 
-import argparse
-from dataclasses import dataclass
-import hmac
-import json
-import os
 from pathlib import Path
-import secrets
-import socket
-import sys
-import tempfile
-import threading
 from typing import Any, Callable
 
+from ._vendor.mcp_token_uds_core import (
+    BaseMcpUdsServer,
+    InMemoryTokenStore,
+    PROTOCOL_VERSION,
+    SessionTokenRecord,
+    pop_plugin_bridge_token,
+    run_stdio_to_uds,
+    uds_roundtrip as _core_uds_roundtrip,
+)
 from .mcp_tools import IosSimMcpDispatcher
 
-PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "soiadeck-ios-simulator", "version": "0.1.0"}
+SERVER_INFO = {"name": "soiadeck-ios-simulator", "version": "0.1.1"}
 
 
-@dataclass(frozen=True)
-class SessionTokenRecord:
-    """In-memory bearer token bound strictly to session, agent, and profile."""
-
-    token: str
-    session_id: str
-    agent_id: str
-    profile_id: str
-
-
-class InMemoryTokenStore:
-    """Stores 256-bit MCP session tokens solely in process memory."""
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._tokens: dict[str, SessionTokenRecord] = {}
-
-    def issue(self, session_id: str, agent_id: str, profile_id: str) -> str:
-        if not session_id or not agent_id or not profile_id:
-            raise ValueError("session_id, agent_id, and profile_id must be non-empty")
-        token = secrets.token_urlsafe(32)
-        with self._lock:
-            self._tokens[session_id] = SessionTokenRecord(
-                token=token,
-                session_id=session_id,
-                agent_id=agent_id,
-                profile_id=profile_id,
-            )
-        return token
-
-    def validate(self, session_id: str, agent_id: str, profile_id: str, presented_token: str) -> bool:
-        with self._lock:
-            rec = self._tokens.get(session_id)
-        if rec is None or not presented_token:
-            return False
-        return (
-            hmac.compare_digest(rec.token, presented_token)
-            and hmac.compare_digest(rec.agent_id, agent_id)
-            and hmac.compare_digest(rec.profile_id, profile_id)
-        )
-
-    def revoke_session(self, session_id: str) -> bool:
-        with self._lock:
-            return self._tokens.pop(session_id, None) is not None
-
-    def revoke_all(self) -> None:
-        with self._lock:
-            self._tokens.clear()
-
-
-class IosSimUdsServer:
+class IosSimUdsServer(BaseMcpUdsServer):
     """Local 0600 AF_UNIX NDJSON server enforcing token validation."""
 
     def __init__(
@@ -84,161 +32,27 @@ class IosSimUdsServer:
         socket_path: Path | None = None,
         bridge_token: str = "",
     ) -> None:
-        self._dispatcher = dispatcher
-        self._token_store = token_store
-        self._is_enabled = is_enabled if is_enabled is not None else (lambda: True)
-        self._socket_dir = socket_dir
-        self._configured_socket_path = Path(socket_path) if socket_path is not None else None
-        self._bridge_token = bridge_token.strip()
-        self._owns_dir = socket_dir is None and socket_path is None
-        self._sock_path: Path | None = None
-        self._sock: socket.socket | None = None
-        self._stop = threading.Event()
-        self._accept_thread: threading.Thread | None = None
-
-    @property
-    def socket_path(self) -> str:
-        if self._sock_path is None:
-            raise RuntimeError("UDS server is not running")
-        return str(self._sock_path)
-
-    def start(self) -> str:
-        """Bind a 0600 AF_UNIX socket inside a 0700 directory."""
-        if self._sock is not None:
-            return str(self._sock_path)
-        if self._configured_socket_path is not None:
-            sock_path = self._configured_socket_path
-            parent_dir = sock_path.parent
-            if not parent_dir.exists():
-                parent_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        else:
-            if self._socket_dir is None:
-                self._socket_dir = Path(tempfile.mkdtemp(prefix="sdm-ios-"))
-            self._socket_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(self._socket_dir, 0o700)
-            sock_path = self._socket_dir / "mcp.sock"
-        if sock_path.exists():
-            sock_path.unlink()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.bind(str(sock_path))
-        os.chmod(sock_path, 0o600)
-        sock.listen(32)
-        sock.settimeout(0.5)
-        self._sock = sock
-        self._sock_path = sock_path
-        self._stop.clear()
-        self._accept_thread = threading.Thread(target=self._accept_loop, name="ios-sim-uds", daemon=True)
-        self._accept_thread.start()
-        return str(sock_path)
-
-    def _accept_loop(self) -> None:
-        assert self._sock is not None
-        while not self._stop.is_set():
-            try:
-                conn, _ = self._sock.accept()
-            except TimeoutError:
-                continue
-            except OSError:
-                break
-            threading.Thread(target=self._serve_conn, args=(conn,), daemon=True).start()
-
-    def _serve_conn(self, conn: socket.socket) -> None:
-        with conn:
-            buf = b""
-            while not self._stop.is_set():
-                try:
-                    chunk = conn.recv(65536)
-                except OSError:
-                    break
-                if not chunk:
-                    break
-                buf += chunk
-                while b"\n" in buf:
-                    raw_line, buf = buf.split(b"\n", 1)
-                    if not raw_line.strip():
-                        continue
-                    reply = self._handle_line(raw_line)
-                    conn.sendall((json.dumps(reply, ensure_ascii=False) + "\n").encode("utf-8"))
-
-    def _handle_line(self, raw_line: bytes) -> dict[str, Any]:
-        try:
-            req = json.loads(raw_line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return {"ok": False, "error": "invalid_request"}
-        if not isinstance(req, dict):
-            return {"ok": False, "error": "invalid_request"}
-        if not self._is_enabled():
-            return {"ok": False, "error": "simulator_disabled"}
-
-        session_id = str(req.get("session_id", ""))
-        agent_id = str(req.get("agent_id", ""))
-        profile_id = str(req.get("profile_id", ""))
-        token = str(req.get("token", ""))
-        if not (session_id and agent_id and profile_id and token):
-            return {"ok": False, "error": "unauthorized"}
-        if self._bridge_token:
-            authed = hmac.compare_digest(token, self._bridge_token)
-        else:
-            authed = self._token_store.validate(session_id, agent_id, profile_id, token)
-        if not authed:
-            return {"ok": False, "error": "unauthorized"}
-
-        method = str(req.get("method", ""))
-        params = req.get("params") if isinstance(req.get("params"), dict) else {}
-        if method == "initialize":
-            return {
-                "ok": True,
-                "result": {
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": SERVER_INFO,
-                },
-            }
-        if method == "ping":
-            return {"ok": True, "result": {}}
-        if method == "tools/list":
-            return {"ok": True, "result": {"tools": self._dispatcher.list_tools()}}
-        if method == "tools/call":
-            tool_name = str(params.get("name", ""))
-            arguments = params.get("arguments")
-            if arguments is None:
-                arguments = {}
-            if not isinstance(arguments, dict):
-                return {"ok": False, "error": "invalid_argument"}
-            return {"ok": True, "result": self._dispatcher.call_tool(session_id, tool_name, arguments)}
-        return {"ok": False, "error": "method_not_implemented"}
-
-    def stop(self) -> None:
-        self._stop.set()
-        if self._sock is not None:
-            try:
-                self._sock.close()
-            except OSError:
-                pass
-            self._sock = None
-        if self._accept_thread is not None and self._accept_thread.is_alive():
-            self._accept_thread.join(timeout=2.0)
-            self._accept_thread = None
-        if self._sock_path is not None and self._sock_path.exists():
-            try:
-                self._sock_path.unlink()
-            except OSError:
-                pass
-            self._sock_path = None
-        if self._owns_dir and self._socket_dir is not None and self._socket_dir.exists():
-            try:
-                self._socket_dir.rmdir()
-            except OSError:
-                pass
-        self._token_store.revoke_all()
+        super().__init__(
+            dispatcher=dispatcher,
+            token_store=token_store,
+            server_info=SERVER_INFO,
+            disabled_error="simulator_disabled",
+            socket_dir_prefix="sdm-ios-",
+            socket_filename="mcp.sock",
+            thread_prefix="ios-sim",
+            is_enabled=is_enabled,
+            socket_dir=socket_dir,
+            socket_path=socket_path,
+            bridge_token=bridge_token,
+        )
 
 
 def pop_bridge_token() -> str:
-    """Read SOIADECK_IOS_SIM_MCP_TOKEN once and purge all SOIADECK_* env vars."""
-    token = os.environ.pop("SOIADECK_IOS_SIM_MCP_TOKEN", "").strip()
-    for key in [k for k in os.environ if k.startswith("SOIADECK_")]:
-        os.environ.pop(key, None)
-    return token
+    """Read SOIADECK_PLUGIN_IOS_SIM_MCP_TOKEN (fallback legacy) and purge all SOIADECK_* env vars."""
+    return pop_plugin_bridge_token(
+        "SOIADECK_PLUGIN_IOS_SIM_MCP_TOKEN",
+        legacy_env="SOIADECK_IOS_SIM_MCP_TOKEN",
+    )
 
 
 def _uds_roundtrip(
@@ -251,90 +65,26 @@ def _uds_roundtrip(
     method: str,
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    payload = {
-        "session_id": session_id,
-        "agent_id": agent_id,
-        "profile_id": profile_id,
-        "token": token,
-        "method": method,
-        "params": params or {},
-    }
-    raw = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(360.0)
-        conn.connect(sock_path)
-        conn.sendall(raw)
-        buf = b""
-        while b"\n" not in buf:
-            chunk = conn.recv(65536)
-            if not chunk:
-                break
-            buf += chunk
-    if not buf.strip():
-        return {"ok": False, "error": "uds_eof"}
-    return json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
-
-
-def _write_rpc(msg: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(msg, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    return _core_uds_roundtrip(
+        sock_path,
+        session_id=session_id,
+        agent_id=agent_id,
+        profile_id=profile_id,
+        token=token,
+        method=method,
+        params=params,
+    )
 
 
 def stdio_to_uds_main(argv: list[str] | None = None) -> int:
     """Stdlib stdio JSON-RPC to AF_UNIX UDS MCP bridge."""
-    parser = argparse.ArgumentParser(description="SoiaDeck ios-simulator stdio-to-UDS MCP bridge")
-    parser.add_argument("--socket", required=True)
-    parser.add_argument("--session-id", required=True)
-    parser.add_argument("--agent-id", required=True)
-    parser.add_argument("--profile-id", required=True)
-    args = parser.parse_args(argv)
-    token = pop_bridge_token()
-
-    for line in sys.stdin:
-        text = line.strip()
-        if not text:
-            continue
-        try:
-            req = json.loads(text)
-        except json.JSONDecodeError:
-            _write_rpc({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
-            continue
-        req_id = req.get("id")
-        method = str(req.get("method", ""))
-        params = req.get("params") if isinstance(req.get("params"), dict) else {}
-        if method == "notifications/initialized" or req_id is None:
-            continue
-        if not token:
-            _write_rpc(
-                {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32002, "message": "Missing bridge token", "data": {"code": "unauthorized"}},
-                }
-            )
-            continue
-        reply = _uds_roundtrip(
-            args.socket,
-            session_id=args.session_id,
-            agent_id=args.agent_id,
-            profile_id=args.profile_id,
-            token=token,
-            method=method,
-            params=params,
-        )
-        if reply.get("ok"):
-            _write_rpc({"jsonrpc": "2.0", "id": req_id, "result": reply.get("result", {})})
-        else:
-            code_str = str(reply.get("error", "unauthorized"))
-            rpc_code = -32001 if code_str == "simulator_disabled" else (-32601 if code_str == "method_not_implemented" else -32002)
-            _write_rpc(
-                {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": rpc_code, "message": code_str, "data": {"code": code_str}},
-                }
-            )
-    return 0
+    return run_stdio_to_uds(
+        argv,
+        description="SoiaDeck ios-simulator stdio-to-UDS MCP bridge",
+        disabled_error="simulator_disabled",
+        token_getter=pop_bridge_token,
+        roundtrip_fn=_uds_roundtrip,
+    )
 
 
 if __name__ == "__main__":

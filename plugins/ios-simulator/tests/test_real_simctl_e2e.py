@@ -64,7 +64,24 @@ def _uds_call(sock_path: str, payload: dict) -> dict:
     return json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
 
 
-@unittest.skipUnless(sys.platform == "darwin" and shutil.which("xcrun") is not None, "requires macOS xcrun")
+def _has_simctl() -> bool:
+    if sys.platform != "darwin" or shutil.which("xcrun") is None:
+        return False
+    try:
+        proc = subprocess.run(
+            ["xcrun", "--find", "simctl"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+            shell=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+@unittest.skipUnless(_has_simctl(), "requires macOS Xcode simctl")
 class TestRealSimctlE2E(unittest.TestCase):
     def test_full_lifecycle_real_simulator(self) -> None:
         initial_booted = _list_booted_udids()

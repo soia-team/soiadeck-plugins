@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
-import re
 import threading
 import time
 from typing import Any
 
+from ._vendor.takeover_state_core import (
+    ControlState,
+    InflightCallLease,
+    MAX_INFLIGHT_SETTLE_SECONDS,
+    WaiterBarrier,
+    await_barrier_locked,
+    scrub_text,
+)
 from .errors import SimulatorError
-
-MAX_INFLIGHT_SETTLE_SECONDS = 2.0
 
 # Fail-closed takeover allowlist: during human_takeover and awaiting_human, only
 # status queries and handback requests are permitted.
@@ -21,31 +25,6 @@ TAKEOVER_ALLOWED_TOOLS = frozenset(
         "ios_sim_request_human_takeover",
     }
 )
-
-_SENSITIVE_TEXT_PATTERNS = (
-    (re.compile(r"(?i)(password|passwd|pwd|otp|secret|token|cookie)\s*[:=]\s*\S+"), "[REDACTED]"),
-    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"), "[REDACTED]"),
-)
-
-
-class ControlState(str, Enum):
-    """Per-session simulator control ownership states."""
-
-    IDLE = "idle"
-    AGENT_ACTIVE = "agent_active"
-    AWAITING_HUMAN = "awaiting_human"
-    HUMAN_TAKEOVER = "human_takeover"
-
-
-def scrub_text(text: str, *, limit: int = 240) -> str:
-    """Redact credential-like tokens and normalize whitespace."""
-    cleaned = text
-    for pattern, repl in _SENSITIVE_TEXT_PATTERNS:
-        cleaned = pattern.sub(repl, cleaned)
-    cleaned = " ".join(cleaned.split())
-    if len(cleaned) > limit:
-        return cleaned[:limit] + "..."
-    return cleaned
 
 
 def build_sanitized_handback_summary(
@@ -75,25 +54,13 @@ def build_sanitized_handback_summary(
 
 
 @dataclass
-class InflightCallLease:
-    """Tracks one in-flight atomic agent tool execution against takeover preemption."""
-
-    call_id: int
-    tool_name: str
-    epoch: int
-    cancel_event: threading.Event = field(default_factory=threading.Event)
-
-
-@dataclass
 class _SessionTakeoverState:
     session_id: str
     state: ControlState = ControlState.IDLE
     reason: str | None = None
     agent_action: str | None = None
     epoch: int = 0
-    waiting_request: bool = False
-    wait_outcome: str | None = None
-    handback_note: str | None = None
+    barrier: WaiterBarrier = field(default_factory=WaiterBarrier)
     inflight: dict[int, InflightCallLease] = field(default_factory=dict)
 
 
@@ -137,7 +104,8 @@ class TakeoverStateMachine:
                 "control_reason": rec.reason,
                 "agent_action": rec.agent_action,
                 "epoch": rec.epoch,
-                "waiting_request": rec.waiting_request,
+                "waiting_request": rec.barrier.active,
+                "waiting_count": rec.barrier.count,
             }
 
     def assert_human_input_allowed(self, session_id: str) -> None:
@@ -258,19 +226,16 @@ class TakeoverStateMachine:
             rec.state = ControlState.AGENT_ACTIVE
             rec.reason = None
             rec.agent_action = None
-            rec.handback_note = note
-            if rec.waiting_request:
-                rec.wait_outcome = "handed_back"
+            rec.barrier.resolve_all("handed_back", note)
             self._cond.notify_all()
             self._log("handback", sid=session_id, prev=prev.value)
             return self.snapshot_state(session_id)
 
     def cancel_wait(self, session_id: str) -> dict[str, Any]:
-        """Cancel a pending ios_sim_request_human_takeover barrier."""
+        """Cancel all pending ios_sim_request_human_takeover barriers."""
         with self._lock:
             rec = self._get_or_create(session_id)
-            if rec.waiting_request:
-                rec.wait_outcome = "cancelled"
+            rec.barrier.resolve_all("cancelled", None)
             if rec.state == ControlState.AWAITING_HUMAN:
                 rec.state = ControlState.AGENT_ACTIVE
                 rec.reason = None
@@ -279,38 +244,29 @@ class TakeoverStateMachine:
             return self.snapshot_state(session_id)
 
     def await_human_handback(self, session_id: str, *, timeout_seconds: float = 300.0) -> tuple[str, str | None]:
-        """Block until handback, cancel, or timeout."""
-        deadline = time.monotonic() + max(0.05, float(timeout_seconds))
+        """Block until handback, cancel, or timeout using a counted waiter barrier."""
         with self._lock:
             rec = self._get_or_create(session_id)
-            rec.waiting_request = True
-            rec.wait_outcome = None
-            rec.handback_note = None
-            try:
-                while True:
-                    if rec.wait_outcome in ("handed_back", "cancelled"):
-                        outcome = rec.wait_outcome
-                        note = rec.handback_note
-                        rec.handback_note = None
-                        rec.wait_outcome = None
-                        return outcome, note
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        if rec.state == ControlState.AWAITING_HUMAN:
-                            rec.state = ControlState.AGENT_ACTIVE
-                            rec.reason = None
-                        self._log("takeover_wait_timeout", sid=session_id)
-                        return "timeout", None
-                    self._cond.wait(timeout=remaining)
-            finally:
-                rec.waiting_request = False
+
+            def _on_timeout() -> None:
+                if rec.state == ControlState.AWAITING_HUMAN:
+                    rec.state = ControlState.AGENT_ACTIVE
+                    rec.reason = None
+                self._log("takeover_wait_timeout", sid=session_id)
+
+            return await_barrier_locked(
+                self._cond,
+                rec.barrier,
+                timeout_seconds=timeout_seconds,
+                on_timeout=_on_timeout,
+            )
 
     def has_active_or_takeover_sessions(self) -> bool:
         with self._lock:
             for rec in self._sessions.values():
                 if (
                     rec.state in (ControlState.AWAITING_HUMAN, ControlState.HUMAN_TAKEOVER)
-                    or rec.waiting_request
+                    or rec.barrier.active
                     or rec.inflight
                 ):
                     return True
@@ -320,8 +276,7 @@ class TakeoverStateMachine:
         with self._lock:
             rec = self._sessions.get(session_id)
             if rec is not None:
-                if rec.waiting_request:
-                    rec.wait_outcome = "cancelled"
+                rec.barrier.resolve_all("cancelled", None)
                 rec.state = ControlState.IDLE
                 rec.agent_action = None
                 rec.inflight.clear()

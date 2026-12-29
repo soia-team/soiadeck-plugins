@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -256,6 +257,61 @@ class SimulatorBackendPort(Protocol):
     ) -> dict[str, Any]: ...
 
 
+def select_simulator_window_index(
+    window_titles: list[str],
+    *,
+    udid: str,
+    device_name: str | None = None,
+    os_version: str | None = None,
+) -> int:
+    """Select the 1-based Simulator window index matching udid or fail closed."""
+    if not window_titles:
+        raise ValueError("simulator_window_missing")
+    clean_udid = udid.strip().lower()
+    clean_name = (device_name or "").strip().lower()
+    clean_os = (os_version or "").strip().lower()
+
+    candidate_sets: list[list[int]] = []
+    if clean_udid:
+        candidate_sets.append(
+            [i + 1 for i, title in enumerate(window_titles) if clean_udid in title.lower()]
+        )
+    if clean_name and clean_os:
+        full_em = f"{clean_name} — {clean_os}"
+        full_hyphen = f"{clean_name} - {clean_os}"
+        candidate_sets.append(
+            [
+                i + 1
+                for i, title in enumerate(window_titles)
+                if title.strip().lower() in (full_em, full_hyphen)
+            ]
+        )
+        candidate_sets.append(
+            [
+                i + 1
+                for i, title in enumerate(window_titles)
+                if clean_name in title.lower() and clean_os in title.lower()
+            ]
+        )
+    if clean_name:
+        candidate_sets.append(
+            [
+                i + 1
+                for i, title in enumerate(window_titles)
+                if title.strip().lower() == clean_name
+                or title.strip().lower().startswith(f"{clean_name} — ")
+                or title.strip().lower().startswith(f"{clean_name} - ")
+            ]
+        )
+
+    for matches in candidate_sets:
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError("simulator_window_ambiguous")
+    raise ValueError("simulator_window_missing")
+
+
 class MacosSimulatorInputDriver:
     """macOS Simulator.app input driver using simctl pbcopy and optional osascript events."""
 
@@ -307,45 +363,101 @@ class MacosSimulatorInputDriver:
             details=details,
         )
 
-    def _window_bounds(self) -> tuple[int, int, int, int]:
+    def _lookup_device_identity(self, udid: str) -> tuple[str | None, str | None]:
+        try:
+            devices = self._backend.list_devices(refresh=False)
+        except SimulatorError:
+            return None, None
+        target = udid.strip().lower()
+        for entry in devices:
+            if str(entry.get("udid") or "").strip().lower() == target:
+                name = str(entry.get("name") or "").strip() or None
+                os_version = str(entry.get("os_version") or "").strip() or None
+                return name, os_version
+        return None, None
+
+    def _window_match(self, udid: str) -> tuple[int, int, int, int, int]:
+        """Return (window_index_1based, x, y, w, h) matching udid or fail closed."""
         script = (
             'tell application "System Events"\n'
             '  if not (exists process "Simulator") then error "simulator_window_missing"\n'
             '  tell process "Simulator"\n'
-            '    if (count of windows) = 0 then error "simulator_window_missing"\n'
-            '    set p to position of window 1\n'
-            '    set s to size of window 1\n'
-            '    return (item 1 of p as text) & "," & (item 2 of p as text) & "," & (item 1 of s as text) & "," & (item 2 of s as text)\n'
+            '    set winCount to count of windows\n'
+            '    if winCount = 0 then error "simulator_window_missing"\n'
+            '    set rows to ""\n'
+            '    repeat with i from 1 to winCount\n'
+            '      set w to window i\n'
+            '      set p to position of w\n'
+            '      set s to size of w\n'
+            '      set t to ""\n'
+            '      try\n'
+            '        set t to (name of w as text)\n'
+            '      end try\n'
+            '      set rows to rows & (i as text) & "\\t" & (item 1 of p as text) & "\\t" & (item 2 of p as text) & "\\t" & (item 1 of s as text) & "\\t" & (item 2 of s as text) & "\\t" & t & "\\n"\n'
+            '    end repeat\n'
+            '    return rows\n'
             '  end tell\n'
             'end tell'
         )
         rc, out, err = self._run_osascript(script)
         if rc != 0:
             raise self._unavailable(err or out or "window_bounds_failed")
-        parts = [p.strip() for p in out.split(",")]
-        if len(parts) != 4:
+        parsed_rows: list[tuple[int, int, int, int, str]] = []
+        for raw_line in out.splitlines():
+            line = raw_line.strip("\r")
+            if not line:
+                continue
+            parts = line.split("\t", 5)
+            if len(parts) < 6:
+                continue
+            try:
+                x, y, w, h = (int(float(parts[k])) for k in (1, 2, 3, 4))
+            except ValueError:
+                continue
+            parsed_rows.append((x, y, w, h, parts[5]))
+        if not parsed_rows:
             raise self._unavailable("unexpected_window_bounds")
+        device_name, os_version = self._lookup_device_identity(udid)
         try:
-            x, y, w, h = (int(float(p)) for p in parts)
+            win_idx = select_simulator_window_index(
+                [row[4] for row in parsed_rows],
+                udid=udid,
+                device_name=device_name,
+                os_version=os_version,
+            )
         except ValueError as exc:
-            raise self._unavailable("invalid_window_bounds") from exc
+            raise self._unavailable(str(exc)) from exc
+        x, y, w, h, _title = parsed_rows[win_idx - 1]
         if w <= 0 or h <= 0:
             raise self._unavailable("empty_window_bounds")
+        return win_idx, x, y, w, h
+
+    def _window_bounds(self, udid: str) -> tuple[int, int, int, int]:
+        _idx, x, y, w, h = self._window_match(udid)
         return x, y, w, h
 
+    def _focus_window_script(self, win_idx: int) -> str:
+        return (
+            '  set frontmost of process "Simulator" to true\n'
+            '  tell process "Simulator"\n'
+            f'    try\n      perform action "AXRaise" of window {win_idx}\n    end try\n'
+            '  end tell\n'
+        )
+
     def tap(self, udid: str, x_norm: float, y_norm: float) -> dict[str, Any]:
-        wx, wy, ww, wh = self._window_bounds()
+        win_idx, wx, wy, ww, wh = self._window_match(udid)
         tx = int(round(wx + max(0.0, min(1.0, x_norm)) * ww))
         ty = int(round(wy + max(0.0, min(1.0, y_norm)) * wh))
         script = (
             'tell application "System Events"\n'
+            f"{self._focus_window_script(win_idx)}"
             f'  click at {{{tx}, {ty}}}\n'
             'end tell'
         )
         rc, _out, err = self._run_osascript(script)
         if rc != 0:
             raise self._unavailable(err or "tap_failed")
-        return {"ok": True, "udid": udid, "x": tx, "y": ty, "x_norm": x_norm, "y_norm": y_norm}
+        return {"ok": True, "udid": udid, "window_index": win_idx, "x": tx, "y": ty, "x_norm": x_norm, "y_norm": y_norm}
 
     def swipe(
         self,
@@ -366,11 +478,12 @@ class MacosSimulatorInputDriver:
     def type_text(self, udid: str, text: str, *, submit: bool = False) -> dict[str, Any]:
         # Copy via simctl first so text transfer still works when GUI pasting lacks TCC permission.
         self._backend.pbcopy(udid, text)
+        win_idx, _wx, _wy, _ww, _wh = self._window_match(udid)
         submit_line = '  key code 36\n' if submit else ""
         script = (
             'tell application "System Events"\n'
             '  if not (exists process "Simulator") then error "simulator_window_missing"\n'
-            '  set frontmost of process "Simulator" to true\n'
+            f"{self._focus_window_script(win_idx)}"
             '  keystroke "v" using {command down}\n'
             f"{submit_line}"
             'end tell'
@@ -378,7 +491,7 @@ class MacosSimulatorInputDriver:
         rc, _out, err = self._run_osascript(script)
         if rc != 0:
             raise self._unavailable(err or "paste_failed", clipboard_copied=True)
-        return {"ok": True, "udid": udid, "clipboard_copied": True, "submitted": bool(submit), "char_len": len(text)}
+        return {"ok": True, "udid": udid, "window_index": win_idx, "clipboard_copied": True, "submitted": bool(submit), "char_len": len(text)}
 
     def press_key(self, udid: str, key: str) -> dict[str, Any]:
         commands = {
@@ -390,17 +503,18 @@ class MacosSimulatorInputDriver:
         cmd = commands.get(key)
         if not cmd:
             raise SimulatorError("request.invalid_payload", f"Unsupported key: {key}", http_status=400)
+        win_idx, _wx, _wy, _ww, _wh = self._window_match(udid)
         script = (
             'tell application "System Events"\n'
             '  if not (exists process "Simulator") then error "simulator_window_missing"\n'
-            '  set frontmost of process "Simulator" to true\n'
+            f"{self._focus_window_script(win_idx)}"
             f"  {cmd}\n"
             'end tell'
         )
         rc, _out, err = self._run_osascript(script)
         if rc != 0:
             raise self._unavailable(err or "key_failed")
-        return {"ok": True, "udid": udid, "key": key}
+        return {"ok": True, "udid": udid, "window_index": win_idx, "key": key}
 
 
 class XcrunSimctlBackend:
@@ -408,6 +522,7 @@ class XcrunSimctlBackend:
 
     def __init__(self, *, cache_ttl_s: float = 2.0) -> None:
         self._cache_ttl_s = max(0.2, float(cache_ttl_s))
+        self._cache_lock = threading.Lock()
         self._cached_devices: list[dict[str, Any]] | None = None
         self._cached_at = 0.0
 
@@ -535,8 +650,9 @@ class XcrunSimctlBackend:
 
     def list_devices(self, *, refresh: bool = False) -> list[dict[str, Any]]:
         now = time.monotonic()
-        if not refresh and self._cached_devices is not None and (now - self._cached_at) < self._cache_ttl_s:
-            return [dict(item) for item in self._cached_devices]
+        with self._cache_lock:
+            if not refresh and self._cached_devices is not None and (now - self._cached_at) < self._cache_ttl_s:
+                return [dict(item) for item in self._cached_devices]
         proc = self._run_simctl(["list", "devices", "available", "-j"], timeout_s=10.0)
         try:
             doc = json.loads(proc.stdout.decode("utf-8", errors="replace"))
@@ -575,13 +691,15 @@ class XcrunSimctlBackend:
                         "screen_height": height,
                     }
                 )
-        self._cached_devices = [dict(item) for item in devices]
-        self._cached_at = now
+        with self._cache_lock:
+            self._cached_devices = [dict(item) for item in devices]
+            self._cached_at = time.monotonic()
         return devices
 
     def invalidate_cache(self) -> None:
-        self._cached_devices = None
-        self._cached_at = 0.0
+        with self._cache_lock:
+            self._cached_devices = None
+            self._cached_at = 0.0
 
     def boot_device(self, udid: str, *, timeout_s: float = 120.0) -> None:
         if not is_valid_udid(udid):
