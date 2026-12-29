@@ -1,8 +1,12 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button } from "@soiadeck/ui-system-ts";
+import { Button, TextInput } from "@soiadeck/ui-system-ts";
 import * as stylex from "@stylexjs/stylex";
 import { iosSimStyles as styles } from "./iossim.stylex";
 import type { AnnotationShape, FramePayload, NormalizedPoint } from "./types";
+
+const CANVAS_BG_FALLBACK = "rgb(28, 28, 30)";
+const CANVAS_MARK_COLOR = "rgb(229, 72, 77)";
+const CANVAS_MARK_TEXT = "rgb(255, 255, 255)";
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
@@ -112,11 +116,13 @@ export function SimAnnotationOverlay({
       </svg>
       {lastShape && trimmedNote.length > 0 ? (
         <span
-          {...stylex.props(styles.annotationNoteBadge)}
-          style={{
-            left: `${Math.min(72, Math.max(4, ((lastShape.cx ?? 0.5) - 0.1) * 100))}%`,
-            top: `${Math.min(88, Math.max(4, ((lastShape.cy ?? 0.5) + (lastShape.ry ?? 0.08) + 0.02) * 100))}%`,
-          }}
+          {...stylex.props(
+            styles.annotationNoteBadge,
+            styles.annotationNoteBadgeAt(
+              `${Math.min(72, Math.max(4, ((lastShape.cx ?? 0.5) - 0.1) * 100))}%`,
+              `${Math.min(88, Math.max(4, ((lastShape.cy ?? 0.5) + (lastShape.ry ?? 0.08) + 0.02) * 100))}%`,
+            ),
+          )}
         >
           {trimmedNote}
         </span>
@@ -162,14 +168,16 @@ export function SimAnnotationSendBar({
   return (
     <div {...stylex.props(styles.sendBar)} data-testid="ios-annotation-sendbar">
       <div {...stylex.props(styles.sendBarRow)}>
-        <input
-          type="text"
-          {...stylex.props(styles.noteInput)}
-          value={note}
-          aria-label={labels.noteLabel}
-          placeholder={labels.notePlaceholder}
-          onChange={(event) => onNoteChange(event.target.value)}
-        />
+        <div {...stylex.props(styles.grow)}>
+          <TextInput
+            type="text"
+            xstyle={styles.noteInput}
+            value={note}
+            aria-label={labels.noteLabel}
+            placeholder={labels.notePlaceholder}
+            onChange={(event) => onNoteChange(event.target.value)}
+          />
+        </div>
         {count > 0 ? (
           <>
             <Button size="xs" variant="ghost" label={labels.undo} onClick={onUndo} disabled={sending} />
@@ -231,17 +239,17 @@ export async function renderAnnotatedImage(
       const image = await loadImage(`data:${frame.mime_type || "image/png"};base64,${frame.data_b64}`);
       ctx.drawImage(image, 0, 0, width, height);
     } catch {
-      ctx.fillStyle = "#1c1c1e";
+      ctx.fillStyle = CANVAS_BG_FALLBACK;
       ctx.fillRect(0, 0, width, height);
     }
   } else {
-    ctx.fillStyle = "#1c1c1e";
+    ctx.fillStyle = CANVAS_BG_FALLBACK;
     ctx.fillRect(0, 0, width, height);
   }
 
   const strokeWidth = Math.max(3, Math.round(Math.min(width, height) * 0.008));
-  ctx.strokeStyle = "#e5484d";
-  ctx.fillStyle = "#e5484d";
+  ctx.strokeStyle = CANVAS_MARK_COLOR;
+  ctx.fillStyle = CANVAS_MARK_COLOR;
   ctx.lineWidth = strokeWidth;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -283,9 +291,9 @@ export async function renderAnnotatedImage(
     const rawY = ((anchor.cy ?? 0.5) + (anchor.ry ?? 0.06)) * height + 8;
     const boxX = Math.max(8, Math.min(width - boxW - 8, rawX));
     const boxY = Math.max(8, Math.min(height - boxH - 8, rawY));
-    ctx.fillStyle = "#e5484d";
+    ctx.fillStyle = CANVAS_MARK_COLOR;
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = CANVAS_MARK_TEXT;
     ctx.textBaseline = "middle";
     ctx.fillText(trimmed, boxX + padX, boxY + boxH / 2, textWidth);
   }

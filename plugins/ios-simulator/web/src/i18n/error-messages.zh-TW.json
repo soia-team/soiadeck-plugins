@@ -9,9 +9,12 @@
     "ios-simulator.error.device_busy": "這台模擬器正被其他對話使用中。",
     "ios-simulator.error.no_devices": "Xcode 已安裝，但裡面還沒有任何模擬器。",
     "ios-simulator.error.platform_unsupported": "iOS 模擬器僅在 macOS 上可用。",
+    "ios-simulator.error.restart_failed": "模擬器重新啟動未完成，請檢查裝置狀態後重試。",
+    "ios-simulator.error.shutdown_failed": "模擬器未能關機，請稍後重試。",
     "ios-simulator.error.simctl_failed": "無法從 Xcode 讀取裝置列表，不影響已開啟的模擬器。",
     "ios-simulator.error.stream_disconnected": "模擬器畫面已中斷，正在嘗試重新連線。",
     "ios-simulator.error.takeover_required": "請先點「接管」再操作。",
+    "ios-simulator.error.timeout": "操作等待逾時，請重試或檢查 Xcode 模擬器狀態。",
     "ios-simulator.error.xcode_unavailable": "這台 Mac 尚未安裝 Xcode。"
   }
 }

@@ -346,7 +346,7 @@ export const iosSimStyles = stylex.create({
     maxWidth: "100%",
     borderRadius: "clamp(18px, 9cqw, 44px)",
     padding: "clamp(4px, 1.6cqw, 9px)",
-    backgroundColor: "#111111",
+    backgroundColor: "rgb(17, 17, 17)",
     boxSizing: "border-box",
     boxShadow: "0 10px 30px -14px rgba(0, 0, 0, 0.5)",
     userSelect: "none",
@@ -437,8 +437,8 @@ export const iosSimStyles = stylex.create({
     width: "100%",
     height: "100%",
     borderRadius: "clamp(14px, 7.4cqw, 36px)",
-    backgroundColor: "#f5f5f7",
-    color: "#111111",
+    backgroundColor: "rgb(245, 245, 247)",
+    color: "rgb(17, 17, 17)",
     overflow: "hidden",
     display: "flex",
     alignItems: "center",
@@ -447,8 +447,8 @@ export const iosSimStyles = stylex.create({
   },
 
   screenDark: {
-    backgroundColor: "#1c1c1e",
-    color: "#ffffff",
+    backgroundColor: "rgb(28, 28, 30)",
+    color: "rgb(255, 255, 255)",
   },
 
   screenImage: {
@@ -484,7 +484,7 @@ export const iosSimStyles = stylex.create({
     padding: "10%",
     borderRadius: "inherit",
     backgroundColor: "rgba(17, 17, 17, 0.82)",
-    color: "#ffffff",
+    color: "rgb(255, 255, 255)",
     textAlign: "center",
     fontSize: textSizeVars["--font-size-base"],
     boxSizing: "border-box",
@@ -775,7 +775,7 @@ export const iosSimStyles = stylex.create({
     paddingInline: spacingVars["--spacing-3"],
     borderRadius: radiusVars["--radius-full"],
     backgroundColor: "rgba(17, 17, 17, 0.88)",
-    color: "#ffffff",
+    color: "rgb(255, 255, 255)",
     fontSize: textSizeVars["--font-size-xs"],
     fontWeight: fontWeightVars["--font-weight-medium"],
     whiteSpace: "nowrap",
@@ -796,7 +796,7 @@ export const iosSimStyles = stylex.create({
     paddingInline: spacingVars["--spacing-3"],
     borderRadius: radiusVars["--radius-full"],
     backgroundColor: "rgba(17, 17, 17, 0.9)",
-    color: "#ffffff",
+    color: "rgb(255, 255, 255)",
     fontSize: textSizeVars["--font-size-xs"],
     fontWeight: fontWeightVars["--font-weight-medium"],
     boxShadow: shadowVars["--shadow-med"],
@@ -809,5 +809,47 @@ export const iosSimStyles = stylex.create({
   toastWarn: {
     backgroundColor: colorVars["--color-warning"],
     color: colorVars["--color-on-warning"],
+  },
+
+  annotationNoteBadgeAt: (left: string, top: string) => ({
+    left,
+    top,
+  }),
+
+  statusGroup: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: spacingVars["--spacing-1-5"],
+    flexShrink: 0,
+  },
+
+  errorStrip: {
+    flex: "none",
+    display: "flex",
+    alignItems: "center",
+    gap: spacingVars["--spacing-2"],
+    paddingBlock: spacingVars["--spacing-1-5"],
+    paddingInline: spacingVars["--spacing-2"],
+    borderBlockEndWidth: borderVars["--border-width"],
+    borderBlockEndStyle: "solid",
+    borderBlockEndColor: colorVars["--color-error"],
+    backgroundColor: colorVars["--color-error-muted"],
+    color: colorVars["--color-on-error-muted"],
+    fontSize: textSizeVars["--font-size-xs"],
+    boxSizing: "border-box",
+  },
+
+  errorStripText: {
+    flex: "1 1 0",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+
+  errorCodeText: {
+    color: colorVars["--color-text-secondary"],
+    fontSize: textSizeVars["--font-size-xs"],
+    fontFamily: "monospace",
   },
 });

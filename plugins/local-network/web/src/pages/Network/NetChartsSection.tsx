@@ -1,4 +1,4 @@
-import { AreaChart, Card, EmptyState, Icon, KeyValueList, MonitorFrame, Skeleton, Text } from "@soiadeck/ui-system-ts";
+import { AreaChart, Button, Card, EmptyState, Icon, KeyValueList, MonitorFrame, Skeleton, Text } from "@soiadeck/ui-system-ts";
 import { colorVars } from "@soiadeck/ui-system-ts/tokens.stylex";
 import { usePluginMessages } from "../../i18n";
 import { NetErrorRow } from "./NetErrorRow";
@@ -91,6 +91,17 @@ export function NetChartsSection({ data }: { data: NetworkData }) {
         icon={<Icon name="chart" size="lg" />}
         title={t("local-network.network.rate.empty.title")}
         description={t("local-network.network.rate.empty")}
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void data.loadHist(hours)}
+            disabled={loadingHist}
+            data-testid="net-rate-empty-retry"
+          >
+            {t("local-network.network.action.retry")}
+          </Button>
+        }
         data-testid="net-rate-empty"
       />
     );

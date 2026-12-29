@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -8,6 +9,7 @@ import {
   MonitorFrame,
   Skeleton,
   Sparkline,
+  Spinner,
   StatusDot,
   Table,
   TableBody,
@@ -38,12 +40,38 @@ export function NetProbeSection({
   probeDisabled: boolean;
 }) {
   const { t } = usePluginMessages();
-  const { probe, probeErr, probeAge, isLive, hist, probeTrail, probing, probeOk, probeTotal } = data;
+  const { probe, probeErr, probeAge, isLive, hist, probeTrail, probing, opElapsedSec, probeOk, probeTotal } = data;
   let body;
   if (probeErr && !probe) {
-    body = <NetErrorRow error={probeErr} onRetry={probeDisabled ? undefined : onAskProbe} testId="net-probe-error" />;
+    body = (
+      <NetErrorRow
+        error={probeErr}
+        onRetry={probeDisabled ? undefined : () => void data.runProbe(false)}
+        testId="net-probe-error"
+      />
+    );
   } else if (probing && !probe) {
-    body = <Skeleton w="100%" h={90} r={10} />;
+    body = (
+      <Card data-testid="net-probe-scanning">
+        <VStack gap={2}>
+          <HStack align="center" gap={2}>
+            <Spinner size="sm" aria-hidden="true" />
+            <Badge
+              variant="blue"
+              label={
+                opElapsedSec > 0
+                  ? `${t("local-network.network.probe.busy")} (${opElapsedSec}s)`
+                  : t("local-network.network.probe.busy")
+              }
+            />
+            <Text as="span" type="supporting" color="secondary">
+              {t("local-network.network.probe.running")}
+            </Text>
+          </HStack>
+          <Skeleton w="100%" h={90} r={10} />
+        </VStack>
+      </Card>
+    );
   } else if (!probe) {
     body = (
       <Card data-testid="net-probe-empty">
@@ -62,9 +90,10 @@ export function NetProbeSection({
               variant="primary"
               onClick={onAskProbe}
               disabled={probeDisabled}
+              isLoading={probing}
               data-testid="net-probe-empty-action"
             >
-              {t("local-network.network.probe.now")}
+              {probing ? t("local-network.network.probe.busy") : t("local-network.network.probe.now")}
             </Button>
           }
         />
@@ -72,45 +101,63 @@ export function NetProbeSection({
     );
   } else {
     body = (
-      <Grid fold={{ max: 3, minTrack: "card" }} gap={3} data-testid="net-probe-grid">
-        {probe.targets.map((target) => (
-          <Card
-            key={target.url}
-            variant={target.ok ? "flat" : "red"}
-            data-testid="net-probe-card"
-            data-ok={target.ok ? "true" : "false"}
-          >
-            <VStack gap={1} minWidthZero>
-              <HStack align="center" gap={1} minWidthZero>
-                <StatusDot
-                  variant={target.ok ? "success" : "error"}
-                  label={target.ok ? t("local-network.network.probe.ok") : t("local-network.network.probe.unreachable")}
+      <VStack gap={2}>
+        {probing ? (
+          <HStack align="center" gap={2} role="status" data-testid="net-probe-refreshing-banner">
+            <Spinner size="sm" aria-hidden="true" />
+            <Badge
+              variant="blue"
+              label={
+                opElapsedSec > 0
+                  ? `${t("local-network.network.probe.busy")} (${opElapsedSec}s)`
+                  : t("local-network.network.probe.busy")
+              }
+            />
+            <Text as="span" type="supporting" color="secondary">
+              {t("local-network.network.probe.running")}
+            </Text>
+          </HStack>
+        ) : null}
+        <Grid fold={{ max: 3, minTrack: "card" }} gap={3} data-testid="net-probe-grid">
+          {probe.targets.map((target) => (
+            <Card
+              key={target.url}
+              variant={target.ok ? "flat" : "red"}
+              data-testid="net-probe-card"
+              data-ok={target.ok ? "true" : "false"}
+            >
+              <VStack gap={1} minWidthZero>
+                <HStack align="center" gap={1} minWidthZero>
+                  <StatusDot
+                    variant={target.ok ? "success" : "error"}
+                    label={target.ok ? t("local-network.network.probe.ok") : t("local-network.network.probe.unreachable")}
+                  />
+                  <Text as="span" type="supporting" weight="medium" minWidthZero title={target.error ?? target.url}>
+                    {targetName(t, target)}
+                  </Text>
+                </HStack>
+                <HStack align="end" gap={1}>
+                  <Text as="span" type="display-3" weight="semibold" hasTabularNumbers>
+                    {target.ms ?? "—"}
+                  </Text>
+                  <Text as="span" type="supporting" color="secondary">
+                    {target.ms == null ? t("local-network.network.probe.unreachable") : "ms"}
+                  </Text>
+                </HStack>
+                <Sparkline
+                  values={probeTrail[target.url] ?? []}
+                  color={target.ok ? colorVars["--color-text-green"] : colorVars["--color-text-red"]}
+                  height={24}
+                  fill="none"
+                  strokeWidth={1.6}
+                  emptyMode="baseline"
+                  fmt={(v) => `${Math.round(v)} ms`}
                 />
-                <Text as="span" type="supporting" weight="medium" minWidthZero title={target.error ?? target.url}>
-                  {targetName(t, target)}
-                </Text>
-              </HStack>
-              <HStack align="end" gap={1}>
-                <Text as="span" type="display-3" weight="semibold" hasTabularNumbers>
-                  {target.ms ?? "—"}
-                </Text>
-                <Text as="span" type="supporting" color="secondary">
-                  {target.ms == null ? t("local-network.network.probe.unreachable") : "ms"}
-                </Text>
-              </HStack>
-              <Sparkline
-                values={probeTrail[target.url] ?? []}
-                color={target.ok ? colorVars["--color-text-green"] : colorVars["--color-text-red"]}
-                height={24}
-                fill="none"
-                strokeWidth={1.6}
-                emptyMode="baseline"
-                fmt={(v) => `${Math.round(v)} ms`}
-              />
-            </VStack>
-          </Card>
-        ))}
-      </Grid>
+              </VStack>
+            </Card>
+          ))}
+        </Grid>
+      </VStack>
     );
   }
   const failures = withFailures && !isLive && hist ? hist.probe_failures : [];

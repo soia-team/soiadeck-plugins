@@ -128,7 +128,7 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertEqual(manifest["schema"], "soiadeck.plugin-manifest/v2")
         self.assertEqual(manifest["plugin_id"], "ios-simulator")
         self.assertEqual(manifest["kind"], "product")
-        self.assertEqual(manifest["version"], "0.1.1")
+        self.assertEqual(manifest["version"], "0.1.2")
         self.assertEqual(manifest["api_version"], "soiadeck.plugin/v2")
         self.assertEqual(manifest["host_api"], ">=0.20.0 <1.0.0")
         self.assertEqual(manifest["web_protocol"], 1)
@@ -197,8 +197,10 @@ class TestManifestAndHygiene(unittest.TestCase):
                 self.assertTrue(doc[key].strip(), f"{locale}:{key}")
 
         meta = json.loads((PLUGIN_ROOT / "release-metadata.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(meta["versions"]), 1)
-        self.assertEqual(meta["versions"][0]["version"], "0.1.0")
+        self.assertGreaterEqual(len(meta["versions"]), 1)
+        released_versions = [entry["version"] for entry in meta["versions"]]
+        self.assertIn("0.1.0", released_versions)
+        self.assertEqual(len(released_versions), len(set(released_versions)))
 
     def test_web_contract_wording_and_sandbox_bridge(self) -> None:
         i18n_dir = PLUGIN_ROOT / "web" / "src" / "i18n"

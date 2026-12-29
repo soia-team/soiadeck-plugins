@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState, Icon, MonitorFrame, Skeleton, Text, VStack } from "@soiadeck/ui-system-ts";
+import { Button, Card, EmptyState, Icon, MonitorFrame, Skeleton, Spinner, Text, VStack } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
 import { NetAppsHistory } from "./NetAppsHistory";
 import { NetAppsList } from "./NetAppsList";
@@ -20,7 +20,7 @@ export function NetAppsSection({
   onSelect: (key: string) => void;
 }) {
   const { t, locale } = usePluginMessages();
-  const { apps, appsErr, loadApps, refreshingAll, probing, appHist, appHistOpen } = data;
+  const { apps, appsErr, loadApps, refreshingAll, probing, refreshDisabled, appHist, appHistOpen, retryAppHist } = data;
   const appRows = apps?.apps ?? [];
   const hasGeo = Boolean(
     apps?.geoip?.ready || (apps?.region_totals && (apps.region_totals.cn > 0 || apps.region_totals.ov > 0)),
@@ -28,11 +28,11 @@ export function NetAppsSection({
 
   let body;
   if (appsErr && !apps) {
-    body = <NetErrorRow error={appsErr} onRetry={loadApps} testId="net-apps-error" />;
+    body = <NetErrorRow error={appsErr} onRetry={() => void loadApps(true)} testId="net-apps-error" />;
   } else if (!apps) {
     body = <Skeleton w="100%" h={160} r={10} />;
   } else if (apps.error) {
-    body = <NetErrorRow error={apps.error} onRetry={loadApps} testId="net-apps-error" />;
+    body = <NetErrorRow error={apps.error} onRetry={() => void loadApps(true)} testId="net-apps-error" />;
   } else if (!appRows.length) {
     body = (
       <EmptyState
@@ -40,8 +40,15 @@ export function NetAppsSection({
         title={t("local-network.network.apps.empty")}
         description={t("local-network.network.apps.empty.description")}
         actions={
-          <Button size="md" variant="secondary" onClick={data.refreshAll} disabled={refreshingAll || probing}>
-            {t("local-network.network.refresh.now")}
+          <Button
+            size="md"
+            variant="secondary"
+            leading={refreshingAll ? <Spinner size="sm" aria-hidden="true" /> : undefined}
+            onClick={() => void data.refreshAll()}
+            disabled={refreshDisabled || refreshingAll || probing}
+            isLoading={refreshingAll}
+          >
+            {refreshingAll ? t("local-network.network.refresh.busy") : t("local-network.network.refresh.now")}
           </Button>
         }
         data-testid="net-apps-empty"
@@ -127,7 +134,7 @@ export function NetAppsSection({
           >
             {appHistOpen ? (
               appHist?.error ? (
-                <NetErrorRow error={appHist.error} onRetry={() => data.setAppHist(null)} />
+                <NetErrorRow error={appHist.error} onRetry={retryAppHist} testId="net-apps-history-error" />
               ) : !appHist ? (
                 <Skeleton w="100%" h={90} r={8} />
               ) : (

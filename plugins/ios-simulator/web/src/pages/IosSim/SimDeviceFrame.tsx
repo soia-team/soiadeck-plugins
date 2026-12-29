@@ -8,6 +8,7 @@ import * as stylex from "@stylexjs/stylex";
 import { iosSimStyles as styles } from "./iossim.stylex";
 import { SimAnnotationOverlay } from "./SimAnnotationOverlay";
 import { SimCtlHint } from "./SimCtlBar";
+import type { SimDisplayStatus } from "./sim-lifecycle";
 import { LockIcon, PowerIcon, WarnIcon } from "./SimIcons";
 import type {
   AnnotationShape,
@@ -41,6 +42,11 @@ export interface SimDeviceFrameLabels {
   readonly loadingBody: string;
   readonly bootTitle: string;
   readonly bootBody: string;
+  readonly shuttingDownTitle: string;
+  readonly shuttingDownBody: string;
+  readonly restartingTitle: string;
+  readonly restartingBody: string;
+  readonly elapsedHint: string;
   readonly lostTitle: string;
   readonly lostBody: string;
   readonly lostAction: string;
@@ -55,6 +61,10 @@ export interface SimDeviceFrameLabels {
 
 export interface SimDeviceFrameProps {
   readonly paneState: PaneState;
+  readonly displayStatus: SimDisplayStatus;
+  readonly elapsedSec?: number;
+  readonly powerBusy?: boolean;
+  readonly reconnecting?: boolean;
   readonly deviceFamily: DeviceFamily;
   readonly orientation: Orientation;
   readonly appearance: Appearance;
@@ -78,6 +88,10 @@ export interface SimDeviceFrameProps {
 
 export function SimDeviceFrame({
   paneState,
+  displayStatus,
+  elapsedSec = 0,
+  powerBusy = false,
+  reconnecting = false,
   deviceFamily,
   orientation,
   appearance,
@@ -244,43 +258,85 @@ export function SimDeviceFrame({
             </div>
           ) : null}
 
-          {paneState === "boot" ? (
-            <div {...stylex.props(styles.overlay)} role="status" data-testid="ios-state-boot">
+          {paneState === "boot" || displayStatus === "booting" ? (
+            <div {...stylex.props(styles.overlay)} role="status" aria-live="polite" data-testid="ios-state-boot">
               <Spinner size="sm" aria-hidden="true" />
               <span>{labels.bootTitle}</span>
-              <span {...stylex.props(styles.overlayHint)}>{labels.bootBody}</span>
+              <span {...stylex.props(styles.overlayHint)}>
+                {elapsedSec > 0 ? `${labels.bootBody} · ${labels.elapsedHint}` : labels.bootBody}
+              </span>
             </div>
           ) : null}
 
-          {paneState === "lost" ? (
+          {displayStatus === "shutting_down" ? (
+            <div {...stylex.props(styles.overlay)} role="status" aria-live="polite" data-testid="ios-state-shutdown">
+              <Spinner size="sm" aria-hidden="true" />
+              <span>{labels.shuttingDownTitle}</span>
+              <span {...stylex.props(styles.overlayHint)}>
+                {elapsedSec > 0 ? `${labels.shuttingDownBody} · ${labels.elapsedHint}` : labels.shuttingDownBody}
+              </span>
+            </div>
+          ) : null}
+
+          {displayStatus === "restarting" ? (
+            <div {...stylex.props(styles.overlay)} role="status" aria-live="polite" data-testid="ios-state-restart">
+              <Spinner size="sm" aria-hidden="true" />
+              <span>{labels.restartingTitle}</span>
+              <span {...stylex.props(styles.overlayHint)}>
+                {elapsedSec > 0 ? `${labels.restartingBody} · ${labels.elapsedHint}` : labels.restartingBody}
+              </span>
+            </div>
+          ) : null}
+
+          {paneState === "lost" && displayStatus !== "booting" && displayStatus !== "shutting_down" && displayStatus !== "restarting" ? (
             <div {...stylex.props(styles.overlay)} role="alert" data-testid="ios-state-lost">
-              <WarnIcon size={18} />
+              {reconnecting ? <Spinner size="sm" aria-hidden="true" /> : <WarnIcon size={18} />}
               <span>{labels.lostTitle}</span>
               <span {...stylex.props(styles.overlayHint)}>{labels.lostBody}</span>
               <div {...stylex.props(styles.overlayActions)}>
-                <Button size="sm" variant="secondary" label={labels.lostAction} onClick={onReconnect} />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={labels.lostAction}
+                  disabled={reconnecting || powerBusy}
+                  isLoading={reconnecting}
+                  onClick={onReconnect}
+                />
               </div>
             </div>
           ) : null}
 
-          {paneState === "busy" ? (
+          {paneState === "busy" && displayStatus !== "booting" && displayStatus !== "shutting_down" && displayStatus !== "restarting" ? (
             <div {...stylex.props(styles.overlay)} role="alert" data-testid="ios-state-busy">
               <LockIcon size={18} />
               <span>{labels.busyTitle}</span>
               <span {...stylex.props(styles.overlayHint)}>{labels.busyBody}</span>
               <div {...stylex.props(styles.overlayActions)}>
-                <Button size="sm" variant="secondary" label={labels.busySwitch} onClick={onSwitchDevice} />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={labels.busySwitch}
+                  disabled={powerBusy}
+                  onClick={onSwitchDevice}
+                />
                 <Button size="sm" variant="ghost" label={labels.busyOpenOwner} onClick={onOpenOwner} />
               </div>
             </div>
           ) : null}
 
-          {paneState === "off" ? (
+          {paneState === "off" && displayStatus !== "booting" && displayStatus !== "shutting_down" && displayStatus !== "restarting" ? (
             <div {...stylex.props(styles.overlay)} role="status" data-testid="ios-state-off">
               <PowerIcon size={18} />
               <span>{labels.offTitle}</span>
               <div {...stylex.props(styles.overlayActions)}>
-                <Button size="sm" variant="primary" label={labels.offAction} onClick={onBoot} />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  label={labels.offAction}
+                  disabled={powerBusy}
+                  isLoading={powerBusy}
+                  onClick={onBoot}
+                />
               </div>
             </div>
           ) : null}
