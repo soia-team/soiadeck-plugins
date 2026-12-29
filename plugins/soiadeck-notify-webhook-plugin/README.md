@@ -7,7 +7,7 @@ Official SoiaDeck subprocess notification channel plugin delivering sanitized ti
 | Field | Current Value (`soiadeck-plugin.json`) |
 |---|---|
 | `plugin_id` | `soiadeck-notify-webhook-plugin` |
-| `version` | `0.1.0` |
+| `version` | `0.1.1` |
 | `kind` | `product` |
 | `category` | `notify` |
 | `trust_tier` | `verified-market` |
@@ -22,12 +22,13 @@ Official SoiaDeck subprocess notification channel plugin delivering sanitized ti
 | `provides` | `soiadeck-notify-webhook-plugin.notifications:subscribe`, `soiadeck-notify-webhook-plugin.delivery:send`, `soiadeck-notify-webhook-plugin.status:read` (all contract v1) |
 | `required_platform_capabilities` | `[]` |
 | `contributions` | `soiadeck-notify-webhook-plugin.settings` (`settings`), `soiadeck-notify-webhook-plugin.health` (`health_card`) |
-| Release status | Source-ready (`release-metadata.json` has `versions: []`; not yet published to `registry.json`) |
+| Release status | `0.1.0` released in `registry.json`; `0.1.1` source update pending release signing |
 
 ## Interfaces
 
-Declared local-only HTTP interface (`ingress: "local"`):
+Declared local-only HTTP interfaces (`ingress: "local"`):
 
+- `GET /api/plugins/soiadeck-notify-webhook-plugin/health` (requires `soiadeck-notify-webhook-plugin.status:read`)
 - `GET /api/plugins/soiadeck-notify-webhook-plugin/status` (requires `soiadeck-notify-webhook-plugin.status:read`)
 
 Internal subprocess control endpoints (guarded by `X-SoiaDeck-Proxy-Token` matching `PLUGIN_PROXY_TOKEN`):
@@ -52,4 +53,11 @@ All webhook channels are disabled by default (`feishu_enabled`, `wecom_enabled`,
 - Webhook URLs, Feishu signing secrets, and Telegram bot tokens use `x-soiadeck-secret: true` and are read only from `PLUGIN_SECRETS_FILE` (`0600`).
 - Only short sanitized titles and navigation jump links are formatted and sent; session bodies, prompts, transcripts, local filesystem paths, and credentials are never read or transmitted.
 - Logs contain English diagnostic events only with zero secrets, URLs, tokens, paths, or message bodies.
-- Package bundles `zh-CN` and `en-US` locale files (`locales/zh-CN.json`, `locales/en-US.json`).
+- Package bundles five locale files (`zh-CN`, `zh-TW`, `en-US`, `ja-JP`, `de-DE`).
+
+## Local Verification
+
+```bash
+python3 -m unittest discover -s plugins/soiadeck-notify-webhook-plugin/tests -p "test_*.py" -v
+python3 tools/build_package.py --plugin plugins/soiadeck-notify-webhook-plugin --output-dir dist
+```

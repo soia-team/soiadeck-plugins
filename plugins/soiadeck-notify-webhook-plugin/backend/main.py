@@ -170,7 +170,11 @@ class WebhookRequestHandler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         server: _WebhookPluginServer = self.server  # type: ignore[assignment]
-        if path in ("/_internal/health", "/health"):
+        if path in (
+            "/_internal/health",
+            "/health",
+            "/api/plugins/soiadeck-notify-webhook-plugin/health",
+        ):
             self._send_json(
                 200,
                 {
