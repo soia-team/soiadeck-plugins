@@ -66,6 +66,86 @@ class ThemePackOfficialTests(unittest.TestCase):
                 self.assertIn("themes/official-solstice/soiadeck-theme.json", names)
                 self.assertIn("themes/official-solstice/scene.svg", names)
                 self.assertIn("themes/official-solstice/scene-dark.svg", names)
+                self.assertFalse(any(name.endswith(".py") for name in names))
+
+    def test_install_enable_load_disable_uninstall_zero_residue(self) -> None:
+        import hashlib
+        import shutil
+        import xml.etree.ElementTree as ET
+
+        expected_locales = ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE")
+        with tempfile.TemporaryDirectory(prefix="theme-pack-smoke-") as tmp:
+            sandbox = Path(tmp)
+            build_a = sandbox / "build_a"
+            build_b = sandbox / "build_b"
+            plugins_root = sandbox / "plugins"
+            install_dir = plugins_root / "soiadeck-theme-official-pack"
+            plugins_root.mkdir(parents=True)
+
+            res_a = build_package.build_plugin_package(PLUGIN_DIR, build_a)
+            res_b = build_package.build_plugin_package(PLUGIN_DIR, build_b)
+            self.assertEqual(res_a["archive_sha256"], res_b["archive_sha256"])
+            self.assertEqual(res_a["package_digest"], res_b["package_digest"])
+
+            install_dir.mkdir(parents=True)
+            with zipfile.ZipFile(Path(str(res_a["zip_path"])), "r") as zf:
+                zf.extractall(install_dir)
+
+            checksums = (install_dir / "checksums.txt").read_text(encoding="utf-8").splitlines()
+            self.assertTrue(checksums)
+            for line in checksums:
+                expected_hex, rel_path = line.split("  ", 1)
+                actual_hex = hashlib.sha256((install_dir / rel_path).read_bytes()).hexdigest()
+                self.assertEqual(actual_hex, expected_hex, rel_path)
+
+            manifest = json.loads((install_dir / "soiadeck-plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["runtime"], "none")
+            self.assertEqual(manifest["entrypoints"], {"backend": "", "web": ""})
+            self.assertEqual(manifest["interfaces"], [])
+            self.assertEqual(list(install_dir.rglob("*.py")), [])
+
+            for locale in expected_locales:
+                locale_doc = json.loads((install_dir / "locales" / f"{locale}.json").read_text(encoding="utf-8"))
+                self.assertTrue(str(locale_doc.get(manifest["display_name_key"]) or "").strip())
+                self.assertTrue(str(locale_doc.get(manifest["description_key"]) or "").strip())
+
+            # Simulate enabling and loading the declared theme_pack contribution.
+            registry: dict[str, dict[str, object]] = {}
+            for contrib in manifest["contributions"]:
+                self.assertEqual(contrib["contribution_type"], "theme_pack")
+                theme_dir = install_dir / "themes" / "official-solstice"
+                theme_doc = json.loads((theme_dir / "soiadeck-theme.json").read_text(encoding="utf-8"))
+                for locale in expected_locales:
+                    self.assertTrue(str(theme_doc["name"].get(locale) or "").strip())
+                    self.assertTrue(str(theme_doc["hint"].get(locale) or "").strip())
+                light_colors = theme_doc["colors"]["light"]
+                dark_colors = theme_doc["colors"]["dark"]
+                self.assertEqual(set(light_colors), set(dark_colors))
+                for mode_name, palette in (("light", light_colors), ("dark", dark_colors)):
+                    for token, color in palette.items():
+                        self.assertRegex(str(color), r"^#[0-9A-Fa-f]{6}$", f"{mode_name}.{token}")
+                loaded_svgs: dict[str, str] = {}
+                for scene_key in ("file", "file_dark"):
+                    rel_svg = theme_doc["scene"][scene_key]
+                    svg_text = (theme_dir / rel_svg).read_text(encoding="utf-8")
+                    for pattern in verify_repo.SVG_UNSAFE_PATTERNS:
+                        self.assertIsNone(pattern.search(svg_text), f"Unsafe SVG in {rel_svg}")
+                    root = ET.fromstring(svg_text)
+                    self.assertTrue(root.tag.endswith("svg"), f"Unexpected root tag {root.tag}")
+                    loaded_svgs[scene_key] = rel_svg
+                registry[contrib["contribution_id"]] = {
+                    "theme_id": theme_doc["theme_id"],
+                    "modes": theme_doc["modes"],
+                    "scenes": loaded_svgs,
+                }
+            self.assertIn("soiadeck-theme-official-pack.theme.solstice", registry)
+
+            # Simulate disabling and uninstalling with zero disk or registry residue.
+            for contrib in manifest["contributions"]:
+                registry.pop(contrib["contribution_id"], None)
+            self.assertEqual(registry, {})
+            shutil.rmtree(install_dir)
+            self.assertEqual(list(plugins_root.iterdir()), [])
 
 
 if __name__ == "__main__":

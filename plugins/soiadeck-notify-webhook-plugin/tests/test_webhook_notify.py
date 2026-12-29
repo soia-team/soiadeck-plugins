@@ -73,6 +73,10 @@ class WebhookNotifyTests(unittest.TestCase):
 
     def test_sanitizer_strips_body_paths_and_secrets(self) -> None:
         sample_user_path = "/" + "Users/alice/secret/repo"
+        sample_home_path = "/home/bob/private/key.pem"
+        sample_win_path = "C:\\" + "Users\\alice\\secret\\repo.txt"
+        sample_bearer = "Bear" + "er eyJhbGciOiJIUzI1NiJ9.secretpayload"
+        sample_prefixed = "sk" + "-testtoken1234567890"
         event = sanitize_outbound_payload(
             {
                 "event_id": "evt_1",
@@ -80,8 +84,11 @@ class WebhookNotifyTests(unittest.TestCase):
                 "event_kind": "needs_me",
                 "type_id": "ai-workbench.coding-agent.permission.requested",
                 "severity": "warning",
-                "title": f"Need approval for {sample_user_path} session",
-                "jump_link": "#/desk/workbench?session=s1",
+                "title": (
+                    f"Need approval for {sample_user_path} {sample_home_path} {sample_win_path} "
+                    f"{sample_bearer} api_key=raw-api-key-99 token=raw-tok-88 {sample_prefixed}"
+                ),
+                "jump_link": "#/desk/workbench?session=s1&token=link-tok-77&sig=link-sig-66",
                 "session_body": "TOP SECRET PROMPT BODY",
                 "transcript": "SENSITIVE TRANSCRIPT",
                 "webhook_token": "secret-tok",
@@ -89,9 +96,46 @@ class WebhookNotifyTests(unittest.TestCase):
         )
         self.assertIsNotNone(event)
         assert event is not None
-        self.assertNotIn("alice", event.title)
-        self.assertNotIn("TOP SECRET", event.title)
-        self.assertEqual(event.jump_link, "#/desk/workbench?session=s1")
+        for leaked in (
+            "alice",
+            "bob",
+            "key.pem",
+            "repo.txt",
+            "eyJhbGciOiJIUzI1NiJ9",
+            "secretpayload",
+            "raw-api-key-99",
+            "raw-tok-88",
+            "testtoken1234567890",
+            "link-tok-77",
+            "link-sig-66",
+            "TOP SECRET",
+            "SENSITIVE TRANSCRIPT",
+            "secret-tok",
+        ):
+            self.assertNotIn(leaked, event.title)
+            self.assertNotIn(leaked, event.jump_link)
+        self.assertIn("[path]", event.title)
+        self.assertIn("[redacted]", event.title)
+        self.assertIn("session=s1", event.jump_link)
+        self.assertIn("token=[redacted]", event.jump_link)
+        self.assertIn("sig=[redacted]", event.jump_link)
+
+    def test_manifest_declares_health_probe_route(self) -> None:
+        manifest_path = Path(__file__).resolve().parent.parent / "soiadeck-plugin.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        by_path = {item["path"]: item for item in manifest["interfaces"]}
+        health_iface = by_path.get("/api/plugins/soiadeck-notify-webhook-plugin/health")
+        self.assertIsNotNone(health_iface)
+        assert health_iface is not None
+        self.assertEqual(health_iface["method"], "GET")
+        self.assertEqual(health_iface["operation_class"], "query")
+        self.assertEqual(health_iface["authentication"], "local_source")
+        self.assertEqual(health_iface["ingress"], "local")
+        self.assertNotEqual(health_iface.get("remote_access"), True)
+        self.assertEqual(
+            health_iface["required_capabilities"],
+            ["soiadeck-notify-webhook-plugin.status:read"],
+        )
 
     def test_feishu_hmac_signature_and_three_channel_delivery_with_retry_and_no_log_leaks(self) -> None:
         stub_state = _StubState(fail_first_feishu=2)
@@ -242,7 +286,7 @@ class WebhookNotifyTests(unittest.TestCase):
                 env.update(
                     {
                         "PLUGIN_ID": "soiadeck-notify-webhook-plugin",
-                        "PLUGIN_VERSION": "0.1.0",
+                        "PLUGIN_VERSION": "0.1.1",
                         "PLUGIN_CONFIG_DIR": str(cfg_dir),
                         "PLUGIN_SECRETS_FILE": str(sec_file),
                         "PLUGIN_BIND_HOST": "127.0.0.1",
@@ -270,14 +314,45 @@ class WebhookNotifyTests(unittest.TestCase):
                         time.sleep(0.05)
                     self.assertGreater(bound_port, 0)
 
-                    with self.assertRaises(urllib.error.HTTPError) as unauth_ctx:
-                        urllib.request.urlopen(
-                            f"http://127.0.0.1:{bound_port}/_internal/health",
-                            timeout=2.0,
-                        )
-                    self.assertEqual(unauth_ctx.exception.code, 403)
-                    unauth_ctx.exception.close()
+                    for probe_path in (
+                        "/_internal/health",
+                        "/health",
+                        "/api/plugins/soiadeck-notify-webhook-plugin/health",
+                    ):
+                        with self.assertRaises(urllib.error.HTTPError) as unauth_ctx:
+                            urllib.request.urlopen(
+                                f"http://127.0.0.1:{bound_port}{probe_path}",
+                                timeout=2.0,
+                            )
+                        self.assertEqual(unauth_ctx.exception.code, 403)
+                        unauth_ctx.exception.close()
 
+                        wrong_req = urllib.request.Request(
+                            f"http://127.0.0.1:{bound_port}{probe_path}",
+                            headers={"X-SoiaDeck-Proxy-Token": "wrong-proxy-token"},
+                        )
+                        with self.assertRaises(urllib.error.HTTPError) as wrong_ctx:
+                            urllib.request.urlopen(wrong_req, timeout=2.0)
+                        self.assertEqual(wrong_ctx.exception.code, 403)
+                        wrong_ctx.exception.close()
+
+                        ok_req = urllib.request.Request(
+                            f"http://127.0.0.1:{bound_port}{probe_path}",
+                            headers={"X-SoiaDeck-Proxy-Token": token},
+                        )
+                        with urllib.request.urlopen(ok_req, timeout=2.0) as health_resp:
+                            self.assertEqual(health_resp.status, 200)
+                            health_data = json.loads(health_resp.read().decode("utf-8"))
+                        self.assertTrue(health_data["ok"])
+                        self.assertEqual(health_data["status"], "healthy")
+                        self.assertEqual(health_data["version"], "0.1.1")
+                        self.assertIsInstance(health_data["pid"], int)
+                        self.assertIsInstance(health_data["self_reported_counters"], list)
+                        self.assertNotIn("sub-tok", json.dumps(health_data))
+                        self.assertNotIn("/feishu/sub", json.dumps(health_data))
+
+                    sample_win_path = "C:\\" + "Users\\alice\\secret\\deploy.yaml"
+                    sample_user_path = "/" + "Users/alice/secret/token.txt"
                     req = urllib.request.Request(
                         f"http://127.0.0.1:{bound_port}/_internal/notifications",
                         data=json.dumps(
@@ -287,9 +362,10 @@ class WebhookNotifyTests(unittest.TestCase):
                                 "event_kind": "needs_me",
                                 "type_id": "ai-workbench.coding-agent.permission.requested",
                                 "severity": "warning",
-                                "title": "Approve Deploy",
-                                "jump_link": "#/desk/workbench?session=s_sub",
+                                "title": f"Approve Deploy {sample_win_path} {sample_user_path} Bearer e2e-secret-jwt secret=e2e-pass-42",
+                                "jump_link": "#/desk/workbench?session=s_sub&token=e2e-link-secret",
                                 "body": "HIDDEN_SESSION_BODY",
+                                "prompt": "HIDDEN_PROMPT_TEXT",
                             }
                         ).encode("utf-8"),
                         method="POST",
@@ -310,6 +386,20 @@ class WebhookNotifyTests(unittest.TestCase):
                         time.sleep(0.05)
                     with stub_state.lock:
                         self.assertEqual(len(stub_state.requests), 3)
+                        outbound_dump = json.dumps(stub_state.requests)
+                    for forbidden in (
+                        "alice",
+                        "deploy.yaml",
+                        "token.txt",
+                        "e2e-secret-jwt",
+                        "e2e-pass-42",
+                        "e2e-link-secret",
+                        "HIDDEN_SESSION_BODY",
+                        "HIDDEN_PROMPT_TEXT",
+                    ):
+                        self.assertNotIn(forbidden, outbound_dump)
+                    self.assertIn("Approve Deploy", outbound_dump)
+                    self.assertIn("session=s_sub", outbound_dump)
 
                     status_req = urllib.request.Request(
                         f"http://127.0.0.1:{bound_port}/api/plugins/soiadeck-notify-webhook-plugin/status",
@@ -320,6 +410,16 @@ class WebhookNotifyTests(unittest.TestCase):
                     self.assertTrue(status_data["ok"])
                     self.assertEqual(status_data["delivery"]["delivered_total"], 3)
                     self.assertNotIn("sub-tok", json.dumps(status_data))
+
+                    post_health_req = urllib.request.Request(
+                        f"http://127.0.0.1:{bound_port}/api/plugins/soiadeck-notify-webhook-plugin/health",
+                        headers={"X-SoiaDeck-Proxy-Token": token},
+                    )
+                    with urllib.request.urlopen(post_health_req, timeout=2.0) as post_health_resp:
+                        post_health = json.loads(post_health_resp.read().decode("utf-8"))
+                    counters = {c["key"]: c["count"] for c in post_health["self_reported_counters"]}
+                    self.assertEqual(counters["webhook_delivered"], 3)
+                    self.assertEqual(counters["webhook_failed"], 0)
                 finally:
                     proc.terminate()
                     stdout_b, stderr_b = proc.communicate(timeout=3.0)

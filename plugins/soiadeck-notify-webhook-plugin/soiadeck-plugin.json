@@ -2,7 +2,7 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "soiadeck-notify-webhook-plugin",
   "kind": "product",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.18.0 <1.0.0",
   "display_name_key": "plugins.webhook_notify.title",
@@ -58,6 +58,27 @@
     }
   ],
   "interfaces": [
+    {
+      "route_id": "soiadeck-notify-webhook-plugin.health",
+      "method": "GET",
+      "path": "/api/plugins/soiadeck-notify-webhook-plugin/health",
+      "operation_class": "query",
+      "authentication": "local_source",
+      "rate_limit_class": "local-query",
+      "data_classification": "local_internal",
+      "required_capabilities": [
+        "soiadeck-notify-webhook-plugin.status:read"
+      ],
+      "body_limit": 0,
+      "stable_errors": [
+        "auth.authentication_required",
+        "permission.capability_denied",
+        "resource.scope_denied",
+        "rate_limit.exceeded",
+        "auth.proxy_token_invalid"
+      ],
+      "ingress": "local"
+    },
     {
       "route_id": "soiadeck-notify-webhook-plugin.status",
       "method": "GET",

@@ -11,7 +11,21 @@ ALLOWED_EVENT_KINDS = frozenset({"needs_me", "turn_completed", "failure"})
 MAX_TITLE_CHARS = 160
 MAX_LINK_CHARS = 300
 _WHITESPACE_RE = re.compile(r"\s+")
-_LOCAL_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+(?:/[^\s]*)?|[A-Za-z]:\\\\[^\s]+)")
+_LOCAL_PATH_RE = re.compile(
+    r"(?:/Users/[A-Za-z0-9._-]+(?:/[^\s<>`\"']*)?"
+    r"|/home/[A-Za-z0-9._-]+(?:/[^\s<>`\"']*)?"
+    r"|[A-Za-z]:\\+[^\s<>`\"']*)"
+)
+_BEARER_TOKEN_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{6,}")
+_SECRET_KV_RE = re.compile(
+    r"(?i)\b(token|access_token|api_key|apikey|secret|password|passwd|auth_token|bot_token|webhook_token|signing_secret)"
+    r"\s*([:=])\s*([^\s,;&\"'`<>]+)"
+)
+_PREFIXED_TOKEN_RE = re.compile(r"\b(?:sk|pk|ghp|gho|xox[baprs]|pat)-[A-Za-z0-9_-]{8,}\b")
+_SENSITIVE_QUERY_RE = re.compile(
+    r"([?&](?:token|access_token|api_key|apikey|secret|password|passwd|auth|auth_token|key|sig|signature)=)[^&#]*",
+    re.IGNORECASE,
+)
 _DEFAULT_TITLES = {
     "needs_me": "Action Required in SoiaDeck",
     "turn_completed": "Turn Completed in SoiaDeck",
@@ -35,16 +49,21 @@ class SanitizedNotification:
 
 
 def sanitize_title(raw_title: object, *, event_kind: str) -> str:
-    """Strip control characters, local paths, and excessive length from title."""
+    """Strip control characters, local paths, credentials, and excessive length from title."""
     if not isinstance(raw_title, str):
         return _DEFAULT_TITLES.get(event_kind, _DEFAULT_TITLES["needs_me"])
+    # Scrub paths before replacing backslashes so Windows paths stay intact for matching.
+    path_scrubbed = _LOCAL_PATH_RE.sub("[path]", raw_title)
     cleaned_chars: list[str] = []
-    for ch in raw_title:
+    for ch in path_scrubbed:
         if unicodedata.category(ch) == "Cc" or ch in "<>`\\":
             cleaned_chars.append(" ")
         else:
             cleaned_chars.append(ch)
-    scrubbed = _LOCAL_PATH_RE.sub("[path]", "".join(cleaned_chars))
+    scrubbed = "".join(cleaned_chars)
+    scrubbed = _BEARER_TOKEN_RE.sub("Bearer [redacted]", scrubbed)
+    scrubbed = _SECRET_KV_RE.sub(r"\1\2[redacted]", scrubbed)
+    scrubbed = _PREFIXED_TOKEN_RE.sub("[redacted]", scrubbed)
     collapsed = _WHITESPACE_RE.sub(" ", scrubbed).strip()
     if not collapsed:
         return _DEFAULT_TITLES.get(event_kind, _DEFAULT_TITLES["needs_me"])
@@ -60,6 +79,7 @@ def sanitize_jump_link(raw_link: object, *, app_base_url: str = "") -> str:
             ch for ch in raw_link.strip() if unicodedata.category(ch) != "Cc"
         )
         candidate = _LOCAL_PATH_RE.sub("", candidate).strip()
+        candidate = _SENSITIVE_QUERY_RE.sub(r"\1[redacted]", candidate)
         if candidate.startswith("#/"):
             link = candidate[:MAX_LINK_CHARS]
         elif candidate.startswith("/") and not candidate.startswith("//"):

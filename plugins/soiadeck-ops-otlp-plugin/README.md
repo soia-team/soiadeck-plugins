@@ -7,7 +7,7 @@ Official SoiaDeck subprocess plugin exporting platform HTTP request-journal meta
 | Field | Current Value (`soiadeck-plugin.json`) |
 |---|---|
 | `plugin_id` | `soiadeck-ops-otlp-plugin` |
-| `version` | `0.1.0` |
+| `version` | `0.1.1` |
 | `kind` | `product` |
 | `category` | `tools` |
 | `trust_tier` | `verified-market` |
@@ -22,7 +22,7 @@ Official SoiaDeck subprocess plugin exporting platform HTTP request-journal meta
 | `provides` | `soiadeck-ops-otlp-plugin.telemetry:read`, `soiadeck-ops-otlp-plugin.telemetry:execute` (all contract v1) |
 | `required_platform_capabilities` | `platform.observability:read` (contract v1) |
 | `contributions` | `soiadeck-ops-otlp-plugin.settings` (`settings`), `soiadeck-ops-otlp-plugin.health` (`health_card`) |
-| Release status | Source-ready (`release-metadata.json` has `versions: []`; not yet published to `registry.json`) |
+| Release status | `0.1.0` released in `registry.json`; `0.1.1` source update pending release signing |
 
 ## Interfaces
 
@@ -54,4 +54,18 @@ Requires a reachable OTLP/HTTP JSON traces endpoint when enabled. Export is disa
 - Public settings live in `PLUGIN_CONFIG_DIR/settings.json`; `auth_header_value` is stored exclusively in `0600` `PLUGIN_SECRETS_FILE` (`secrets.json`) and is never echoed or logged.
 - Only metadata fields are emitted in spans (never request/response bodies, query strings, credentials, or local user paths).
 - Collector outages increment `export_failures` reported via `/_internal/health` without impacting platform requests.
-- Package bundles `zh-CN` and `en-US` locale files (`locales/zh-CN.json`, `locales/en-US.json`).
+- Package bundles five locale files (`zh-CN`, `zh-TW`, `en-US`, `ja-JP`, `de-DE`).
+
+## Usage & Lifecycle
+
+1. **Install**: Stage the verified package archive (`soiadeck-ops-otlp-plugin-<version>.zip`) into the isolated plugin directory; no third-party dependencies are required.
+2. **Configure**: Keep `enabled: false` until `collector_endpoint` is set in `PLUGIN_CONFIG_DIR/settings.json` (and optional `auth_header_value` in `0600` `PLUGIN_SECRETS_FILE`).
+3. **Start & Probe**: SoiaDeck launches `backend/main.py` on loopback with `PLUGIN_PROXY_TOKEN`. Verify readiness via `GET /api/plugins/soiadeck-ops-otlp-plugin/health` or `GET /_internal/health`, inspect counters via `GET /api/plugins/soiadeck-ops-otlp-plugin/status`, reload updated config via `POST /_internal/config`, and trigger an immediate cycle via `POST /api/plugins/soiadeck-ops-otlp-plugin/flush`.
+4. **Stop & Uninstall**: Sending `SIGTERM` stops the worker thread and closes the loopback listener cleanly. Removing the plugin directory and its isolated `PLUGIN_CONFIG_DIR` / `PLUGIN_DATA_DIR` / runtime files leaves zero residue.
+
+## Local Verification
+
+```bash
+python3 -m unittest discover -s plugins/soiadeck-ops-otlp-plugin/tests -p "test_*.py" -v
+python3 tools/build_package.py --plugin plugins/soiadeck-ops-otlp-plugin --output-dir dist
+```
