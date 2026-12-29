@@ -11,6 +11,7 @@ from ._vendor.takeover_state_core import (
     ControlState,
     InflightCallLease,
     MAX_INFLIGHT_SETTLE_SECONDS,
+    PendingWaiter,
     WaiterBarrier,
     await_barrier_locked,
     scrub_text,
@@ -243,7 +244,35 @@ class TakeoverStateMachine:
             self._log("takeover_wait_cancelled", sid=session_id, state=rec.state.value)
             return self.snapshot_state(session_id)
 
-    def await_human_handback(self, session_id: str, *, timeout_seconds: float = 300.0) -> tuple[str, str | None]:
+    def begin_awaiting_human_wait(self, session_id: str, *, reason: str) -> tuple[bool, PendingWaiter]:
+        """Atomically enter awaiting_human and register a waiter to avoid lost handback wakeups."""
+        with self._lock:
+            rec = self._get_or_create(session_id)
+            waiter = rec.barrier.register()
+            if rec.state == ControlState.HUMAN_TAKEOVER:
+                return False, waiter
+            newly_entered = rec.state != ControlState.AWAITING_HUMAN
+            rec.state = ControlState.AWAITING_HUMAN
+            rec.reason = scrub_text(reason, limit=120)
+            self._preempt_inflight_locked(rec)
+            self._cond.notify_all()
+            self._log("takeover_awaiting_human", sid=session_id, reason=rec.reason)
+            return newly_entered, waiter
+
+    def release_handback_waiter(self, session_id: str, waiter: PendingWaiter) -> None:
+        """Remove a pre-registered waiter if awaiting_human_handback is never entered."""
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is not None:
+                rec.barrier.remove(waiter)
+
+    def await_human_handback(
+        self,
+        session_id: str,
+        *,
+        timeout_seconds: float = 300.0,
+        waiter: PendingWaiter | None = None,
+    ) -> tuple[str, str | None]:
         """Block until handback, cancel, or timeout using a counted waiter barrier."""
         with self._lock:
             rec = self._get_or_create(session_id)
@@ -259,6 +288,7 @@ class TakeoverStateMachine:
                 rec.barrier,
                 timeout_seconds=timeout_seconds,
                 on_timeout=_on_timeout,
+                waiter=waiter,
             )
 
     def has_active_or_takeover_sessions(self) -> bool:

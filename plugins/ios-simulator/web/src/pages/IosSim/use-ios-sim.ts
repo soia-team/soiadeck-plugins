@@ -100,7 +100,19 @@ export type PanelBridgeMessage =
     }
   | { readonly t: "open-session"; readonly sessionId: string };
 
-export type PanelBridgeSender = (message: PanelBridgeMessage) => void;
+export type PanelBridgeDeliveryResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: "no_host_bridge" | "invalid_payload" | "unconfirmed" | "rejected" | "send_failed" | "timeout";
+    };
+
+export type PanelBridgeSender = (message: PanelBridgeMessage) => boolean | void | Promise<boolean | void>;
+export type ComposerAttachCallback = (
+  attachment: ComposerAttachmentPayload,
+) => boolean | void | Promise<boolean | void>;
+
+const DEFAULT_ATTACH_ACK_TIMEOUT_MS = 3000;
 
 const ALLOWED_PANEL_ATTACH_MIME_TYPES = new Set([
   "image/png",
@@ -197,14 +209,59 @@ export function createPanelComposerAttachMessage(
   };
 }
 
-function emitComposerAttachment(
+async function awaitAttachConfirmation(
+  invoke: () => boolean | void | Promise<boolean | void>,
+  timeoutMs: number,
+): Promise<PanelBridgeDeliveryResult> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const outcome = await Promise.race<
+      { readonly kind: "settled"; readonly value: boolean | void } | { readonly kind: "timeout" }
+    >([
+      Promise.resolve()
+        .then(() => invoke())
+        .then((value) => ({ kind: "settled" as const, value })),
+      new Promise<{ readonly kind: "timeout" }>((resolve) => {
+        timer = setTimeout(() => resolve({ kind: "timeout" }), Math.max(50, timeoutMs));
+      }),
+    ]);
+    if (outcome.kind === "timeout") return { ok: false, reason: "timeout" };
+    if (outcome.value === true) return { ok: true };
+    if (outcome.value === false) return { ok: false, reason: "rejected" };
+    return { ok: false, reason: "unconfirmed" };
+  } catch {
+    return { ok: false, reason: "send_failed" };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Deliver a composer attachment and report success only on explicit host confirmation.
+ * Returns a failure reason when no bridge is registered, validation fails, or the host does not confirm.
+ */
+export async function deliverComposerAttachment(
   payload: ComposerAttachmentPayload,
-  callback?: (attachment: ComposerAttachmentPayload) => void,
-): void {
-  callback?.(payload);
-  if (!activePanelBridgeSender) return;
-  const message = createPanelComposerAttachMessage(payload);
-  if (message) activePanelBridgeSender(message);
+  callback?: ComposerAttachCallback,
+  options?: { readonly timeoutMs?: number },
+): Promise<PanelBridgeDeliveryResult> {
+  const sender = activePanelBridgeSender;
+  if (!callback && !sender) {
+    return { ok: false, reason: "no_host_bridge" };
+  }
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_ATTACH_ACK_TIMEOUT_MS;
+  if (sender) {
+    const message = createPanelComposerAttachMessage(payload);
+    if (!message) return { ok: false, reason: "invalid_payload" };
+    if (callback) {
+      const cbResult = await awaitAttachConfirmation(() => callback(payload), timeoutMs);
+      if (!cbResult.ok && (cbResult.reason === "rejected" || cbResult.reason === "send_failed" || cbResult.reason === "timeout")) {
+        return cbResult;
+      }
+    }
+    return awaitAttachConfirmation(() => sender(message), timeoutMs);
+  }
+  return awaitAttachConfirmation(() => callback!(payload), timeoutMs);
 }
 
 function emitOpenSession(sessionId: string, callback?: (targetSessionId: string) => void): void {
@@ -219,7 +276,7 @@ function emitOpenSession(sessionId: string, callback?: (targetSessionId: string)
 export interface UseIosSimOptions {
   readonly sessionId: string;
   readonly sessionTitle?: string;
-  readonly onAttachToComposer?: (payload: ComposerAttachmentPayload) => void;
+  readonly onAttachToComposer?: ComposerAttachCallback;
   readonly onOpenSession?: (sessionId: string) => void;
   readonly toastMessages: {
     readonly recheck: string;
@@ -230,6 +287,7 @@ export interface UseIosSimOptions {
     readonly recordStart: string;
     readonly recordStop: string;
     readonly markSent: string;
+    readonly attachFailed: string;
     readonly lock: string;
     readonly appearanceDark: string;
     readonly appearanceLight: string;
@@ -632,7 +690,7 @@ export function useIosSim({
       const current = sessionStateRef.current;
       const mimeType = result.mime_type || "image/png";
       const dataUrl = result.data_b64 ? `data:${mimeType};base64,${result.data_b64}` : undefined;
-      emitComposerAttachment(
+      const delivery = await deliverComposerAttachment(
         {
           kind: "screenshot",
           source: "ios-simulator",
@@ -647,11 +705,23 @@ export function useIosSim({
         },
         onAttachToComposer,
       );
-      showToast(toastMessages.screenshot);
+      if (delivery.ok) {
+        showToast(toastMessages.screenshot);
+      } else {
+        showToast(toastMessages.attachFailed, "warn");
+      }
     } catch (error) {
       handleActionError(error, toastMessages.captureFailed);
     }
-  }, [sessionId, onAttachToComposer, handleActionError, showToast, toastMessages.screenshot, toastMessages.captureFailed]);
+  }, [
+    sessionId,
+    onAttachToComposer,
+    handleActionError,
+    showToast,
+    toastMessages.screenshot,
+    toastMessages.attachFailed,
+    toastMessages.captureFailed,
+  ]);
 
   const toggleRecord = useCallback(async () => {
     const wasRecording = sessionStateRef.current.recording;
@@ -665,7 +735,7 @@ export function useIosSim({
       }));
       if (wasRecording) {
         const current = sessionStateRef.current;
-        emitComposerAttachment(
+        const delivery = await deliverComposerAttachment(
           {
             kind: "recording",
             source: "ios-simulator",
@@ -678,7 +748,11 @@ export function useIosSim({
           },
           onAttachToComposer,
         );
-        showToast(toastMessages.recordStop);
+        if (delivery.ok) {
+          showToast(toastMessages.recordStop);
+        } else {
+          showToast(toastMessages.attachFailed, "warn");
+        }
       } else {
         showToast(toastMessages.recordStart);
       }
@@ -692,6 +766,7 @@ export function useIosSim({
     showToast,
     toastMessages.recordStart,
     toastMessages.recordStop,
+    toastMessages.attachFailed,
     toastMessages.captureFailed,
   ]);
 
@@ -769,7 +844,7 @@ export function useIosSim({
       const dataUrl =
         rendered?.dataUrl ??
         (capture.data_b64 ? `data:${mimeType};base64,${capture.data_b64}` : undefined);
-      emitComposerAttachment(
+      const delivery = await deliverComposerAttachment(
         {
           kind: "annotation",
           source: "ios-simulator",
@@ -786,6 +861,18 @@ export function useIosSim({
         },
         onAttachToComposer,
       );
+      if (
+        !mountedRef.current ||
+        sessionIdRef.current !== reqSessionId ||
+        sessionStateRef.current.device_udid !== reqDeviceUdid
+      ) {
+        return;
+      }
+      if (!delivery.ok) {
+        // Keep annotations, note, and mark mode intact until the host confirms delivery.
+        showToast(toastMessages.attachFailed, "warn");
+        return;
+      }
       setAnnotations([]);
       setAnnotationNote("");
       setMode("point");
@@ -804,6 +891,7 @@ export function useIosSim({
     handleActionError,
     showToast,
     toastMessages.markSent,
+    toastMessages.attachFailed,
     toastMessages.captureFailed,
   ]);
 

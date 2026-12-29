@@ -58,6 +58,7 @@
     "ios-simulator.state.unknown_owner": "Andere Unterhaltung",
     "ios-simulator.toast.appearance_dark": "Simulator auf Dunkel gestellt",
     "ios-simulator.toast.appearance_light": "Simulator auf Hell gestellt",
+    "ios-simulator.toast.attach_failed": "Konnte nicht an das Eingabefeld angehängt werden; Verbindung prüfen und erneut versuchen",
     "ios-simulator.toast.booting": "Simulator wird gestartet",
     "ios-simulator.toast.cancel_wait": "Warten abgebrochen; Agent benachrichtigt",
     "ios-simulator.toast.handback": "An Agent zurückgegeben",

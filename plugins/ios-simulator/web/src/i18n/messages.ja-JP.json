@@ -58,6 +58,7 @@
     "ios-simulator.state.unknown_owner": "別の会話",
     "ios-simulator.toast.appearance_dark": "シミュレータをダークに切り替えました",
     "ios-simulator.toast.appearance_light": "シミュレータをライトに切り替えました",
+    "ios-simulator.toast.attach_failed": "入力欄に追加できませんでした。接続を確認して再試行してください",
     "ios-simulator.toast.booting": "起動しています",
     "ios-simulator.toast.cancel_wait": "待機をキャンセルし、Agent に通知しました",
     "ios-simulator.toast.handback": "Agent に返しました",

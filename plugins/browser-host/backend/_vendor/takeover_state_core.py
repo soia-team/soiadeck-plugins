@@ -54,6 +54,10 @@ class PendingWaiter:
     outcome: str | None = None
     note: str | None = None
 
+    @property
+    def is_resolved(self) -> bool:
+        return self.outcome in ("handed_back", "cancelled")
+
 
 class WaiterBarrier:
     """Counted waiter barrier supporting concurrent await_human_handback callers."""
@@ -96,14 +100,15 @@ def await_barrier_locked(
     *,
     timeout_seconds: float,
     on_timeout: Any | None = None,
+    waiter: PendingWaiter | None = None,
 ) -> tuple[str, str | None]:
     """Wait on a counted barrier while holding cond's underlying lock."""
     deadline = time.monotonic() + max(0.05, float(timeout_seconds))
-    waiter = barrier.register()
+    active_waiter = waiter if waiter is not None else barrier.register()
     try:
         while True:
-            if waiter.outcome in ("handed_back", "cancelled"):
-                return waiter.outcome, waiter.note
+            if active_waiter.outcome in ("handed_back", "cancelled"):
+                return active_waiter.outcome, active_waiter.note
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 if on_timeout is not None:
@@ -111,4 +116,4 @@ def await_barrier_locked(
                 return "timeout", None
             cond.wait(timeout=remaining)
     finally:
-        barrier.remove(waiter)
+        barrier.remove(active_waiter)

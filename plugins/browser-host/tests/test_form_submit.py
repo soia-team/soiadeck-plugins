@@ -360,7 +360,7 @@ class FormSubmitRealBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         try:
-            discover_compatible_chromium(probe_pipe=False)
+            discover_compatible_chromium(probe_pipe=True)
         except BrowserEngineError as exc:
             raise unittest.SkipTest(f"No compatible Chromium available: {exc.code}")
         cls.server, cls.base_url, cls.hits = _start_local_fixture_server()

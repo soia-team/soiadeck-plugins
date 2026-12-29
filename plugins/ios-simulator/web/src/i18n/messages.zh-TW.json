@@ -58,6 +58,7 @@
     "ios-simulator.state.unknown_owner": "另一個對話",
     "ios-simulator.toast.appearance_dark": "模擬器已換成深色",
     "ios-simulator.toast.appearance_light": "模擬器已換成淺色",
+    "ios-simulator.toast.attach_failed": "未能放進輸入框，請重試或檢查宿主連線",
     "ios-simulator.toast.booting": "正在開機",
     "ios-simulator.toast.cancel_wait": "已取消等待，Agent 收到「你取消了」",
     "ios-simulator.toast.handback": "已交還給 Agent",

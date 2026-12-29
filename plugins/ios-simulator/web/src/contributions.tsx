@@ -1,11 +1,11 @@
 import type { PluginRouteProps } from "@soiadeck/plugin-api-ts";
 import { IosSimPane } from "./pages/IosSim/IosSimPane";
-import type { ComposerAttachmentPayload } from "./pages/IosSim/types";
+import type { ComposerAttachCallback } from "./pages/IosSim/use-ios-sim";
 
 const DEFAULT_SESSION_ID = "default";
 
 export interface WorkspacePanelProps extends PluginRouteProps {
-  readonly onAttachToComposer?: (payload: ComposerAttachmentPayload) => void;
+  readonly onAttachToComposer?: ComposerAttachCallback;
   readonly onOpenSession?: (sessionId: string) => void;
 }
 

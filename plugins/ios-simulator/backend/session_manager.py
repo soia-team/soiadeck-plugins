@@ -104,6 +104,8 @@ class _ActiveRecording:
     udid: str
     ledger_name: str
     duration_timer: threading.Timer | None = None
+    stopping: bool = False
+    stop_done: threading.Event = field(default_factory=threading.Event)
 
 
 @dataclass
@@ -754,18 +756,34 @@ class SimulatorSessionManager:
             "remaining_bytes": total_bytes,
         }
 
-    def _enforce_recording_duration_limit(self, session_id: str, recording_id: str) -> None:
-        with self._lock:
-            rec = self._sessions.get(session_id)
-            if rec is None or rec.active_recording is None or rec.active_recording.recording_id != recording_id:
-                return
-            active = rec.active_recording
-            rec.active_recording = None
-            rec.recording_started_at = None
+    def _finalize_recording_stop(self, session_id: str, active: _ActiveRecording) -> None:
+        # Keep active_recording visible until the process stops and the ledger entry is cleared.
         try:
             self._backend.stop_recording(active.proc)
         finally:
-            self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+            try:
+                self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+            finally:
+                with self._lock:
+                    rec = self._sessions.get(session_id)
+                    if rec is not None and rec.active_recording is active:
+                        rec.active_recording = None
+                        rec.recording_started_at = None
+                active.stop_done.set()
+
+    def _enforce_recording_duration_limit(self, session_id: str, recording_id: str) -> None:
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if (
+                rec is None
+                or rec.active_recording is None
+                or rec.active_recording.recording_id != recording_id
+                or rec.active_recording.stopping
+            ):
+                return
+            active = rec.active_recording
+            active.stopping = True
+        self._finalize_recording_stop(session_id, active)
         self.reconcile_recordings_quota(protect_paths={active.output_path})
         self.publish_session_state(session_id)
 
@@ -856,14 +874,12 @@ class SimulatorSessionManager:
         with self._lock:
             rec = self._get_or_create_locked(session_id)
             active = rec.active_recording
-            if active is None:
+            if active is None or active.stopping:
                 raise SimulatorError("ios_simulator.recording_not_active", "No active recording to stop.", http_status=409)
-            rec.active_recording = None
-            rec.recording_started_at = None
+            active.stopping = True
         if active.duration_timer is not None:
             active.duration_timer.cancel()
-        self._backend.stop_recording(active.proc)
-        self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+        self._finalize_recording_stop(session_id, active)
         duration_ms = max(0, int(time.time() * 1000) - active.started_at_ms)
         size_bytes = active.output_path.stat().st_size if active.output_path.exists() else 0
         self.reconcile_recordings_quota(protect_paths={active.output_path})
@@ -885,14 +901,17 @@ class SimulatorSessionManager:
             if rec is None or rec.active_recording is None:
                 return
             active = rec.active_recording
-            rec.active_recording = None
-            rec.recording_started_at = None
+            if active.stopping:
+                wait_only = True
+            else:
+                active.stopping = True
+                wait_only = False
+        if wait_only:
+            active.stop_done.wait(timeout=5.0)
+            return
         if active.duration_timer is not None:
             active.duration_timer.cancel()
-        try:
-            self._backend.stop_recording(active.proc)
-        finally:
-            self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+        self._finalize_recording_stop(session_id, active)
         self.reconcile_recordings_quota()
 
     def read_logs(

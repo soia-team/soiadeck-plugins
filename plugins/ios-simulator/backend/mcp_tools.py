@@ -331,13 +331,23 @@ class IosSimMcpDispatcher:
     def _handle_request_takeover(self, session_id: str, args: dict[str, Any]) -> dict[str, Any]:
         reason = self._require_str(args, "reason")
         timeout_seconds = max(0.05, min(1800.0, self._require_number(args, "timeout_seconds", default=300.0)))
-        self._takeover.trigger_awaiting_human(session_id, reason=reason)
-        if self._notifications is not None:
-            self._notifications.emit_takeover_required(session_id, reason=reason)
-        self._manager.publish_session_state(session_id)
-        self._log("takeover_request_waiting", sid=session_id)
-
-        outcome, handback_note = self._takeover.await_human_handback(session_id, timeout_seconds=timeout_seconds)
+        # Register the waiter before publishing state so an early handback cannot be missed.
+        _newly_entered, waiter = self._takeover.begin_awaiting_human_wait(session_id, reason=reason)
+        awaited = False
+        try:
+            if self._notifications is not None and not waiter.is_resolved:
+                self._notifications.emit_takeover_required(session_id, reason=reason)
+            self._manager.publish_session_state(session_id)
+            self._log("takeover_request_waiting", sid=session_id)
+            awaited = True
+            outcome, handback_note = self._takeover.await_human_handback(
+                session_id,
+                timeout_seconds=timeout_seconds,
+                waiter=waiter,
+            )
+        finally:
+            if not awaited:
+                self._takeover.release_handback_waiter(session_id, waiter)
         if self._notifications is not None:
             self._notifications.resolve_takeover_required(session_id, resolution=outcome)
         self._manager.publish_session_state(session_id)

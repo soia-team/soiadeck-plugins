@@ -135,8 +135,20 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/build_web.py --all --host-repo "$SOIADECK_HOST_REPO"
+          stage_root="$(mktemp -d)"
+          trap 'rm -rf "$stage_root"' EXIT
           for plugin_dir in plugins/*/web; do
             if [ -f "$plugin_dir/tsconfig.json" ]; then
-              "$SOIADECK_HOST_REPO/apps/web/node_modules/.bin/tsc" -p "$plugin_dir/tsconfig.json"
+              plugin_id="$(basename "$(dirname "$plugin_dir")")"
+              stage="$stage_root/$plugin_id"
+              staged_web="$stage/plugins/$plugin_id/web"
+              mkdir -p "$staged_web"
+              cp -R "$plugin_dir/src" "$staged_web/src"
+              rm -rf "$staged_web/src/i18n/generated"
+              cp "$plugin_dir/tsconfig.json" "$staged_web/tsconfig.json"
+              ln -s "$SOIADECK_HOST_REPO/apps/web/node_modules" "$staged_web/node_modules"
+              python3 "$SOIADECK_HOST_REPO/packages/ts/soiadeck-plugin-ui-runtime-ts/bundler/stage_messages.py" \
+                "$SOIADECK_HOST_REPO" "$stage" "$plugin_id"
+              "$SOIADECK_HOST_REPO/apps/web/node_modules/.bin/tsc" -p "$staged_web/tsconfig.json" --noEmit
             fi
           done
