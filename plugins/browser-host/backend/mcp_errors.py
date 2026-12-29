@@ -1,4 +1,4 @@
-"""Structured MCP and takeover error types for browser-host P1-3."""
+"""Structured MCP and takeover error types for browser-host."""
 
 from __future__ import annotations
 

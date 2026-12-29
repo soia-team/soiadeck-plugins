@@ -1,10 +1,11 @@
-"""Pure-stdlib unit and live HTTP/SSE tests for browser-host P1-4 backend."""
+"""Pure-stdlib unit and live HTTP/SSE tests for browser-host streaming and input backend."""
 
 from __future__ import annotations
 
 import http.client
 import json
 import os
+import queue
 import selectors
 import stat
 import sys
@@ -13,6 +14,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Any, Callable
 
 _PLUGIN_DIR = Path(__file__).resolve().parents[1]
 _BACKEND_DIR = _PLUGIN_DIR / "backend"
@@ -21,15 +23,16 @@ if str(_PLUGIN_DIR) not in sys.path:
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-from backend.p1_3_service import P13BrowserService  # noqa: E402
+from backend.mcp_takeover_service import P13BrowserService  # noqa: E402
 from backend.security_policy import UrlSecurityPolicy  # noqa: E402
 
-from browser_host_p1_4 import (  # noqa: E402
+from session_runtime import (  # noqa: E402
     BrowserHostP14Runtime,
+    CdpCommandError,
+    CdpTimeoutError,
     LatestFrameSlot,
-    PipeCdpTransport,
     SessionRegistry,
-    start_p1_4_http_server,
+    start_session_http_server,
     strip_url_query_and_fragment,
 )
 
@@ -146,6 +149,174 @@ class _SyntheticPipeCdpPeer:
                 self._write_frame({"id": msg_id, "result": result})
 
 
+class _SyntheticPipeCdpTransport:
+    """Test-only NUL-delimited JSON-RPC pipe client paired with _SyntheticPipeCdpPeer."""
+
+    def __init__(self, read_fd: int, write_fd: int, *, close_fds: bool = True) -> None:
+        self._read_fd = read_fd
+        self._write_fd = write_fd
+        self._close_fds = close_fds
+        self._write_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._next_id = 1
+        self._pending: dict[int, tuple[threading.Event, dict[str, Any]]] = {}
+        self._listeners: dict[str, list[Callable[[dict[str, Any]], None]]] = {}
+        self._closed = False
+        self._rx_buf = bytearray()
+        self._event_queue: queue.SimpleQueue[tuple[list[Callable[[dict[str, Any]], None]], dict[str, Any]] | None] = (
+            queue.SimpleQueue()
+        )
+        self._event_thread = threading.Thread(target=self._event_loop, daemon=True)
+        self._event_thread.start()
+        self._reader_thread = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader_thread.start()
+
+    def _event_loop(self) -> None:
+        while True:
+            item = self._event_queue.get()
+            if item is None:
+                return
+            callbacks, payload = item
+            for cb in callbacks:
+                try:
+                    cb(payload)
+                except Exception:  # noqa: BLE001 - isolate test event listeners
+                    continue
+
+    def _read_loop(self) -> None:
+        sel = selectors.DefaultSelector()
+        try:
+            sel.register(self._read_fd, selectors.EVENT_READ)
+            while not self._closed:
+                if not sel.select(timeout=0.25):
+                    continue
+                chunk = os.read(self._read_fd, 65536)
+                if not chunk:
+                    break
+                self._rx_buf.extend(chunk)
+                while True:
+                    nul_idx = self._rx_buf.find(b"\x00")
+                    if nul_idx < 0:
+                        break
+                    raw_msg = bytes(self._rx_buf[:nul_idx])
+                    del self._rx_buf[: nul_idx + 1]
+                    if not raw_msg:
+                        continue
+                    try:
+                        msg = json.loads(raw_msg.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError):
+                        continue
+                    if isinstance(msg, dict):
+                        self._dispatch_message(msg)
+        except OSError:
+            pass
+        finally:
+            try:
+                sel.close()
+            except OSError:
+                pass
+            self._fail_pending_on_close()
+
+    def _fail_pending_on_close(self) -> None:
+        with self._state_lock:
+            self._closed = True
+            pending = list(self._pending.values())
+            self._pending.clear()
+        for ev, box in pending:
+            box["error"] = {"code": -32000, "message": "CDP pipe closed"}
+            ev.set()
+        self._event_queue.put(None)
+
+    def _dispatch_message(self, msg: dict[str, Any]) -> None:
+        if "id" in msg and isinstance(msg["id"], int):
+            with self._state_lock:
+                waiter = self._pending.pop(msg["id"], None)
+            if waiter is not None:
+                ev, box = waiter
+                if "error" in msg:
+                    box["error"] = msg["error"]
+                else:
+                    box["result"] = msg.get("result") or {}
+                ev.set()
+            return
+        method = msg.get("method")
+        if not isinstance(method, str):
+            return
+        payload = {"method": method, "params": msg.get("params") or {}, "sessionId": msg.get("sessionId")}
+        with self._state_lock:
+            callbacks = list(self._listeners.get(method, ()))
+        if callbacks:
+            self._event_queue.put((callbacks, payload))
+
+    def subscribe_event(self, method: str, callback: Callable[[dict[str, Any]], None]) -> Callable[[], None]:
+        with self._state_lock:
+            self._listeners.setdefault(method, []).append(callback)
+
+        def _unsubscribe() -> None:
+            with self._state_lock:
+                items = self._listeners.get(method)
+                if items and callback in items:
+                    items.remove(callback)
+
+        return _unsubscribe
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        cdp_session_id: str | None = None,
+        timeout_s: float = 10.0,
+    ) -> dict[str, Any]:
+        with self._state_lock:
+            if self._closed:
+                raise CdpCommandError(method, -32000, "CDP pipe closed")
+            cmd_id = self._next_id
+            self._next_id += 1
+            ev = threading.Event()
+            box: dict[str, Any] = {}
+            self._pending[cmd_id] = (ev, box)
+        frame: dict[str, Any] = {"id": cmd_id, "method": method, "params": params or {}}
+        if cdp_session_id:
+            frame["sessionId"] = cdp_session_id
+        encoded = json.dumps(frame, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\x00"
+        try:
+            with self._write_lock:
+                view = memoryview(encoded)
+                sent = 0
+                while sent < len(encoded):
+                    written = os.write(self._write_fd, view[sent:])
+                    if written <= 0:
+                        raise OSError("short pipe write")
+                    sent += written
+        except OSError as exc:
+            with self._state_lock:
+                self._pending.pop(cmd_id, None)
+            raise CdpCommandError(method, -32000, f"CDP pipe write failed: {type(exc).__name__}") from exc
+        deadline = time.monotonic() + max(0.05, timeout_s)
+        while not ev.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                with self._state_lock:
+                    self._pending.pop(cmd_id, None)
+                raise CdpTimeoutError(f"CDP {method} timed out after {timeout_s}s")
+            ev.wait(timeout=min(0.2, remaining))
+        if "error" in box:
+            err = box["error"] if isinstance(box["error"], dict) else {}
+            raise CdpCommandError(method, err.get("code"), str(err.get("message") or "CDP command failed"))
+        result = box.get("result")
+        return result if isinstance(result, dict) else {}
+
+    def close(self) -> None:
+        self._fail_pending_on_close()
+        if self._close_fds:
+            for fd in (self._read_fd, self._write_fd):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+
 def _read_sse_events(resp: http.client.HTTPResponse, *, count: int, timeout_s: float = 3.0) -> list[dict[str, str]]:
     events: list[dict[str, str]] = []
     cur: dict[str, str] = {}
@@ -186,7 +357,7 @@ class BrowserHostP14Tests(unittest.TestCase):
         self.profiles_root = self.data_dir / "profiles"
         self.peer = _SyntheticPipeCdpPeer()
         read_fd, write_fd = self.peer.client_fds()
-        self.transport = PipeCdpTransport(read_fd, write_fd, close_fds=True)
+        self.transport = _SyntheticPipeCdpTransport(read_fd, write_fd, close_fds=True)
         self.registry = SessionRegistry()
         self.runtime = BrowserHostP14Runtime(
             self.transport,
@@ -197,7 +368,7 @@ class BrowserHostP14Tests(unittest.TestCase):
             registry=self.registry,
         )
         self.port_file = Path(self.tmp.name) / "plugin.port"
-        self.server, _thread = start_p1_4_http_server(
+        self.server, _thread = start_session_http_server(
             self.runtime, host="127.0.0.1", port=0, port_file=self.port_file
         )
         self.port = self.server.server_port
@@ -610,7 +781,7 @@ class BrowserHostP14Tests(unittest.TestCase):
             navigate_handler=_nav,
             security_policy=policy,
         )
-        ex_srv, _ex_thread = start_p1_4_http_server(runtime, host="127.0.0.1", port=0)
+        ex_srv, _ex_thread = start_session_http_server(runtime, host="127.0.0.1", port=0)
         ex_port = int(ex_srv.server_port)
         policy.add_protected_ports([ex_port])
 
@@ -719,7 +890,7 @@ class BrowserHostP14Tests(unittest.TestCase):
         self.assertIs(cleared["error_exemptable"], False)
 
     def test_refresh_viewport_frame_serializes_stop_start_per_session(self) -> None:
-        from backend.browser_host_p1_4.screencast_stream import ScreencastRelay
+        from backend.session_runtime.screencast_stream import ScreencastRelay
 
         events_lock = threading.Lock()
         events: list[str] = []
@@ -848,7 +1019,7 @@ class BrowserHostP14Tests(unittest.TestCase):
             service.stop()
 
     def test_screencast_frame_ack_uses_async_transport(self) -> None:
-        from backend.browser_host_p1_4.screencast_stream import ScreencastRelay
+        from backend.session_runtime.screencast_stream import ScreencastRelay
 
         async_calls: list[tuple[str, dict | None, str | None]] = []
         sync_calls: list[str] = []

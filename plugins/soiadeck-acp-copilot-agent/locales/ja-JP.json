@@ -1,0 +1,4 @@
+{
+  "plugins.agent_copilot.title": "GitHub Copilot ACP アダプター",
+  "plugins.agent_copilot.description": "宣言型 ACP マニフェストで GitHub Copilot CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

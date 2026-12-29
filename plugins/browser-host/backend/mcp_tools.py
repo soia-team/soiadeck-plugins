@@ -1,4 +1,4 @@
-"""Phase 1 minimal MCP tool definitions, PNG clamp helper, and dispatcher."""
+"""Minimal MCP tool definitions, PNG clamp helper, and dispatcher."""
 
 from __future__ import annotations
 
@@ -805,7 +805,7 @@ class InMemoryStubPageEngine:
 
 
 def phase1_tool_definitions() -> list[dict[str, Any]]:
-    """Return Phase 1 minimal + bounded interaction MCP tool schemas."""
+    """Return minimal and bounded interaction MCP tool schemas."""
     return [
         {
             "name": "browser_open",
@@ -1019,7 +1019,7 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
 
 
 class McpToolDispatcher:
-    """Dispatches Phase 1 MCP tools under full human-takeover barriers."""
+    """Dispatches MCP tools under full human-takeover barriers."""
 
     def __init__(
         self,
@@ -1066,7 +1066,7 @@ class McpToolDispatcher:
             return list(self._logs)
 
     def list_tools(self) -> list[dict[str, Any]]:
-        """Return Phase 1 MCP tool definitions."""
+        """Return MCP tool definitions."""
         return phase1_tool_definitions()
 
     def _require_str(self, args: dict[str, Any], key: str) -> str:

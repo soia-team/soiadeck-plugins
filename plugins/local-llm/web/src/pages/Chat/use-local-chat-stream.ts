@@ -56,6 +56,7 @@ interface StreamRunParams {
   limit: string;
   history: Msg[];
   signal: AbortSignal;
+  isCurrent: () => boolean;
   t: ChatTranslate;
   onUpdate: (updater: (prev: Msg[]) => Msg[]) => void;
 }
@@ -68,6 +69,7 @@ async function consumeChatStream({
   limit,
   history,
   signal,
+  isCurrent,
   t,
   onUpdate,
 }: StreamRunParams): Promise<void> {
@@ -78,6 +80,7 @@ async function consumeChatStream({
   let thinkMs: number | null = null;
   const tempNum = Number(temp);
   const limitNum = Number(limit);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
   try {
     const command = createChatCommand({
@@ -89,18 +92,24 @@ async function consumeChatStream({
       messages: history.map((m) => ({ role: m.role, content: m.text })),
     });
     const stream = await postChatStream(command, signal);
-    const reader = stream.getReader();
+    if (!isCurrent()) {
+      await stream.cancel().catch(() => undefined);
+      return;
+    }
+    reader = stream.getReader();
     const dec = new TextDecoder();
     let buf = "";
 
     for (;;) {
       const { done, value } = await reader.read();
+      if (!isCurrent()) return;
       if (done) break;
       buf += dec.decode(value, { stream: true });
 
       const parts = buf.split("\n\n");
       buf = parts.pop() ?? "";
       for (const part of parts) {
+        if (!isCurrent()) return;
         const parsed = parseSseEvent(part);
         if (!parsed) continue;
         if (parsed.error) throw new Error(parsed.error);
@@ -113,6 +122,7 @@ async function consumeChatStream({
       }
     }
 
+    if (!isCurrent()) return;
     onUpdate((prev) => {
       const next = [...prev];
       const last = { ...next[next.length - 1], done: true };
@@ -128,6 +138,7 @@ async function consumeChatStream({
       return next;
     });
   } catch (e) {
+    if (!isCurrent()) return;
     const aborted = (e as Error).name === "AbortError";
     onUpdate((prev) => {
       const next = [...prev];
@@ -137,6 +148,10 @@ async function consumeChatStream({
       next[next.length - 1] = last;
       return next;
     });
+  } finally {
+    if (reader) {
+      await reader.cancel().catch(() => undefined);
+    }
   }
 }
 
@@ -162,6 +177,8 @@ export function useLocalChatStream({
   const [busy, setBusy] = useState(false);
 
   const ctrlRef = useRef<AbortController | null>(null);
+  const streamSeqRef = useRef(0);
+  const capsSeqRef = useRef(0);
   const streamRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const nextId = useRef(2);
@@ -181,15 +198,19 @@ export function useLocalChatStream({
 
   useEffect(() => {
     let alive = true;
+    const seq = ++capsSeqRef.current;
+    setCaps(null);
+    setCapsErr(null);
+    setEffort("");
     fetchChatCaps(config)
       .then((c) => {
-        if (alive) {
+        if (alive && capsSeqRef.current === seq) {
           setCaps(c);
           setEffort(c.caps.values?.[0] ?? "");
         }
       })
       .catch((e) => {
-        if (alive) setCapsErr((e as Error).message);
+        if (alive && capsSeqRef.current === seq) setCapsErr((e as Error).message);
       });
     return () => {
       alive = false;
@@ -207,13 +228,38 @@ export function useLocalChatStream({
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   }, []);
 
-  const stop = useCallback(() => {
+  const abortActiveStream = useCallback(() => {
+    streamSeqRef.current += 1;
     ctrlRef.current?.abort();
     ctrlRef.current = null;
     setBusy(false);
   }, []);
 
-  useEffect(() => stop, [stop]);
+  const stop = useCallback(() => {
+    const hadActive = ctrlRef.current !== null;
+    abortActiveStream();
+    if (hadActive) {
+      updateSessionMsgs(activeSessionId, (prev) => {
+        if (!prev.length) return prev;
+        const last = prev[prev.length - 1];
+        if (last.role !== "assistant" || last.done) return prev;
+        const next = [...prev];
+        next[next.length - 1] = {
+          ...last,
+          done: true,
+          error: last.text ? t("local-llm.chat.stopped") : t("local-llm.chat.cancelled"),
+        };
+        return next;
+      });
+    }
+  }, [abortActiveStream, activeSessionId, t, updateSessionMsgs]);
+
+  // Abort in-flight streams and invalidate stale callbacks whenever the target model or runtime changes.
+  useEffect(() => {
+    return () => {
+      abortActiveStream();
+    };
+  }, [abortActiveStream, config, model?.runtime_generation]);
 
   const selectSession = useCallback(
     (id: number) => {
@@ -235,12 +281,15 @@ export function useLocalChatStream({
 
   const runHistoryStream = useCallback(
     async (targetSessionId: number, history: Msg[]) => {
+      abortActiveStream();
+      const seq = ++streamSeqRef.current;
       updateSessionMsgs(targetSessionId, () => [...history, { role: "assistant", text: "", think: "" }]);
       setBusy(true);
       stickRef.current = true;
 
       const ctrl = new AbortController();
       ctrlRef.current = ctrl;
+      const isCurrent = () => streamSeqRef.current === seq && ctrlRef.current === ctrl && !ctrl.signal.aborted;
       try {
         await consumeChatStream({
           config,
@@ -250,15 +299,21 @@ export function useLocalChatStream({
           limit,
           history,
           signal: ctrl.signal,
+          isCurrent,
           t,
-          onUpdate: (updater) => updateSessionMsgs(targetSessionId, updater),
+          onUpdate: (updater) => {
+            if (!isCurrent()) return;
+            updateSessionMsgs(targetSessionId, updater);
+          },
         });
       } finally {
-        if (ctrlRef.current === ctrl) ctrlRef.current = null;
-        setBusy(false);
+        if (streamSeqRef.current === seq && ctrlRef.current === ctrl) {
+          ctrlRef.current = null;
+          setBusy(false);
+        }
       }
     },
-    [config, effort, limit, model?.runtime_generation, t, temp, updateSessionMsgs],
+    [abortActiveStream, config, effort, limit, model?.runtime_generation, t, temp, updateSessionMsgs],
   );
 
   async function send(overrideText?: string) {

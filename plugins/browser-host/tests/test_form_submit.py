@@ -19,7 +19,7 @@ from backend.engine_adapters import EngineBrowserPageAdapter
 from backend.errors import BrowserEngineError
 from backend.mcp_errors import BrowserToolError
 from backend.mcp_tools import InMemoryStubPageEngine
-from backend.p1_3_service import P13BrowserService
+from backend.mcp_takeover_service import P13BrowserService
 from backend.takeover_notifications import InMemoryNotificationSink
 from backend.takeover_state import detect_sensitive_reason, is_multiline_element, sanitize_element_for_agent
 

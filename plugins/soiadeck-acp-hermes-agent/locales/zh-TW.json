@@ -1,0 +1,4 @@
+{
+  "plugins.agent_hermes.title": "Hermes ACP 轉接器",
+  "plugins.agent_hermes.description": "透過純宣告式 ACP 清單接入 Hermes，零第三方程式碼進入宿主主程序。"
+}

@@ -1,4 +1,4 @@
-"""Pure-stdlib P1-6 release packaging, metadata consistency, and runtime isolation self-tests."""
+"""Pure-stdlib release packaging, metadata consistency, and runtime isolation self-tests."""
 
 from __future__ import annotations
 
@@ -51,9 +51,9 @@ def _read_ready_line(proc: subprocess.Popen[str], timeout_s: float = 5.0) -> dic
 
 
 class BrowserHostP16ReleaseTests(unittest.TestCase):
-    """Validate browser-host P1 manifest boundaries, deterministic packaging, and isolated runtime."""
+    """Validate browser-host manifest boundaries, deterministic packaging, and isolated runtime."""
 
-    def test_manifest_phase1_security_invariants(self) -> None:
+    def test_manifest_security_invariants(self) -> None:
         manifest = json.loads((_PLUGIN_DIR / "soiadeck-plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["schema"], "soiadeck.plugin-manifest/v2")
         self.assertEqual(manifest["plugin_id"], "browser-host")

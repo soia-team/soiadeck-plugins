@@ -1,0 +1,6 @@
+{
+  "plugins.browser_host.title": "管理対象ブラウザエンジン",
+  "plugins.browser_host.description": "匿名パイプ CDP（--remote-debugging-pipe）に基づくブラウザ実行環境、MCP ツール群、人間による引き継ぎバリア、セキュリティ分離コア。",
+  "notifications.browser-host.takeover-required.title": "ブラウザの引き継ぎが必要です",
+  "notifications.browser-host.takeover-required.body": "タスクでブラウザ操作の人間による介入が必要です（{{reason}}）。セッションを開いて引き継ぎ、完了後に Agent へ返却してください。"
+}

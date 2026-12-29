@@ -10,7 +10,7 @@ from typing import Any
 
 from .cdp_channel import CdpTransportPort
 
-_LOG = logging.getLogger("browser_host.p1_4.stream")
+_LOG = logging.getLogger("browser_host.session.stream")
 
 DEFAULT_DESKTOP_TIER = {"format": "jpeg", "quality": 75, "maxWidth": 1280, "maxHeight": 900, "everyNthFrame": 1}
 MOBILE_RELAY_TIER = {"format": "jpeg", "quality": 50, "maxWidth": 720, "maxHeight": 1280, "everyNthFrame": 2}

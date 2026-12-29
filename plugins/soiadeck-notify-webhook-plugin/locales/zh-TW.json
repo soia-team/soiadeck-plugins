@@ -1,0 +1,4 @@
+{
+  "plugins.webhook_notify.title": "通知外發渠道（Webhook）",
+  "plugins.webhook_notify.description": "透過飛書、企業微信與 Telegram Bot 推送「等你處理」、回合完成與失敗提醒，只發送標題與跳轉連結，不外傳對話正文與金鑰。"
+}

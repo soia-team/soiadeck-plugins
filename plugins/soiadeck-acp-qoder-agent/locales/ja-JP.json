@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qoder.title": "Qoder CLI ACP アダプター",
+  "plugins.agent_qoder.description": "宣言型 ACP マニフェストで Qoder CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

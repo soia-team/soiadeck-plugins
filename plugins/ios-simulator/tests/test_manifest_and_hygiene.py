@@ -182,18 +182,19 @@ class TestManifestAndHygiene(unittest.TestCase):
                 self.assertIsNone(pattern.search(text), str(path))
 
     def test_locales_and_release_metadata(self) -> None:
-        zh = json.loads((PLUGIN_ROOT / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
-        en = json.loads((PLUGIN_ROOT / "locales" / "en-US.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(zh), set(en))
-        for key in (
+        base = json.loads((PLUGIN_ROOT / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
+        expected_keys = (
             "plugins.ios_simulator.title",
             "plugins.ios_simulator.description",
             "notifications.ios-simulator.takeover-required.title",
             "notifications.ios-simulator.takeover-required.body",
-        ):
-            self.assertIn(key, zh)
-            self.assertTrue(zh[key].strip())
-            self.assertTrue(en[key].strip())
+        )
+        for locale in ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE"):
+            doc = json.loads((PLUGIN_ROOT / "locales" / f"{locale}.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(doc), set(base), locale)
+            for key in expected_keys:
+                self.assertIn(key, doc, locale)
+                self.assertTrue(doc[key].strip(), f"{locale}:{key}")
 
         meta = json.loads((PLUGIN_ROOT / "release-metadata.json").read_text(encoding="utf-8"))
         self.assertEqual(len(meta["versions"]), 1)

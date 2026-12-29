@@ -1,4 +1,4 @@
-"""Standalone P1-3 verification tests for browser-host MCP, takeover barrier, and notifications."""
+"""Standalone verification tests for browser-host MCP, takeover barrier, and notifications."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 from backend.mcp_errors import BrowserToolError
 from backend.mcp_tools import InMemoryStubPageEngine, encode_solid_png, read_png_dimensions
-from backend.p1_3_service import P13BrowserService
+from backend.mcp_takeover_service import P13BrowserService
 from backend.takeover_notifications import InMemoryNotificationSink
 
 
@@ -33,7 +33,7 @@ def _rpc_roundtrip(proc: subprocess.Popen[str], msg: dict[str, object]) -> dict[
 
 
 class P13McpTakeoverTests(unittest.TestCase):
-    """Verifies UDS memory token gate, P1-3 tools, full takeover barrier, and notification lifecycle."""
+    """Verifies UDS memory token gate, MCP tools, full takeover barrier, and notification lifecycle."""
 
     def test_stdio_uds_tools_and_oversize_screenshot_clamp(self) -> None:
         engine = InMemoryStubPageEngine(

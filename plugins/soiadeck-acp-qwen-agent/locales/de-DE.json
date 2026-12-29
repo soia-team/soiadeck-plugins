@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qwen.title": "Qwen Code ACP-Adapter",
+  "plugins.agent_qwen.description": "Deklarativer ACP-Adapter für Qwen Code CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

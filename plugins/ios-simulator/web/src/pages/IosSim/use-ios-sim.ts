@@ -102,19 +102,58 @@ export type PanelBridgeMessage =
 
 export type PanelBridgeSender = (message: PanelBridgeMessage) => void;
 
+const ALLOWED_PANEL_ATTACH_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+]);
+const SAFE_PANEL_SESSION_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const SAFE_PANEL_FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/;
+const PANEL_BASE64_BODY_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_PANEL_ATTACH_BASE64_CHARS = 950_000;
+const MAX_PANEL_ATTACH_TEXT_CHARS = 4_000;
+
 let activePanelBridgeSender: PanelBridgeSender | null = null;
 
-/** Register the host-managed private MessageChannel sender for panel events. */
+/** Register the host-managed private MessageChannel sender for PluginFrame panel events. */
 export function setPanelBridgeSender(sender: PanelBridgeSender | null): void {
   activePanelBridgeSender = sender;
+}
+
+function parseSafePanelSessionId(raw: string): string | null {
+  if (!SAFE_PANEL_SESSION_ID_RE.test(raw) || raw.includes("..")) return null;
+  return raw;
+}
+
+function stripDisallowedControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if ((code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
 }
 
 function toBase64Body(dataUrl?: string): string | null {
   if (!dataUrl) return null;
   const commaIdx = dataUrl.indexOf(",");
   if (commaIdx <= 0) return null;
-  const body = dataUrl.slice(commaIdx + 1).trim();
-  return body.length > 0 ? body : null;
+  const body = dataUrl.slice(commaIdx + 1).replace(/\s+/g, "");
+  if (
+    !body ||
+    body.length > MAX_PANEL_ATTACH_BASE64_CHARS ||
+    body.length % 4 !== 0 ||
+    !PANEL_BASE64_BODY_RE.test(body)
+  ) {
+    return null;
+  }
+  return body;
 }
 
 function buildComposerAttachFileName(payload: ComposerAttachmentPayload): string {
@@ -130,7 +169,32 @@ function buildComposerAttachFileName(payload: ComposerAttachmentPayload): string
             : payload.mimeType === "video/quicktime"
               ? "mov"
               : "png";
-  return `ios-sim-${payload.kind}.${ext}`;
+  const candidate = `ios-sim-${payload.kind}.${ext}`;
+  return SAFE_PANEL_FILE_NAME_RE.test(candidate) && !candidate.includes("..")
+    ? candidate
+    : "ios-sim-capture.png";
+}
+
+/** Build a validated PluginFrame `composer-attach` message matching host frame constraints. */
+export function createPanelComposerAttachMessage(
+  payload: ComposerAttachmentPayload,
+): Extract<PanelBridgeMessage, { t: "composer-attach" }> | null {
+  const sessionId = parseSafePanelSessionId(payload.sessionId);
+  if (!sessionId || !ALLOWED_PANEL_ATTACH_MIME_TYPES.has(payload.mimeType)) return null;
+  const dataBase64 = toBase64Body(payload.dataUrl);
+  if (!dataBase64) return null;
+  const fileName = buildComposerAttachFileName(payload);
+  const sanitizedText = payload.note
+    ? stripDisallowedControlChars(payload.note).slice(0, MAX_PANEL_ATTACH_TEXT_CHARS)
+    : undefined;
+  return {
+    t: "composer-attach",
+    sessionId,
+    fileName,
+    mimeType: payload.mimeType,
+    dataBase64,
+    ...(sanitizedText ? { text: sanitizedText } : {}),
+  };
 }
 
 function emitComposerAttachment(
@@ -138,33 +202,17 @@ function emitComposerAttachment(
   callback?: (attachment: ComposerAttachmentPayload) => void,
 ): void {
   callback?.(payload);
-  try {
-    window.dispatchEvent(new CustomEvent("soiadeck:composer-attach", { detail: payload }));
-  } catch {
-    // Ignore restricted event environments.
-  }
-  const dataBase64 = toBase64Body(payload.dataUrl);
-  if (activePanelBridgeSender && dataBase64) {
-    activePanelBridgeSender({
-      t: "composer-attach",
-      sessionId: payload.sessionId,
-      fileName: buildComposerAttachFileName(payload),
-      mimeType: payload.mimeType,
-      dataBase64,
-      ...(payload.note ? { text: payload.note } : {}),
-    });
-  }
+  if (!activePanelBridgeSender) return;
+  const message = createPanelComposerAttachMessage(payload);
+  if (message) activePanelBridgeSender(message);
 }
 
 function emitOpenSession(sessionId: string, callback?: (targetSessionId: string) => void): void {
   callback?.(sessionId);
-  try {
-    window.dispatchEvent(new CustomEvent("soiadeck:open-session", { detail: { sessionId } }));
-  } catch {
-    // Ignore restricted event environments.
-  }
-  if (activePanelBridgeSender) {
-    activePanelBridgeSender({ t: "open-session", sessionId });
+  if (!activePanelBridgeSender) return;
+  const safeSessionId = parseSafePanelSessionId(sessionId);
+  if (safeSessionId) {
+    activePanelBridgeSender({ t: "open-session", sessionId: safeSessionId });
   }
 }
 
@@ -220,7 +268,10 @@ export function useIosSim({
   const toastTimerRef = useRef<number | null>(null);
   const toastSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const frameEpochRef = useRef(0);
   const mountedRef = useRef(true);
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
   const sessionStateRef = useRef(sessionState);
   sessionStateRef.current = sessionState;
   const frameRef = useRef(frame);
@@ -362,6 +413,7 @@ export function useIosSim({
 
   useEffect(() => {
     const controller = new AbortController();
+    frameEpochRef.current += 1;
     setFrame(null);
     setHintVisible(false);
     setAnnotations([]);
@@ -398,6 +450,7 @@ export function useIosSim({
 
     const connect = () => {
       if (controller.signal.aborted) return;
+      const connectedEpoch = frameEpochRef.current;
       void consumeSimulatorStream(sessionId, controller.signal, {
         onOpen: () => {
           attempt = 0;
@@ -406,7 +459,7 @@ export function useIosSim({
           applyServerState(next);
         },
         onFrame: (nextFrame) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || frameEpochRef.current !== connectedEpoch) return;
           setFrame((prev) => (prev && nextFrame.seq < prev.seq ? prev : nextFrame));
         },
         onHeartbeat: () => {
@@ -443,6 +496,8 @@ export function useIosSim({
 
   const selectDevice = useCallback(
     async (udid: string) => {
+      frameEpochRef.current += 1;
+      setFrame(null);
       try {
         const next = await postDeviceAction(sessionId, {
           action: "select",
@@ -450,6 +505,7 @@ export function useIosSim({
           ...(sessionTitle ? { session_title: sessionTitle } : {}),
         });
         applyServerState(next);
+        frameEpochRef.current += 1;
         setFrame(null);
         setStreamGeneration((n) => n + 1);
       } catch (error) {
@@ -482,6 +538,7 @@ export function useIosSim({
         ...(udid ? { udid } : {}),
       });
       applyServerState(next);
+      frameEpochRef.current += 1;
       setFrame(null);
       showToast(toastMessages.shutdown);
     } catch (error) {
@@ -661,21 +718,54 @@ export function useIosSim({
     if (sendingAnnotation) return;
     setSendingAnnotation(true);
     try {
+      const reqSessionId = sessionId;
       const current = sessionStateRef.current;
+      const reqDeviceUdid = current.device_udid;
+      const reqOrientation = current.orientation;
+      const reqAnnotations = annotations;
       const trimmedNote = annotationNote.trim();
-      const rendered = await renderAnnotatedImage(
-        frameRef.current,
-        annotations,
-        trimmedNote,
-        current.screen_width,
-        current.screen_height,
-      );
-      const capture = await postCapture(sessionId, {
+      // Capture first so annotations composite onto the matching fresh screenshot instead of a stale SSE frame.
+      const capture = await postCapture(reqSessionId, {
         action: "screenshot",
-        annotations,
+        annotations: reqAnnotations,
         ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
       });
-      const mimeType = rendered?.mimeType ?? capture.mime_type ?? "image/png";
+      if (
+        !mountedRef.current ||
+        sessionIdRef.current !== reqSessionId ||
+        sessionStateRef.current.device_udid !== reqDeviceUdid
+      ) {
+        return;
+      }
+      const captureMime = capture.mime_type || "image/png";
+      const baseFrame: FramePayload | null = capture.data_b64
+        ? {
+            seq: frameRef.current?.seq ?? 0,
+            mime_type: captureMime,
+            width: capture.width ?? current.screen_width,
+            height: capture.height ?? current.screen_height,
+            orientation: reqOrientation,
+            data_b64: capture.data_b64,
+            captured_at: Date.now(),
+          }
+        : frameRef.current && frameRef.current.orientation === reqOrientation
+          ? frameRef.current
+          : null;
+      const rendered = await renderAnnotatedImage(
+        baseFrame,
+        reqAnnotations,
+        trimmedNote,
+        capture.width ?? current.screen_width,
+        capture.height ?? current.screen_height,
+      );
+      if (
+        !mountedRef.current ||
+        sessionIdRef.current !== reqSessionId ||
+        sessionStateRef.current.device_udid !== reqDeviceUdid
+      ) {
+        return;
+      }
+      const mimeType = rendered?.mimeType ?? captureMime;
       const dataUrl =
         rendered?.dataUrl ??
         (capture.data_b64 ? `data:${mimeType};base64,${capture.data_b64}` : undefined);
@@ -683,14 +773,14 @@ export function useIosSim({
         {
           kind: "annotation",
           source: "ios-simulator",
-          sessionId,
-          deviceUdid: current.device_udid,
+          sessionId: reqSessionId,
+          deviceUdid: reqDeviceUdid,
           deviceName: current.device_name,
           mimeType,
           ...(dataUrl ? { dataUrl } : {}),
           path: capture.path ?? null,
           ...(trimmedNote.length > 0 ? { note: trimmedNote } : {}),
-          annotations,
+          annotations: reqAnnotations,
           width: rendered?.width ?? capture.width ?? current.screen_width,
           height: rendered?.height ?? capture.height ?? current.screen_height,
         },

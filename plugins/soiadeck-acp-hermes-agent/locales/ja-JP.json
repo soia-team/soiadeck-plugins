@@ -1,0 +1,4 @@
+{
+  "plugins.agent_hermes.title": "Hermes ACP アダプター",
+  "plugins.agent_hermes.description": "宣言型 ACP マニフェストで Hermes に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

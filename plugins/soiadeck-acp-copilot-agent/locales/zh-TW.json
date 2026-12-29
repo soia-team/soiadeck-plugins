@@ -1,0 +1,4 @@
+{
+  "plugins.agent_copilot.title": "GitHub Copilot ACP 轉接器",
+  "plugins.agent_copilot.description": "透過純宣告式 ACP 清單接入 GitHub Copilot CLI，零第三方程式碼進入宿主主程序。"
+}

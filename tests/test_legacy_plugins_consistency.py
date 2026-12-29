@@ -94,9 +94,15 @@ class LegacyOfficialPluginsConsistencyTest(unittest.TestCase):
                     self.assertNotEqual(iface.get("remote_access"), True)
                     self.assertEqual(iface.get("ingress", "local"), "local")
 
-                for locale in REQUIRED_LOCALES:
+                expected_locales = ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE")
+                self.assertEqual(manifest["locales"]["supported_locales"], list(expected_locales))
+                for locale in expected_locales:
                     locale_doc = _load_json(plugin_dir / "locales" / f"{locale}.json")
-                    self.assertEqual(locale_doc.get(manifest["display_name_key"]), manifest["display_name"][locale])
+                    title = locale_doc.get(manifest["display_name_key"])
+                    self.assertIsInstance(title, str)
+                    self.assertTrue(str(title).strip())
+                    if locale in manifest["display_name"]:
+                        self.assertEqual(title, manifest["display_name"][locale])
                     desc = locale_doc.get(manifest["description_key"])
                     self.assertIsInstance(desc, str)
                     self.assertTrue(str(desc).strip())

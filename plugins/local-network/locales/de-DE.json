@@ -1,0 +1,4 @@
+{
+  "plugins.local_network.title": "Lokaler Netzwerkmonitor",
+  "plugins.local_network.description": "Schreibgeschützte Durchsatzmessung, Konnektivitätsprüfungen und Traffic-Statistiken pro App in einem isolierten Stdlib-Subprozess (nur lokaler Zugriff)."
+}

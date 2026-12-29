@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 
-_LOG = logging.getLogger("browser_host.p1_4.control")
+_LOG = logging.getLogger("browser_host.session.control")
 
 VALID_MODES = frozenset({"idle", "agent_active", "awaiting_human", "human_takeover"})
 MOUSE_ACTIONS = frozenset({"click", "dblclick", "move", "down", "up", "wheel"})

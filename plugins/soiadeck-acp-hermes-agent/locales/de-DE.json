@@ -1,0 +1,4 @@
+{
+  "plugins.agent_hermes.title": "Hermes ACP-Adapter",
+  "plugins.agent_hermes.description": "Deklarativer ACP-Adapter für Hermes, ohne Drittanbietercode im Host-Daemon zu laden."
+}

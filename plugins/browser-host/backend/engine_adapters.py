@@ -1,4 +1,4 @@
-"""Adapters binding real BrowserEngine (--remote-debugging-pipe) to P1-3 MCP and P1-4 HTTP/SSE."""
+"""Adapters binding real BrowserEngine (--remote-debugging-pipe) to MCP and session HTTP/SSE."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import time
 from typing import Any, Callable
 
 from .browser_engine import BrowserEngine, _TabState
-from .browser_host_p1_4.cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
+from .session_runtime.cdp_channel import CdpCommandError, CdpTimeoutError, CdpTransportPort
 from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
 from .takeover_state import sanitize_debug_text, sanitize_debug_value, sanitize_network_entry
@@ -338,7 +338,7 @@ class BrowserEngineCdpTransport(CdpTransportPort):
 
 
 class EngineBrowserPageAdapter:
-    """BrowserPageEngine adapter delegating P1-3 MCP tool calls to live BrowserEngine."""
+    """BrowserPageEngine adapter delegating MCP tool calls to live BrowserEngine."""
 
     def __init__(
         self,

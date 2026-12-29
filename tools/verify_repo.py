@@ -579,7 +579,7 @@ def _check_plugins(repo_root: Path, errors: list[str]) -> int:
             errors.append(f"plugins/{plugin_dir.name} memory_limit_mb must be integer in [1, 512]")
         storage = manifest.get("storage")
         if isinstance(storage, dict) and storage.get("databases"):
-            errors.append(f"plugins/{plugin_dir.name} third-party custom databases are forbidden (ADR-0021)")
+            errors.append(f"plugins/{plugin_dir.name} third-party custom databases are forbidden")
         for field in ("provides_capabilities", "provides", "optional_capabilities", "required_platform_capabilities"):
             for idx, item in enumerate(manifest.get(field, [])):
                 cap_id = item.get("capability_id", "") if isinstance(item, dict) else ""

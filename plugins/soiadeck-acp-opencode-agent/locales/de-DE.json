@@ -1,0 +1,4 @@
+{
+  "plugins.agent_opencode.title": "OpenCode ACP-Adapter",
+  "plugins.agent_opencode.description": "Deklarativer ACP-Adapter für OpenCode CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

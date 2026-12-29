@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qoder.title": "Qoder CLI ACP-Adapter",
+  "plugins.agent_qoder.description": "Deklarativer ACP-Adapter für Qoder CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

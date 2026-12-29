@@ -1,0 +1,4 @@
+{
+  "plugins.agent_qwen.title": "Qwen Code ACP アダプター",
+  "plugins.agent_qwen.description": "宣言型 ACP マニフェストで Qwen Code CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

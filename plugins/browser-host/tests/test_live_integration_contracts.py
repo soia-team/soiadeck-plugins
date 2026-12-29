@@ -23,14 +23,14 @@ if str(_PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
 from backend.browser_engine import BrowserEngine, _TabState  # noqa: E402
-from backend.browser_host_p1_4.cdp_channel import CdpCommandError, CdpTimeoutError  # noqa: E402
-from backend.browser_host_p1_4.input_control import BrowserSessionState, InputControlService, SessionRegistry  # noqa: E402
-from backend.browser_host_p1_4.p1_4_http import BrowserHostP14Runtime, NullCdpTransport, start_p1_4_http_server  # noqa: E402
+from backend.session_runtime.cdp_channel import CdpCommandError, CdpTimeoutError  # noqa: E402
+from backend.session_runtime.input_control import BrowserSessionState, InputControlService, SessionRegistry  # noqa: E402
+from backend.session_runtime.http_server import BrowserHostP14Runtime, NullCdpTransport, start_session_http_server  # noqa: E402
 from backend.engine_adapters import BrowserEngineCdpTransport, EngineBrowserPageAdapter  # noqa: E402
 from backend.main import _resolve_mcp_socket_target  # noqa: E402
 from backend.mcp_errors import BrowserToolError  # noqa: E402
 from backend.mcp_tools import InMemoryStubPageEngine  # noqa: E402
-from backend.p1_3_service import P13BrowserService  # noqa: E402
+from backend.mcp_takeover_service import P13BrowserService  # noqa: E402
 from backend.takeover_notifications import DaemonHttpNotificationSink, InMemoryNotificationSink, TakeoverNotificationBridge  # noqa: E402
 
 
@@ -168,7 +168,7 @@ class LiveIntegrationContractsTests(unittest.TestCase):
         self.assertEqual(st_paste, 200)
         self.assertEqual(payload_paste["action"], "paste")
 
-    def test_p1_4_navigate_ssrf_and_history_routes(self) -> None:
+    def test_navigate_ssrf_and_history_routes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             engine = BrowserEngine(data_root=root / "engine", search_paths=(), env_path="")
@@ -184,7 +184,7 @@ class LiveIntegrationContractsTests(unittest.TestCase):
                 if act == "goto"
                 else {"url": "https://example.org/a", "title": "Page A", "can_go_back": False, "can_go_forward": True},
             )
-            server, _ = start_p1_4_http_server(runtime, port=0)
+            server, _ = start_session_http_server(runtime, port=0)
             try:
                 port = server.server_port
                 headers = {"X-SoiaDeck-Proxy-Token": "tok-nav", "Content-Type": "application/json"}

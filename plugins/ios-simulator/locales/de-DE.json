@@ -1,0 +1,6 @@
+{
+  "plugins.ios_simulator.title": "iOS-Simulator",
+  "plugins.ios_simulator.description": "macOS-Arbeitsbereichspanel auf Basis von xcrun simctl mit Live-SSE-Frames, Bildschirmfotos/Aufnahmen, Gerätesperre, MCP-Werkzeugen und Übernahmesperre.",
+  "notifications.ios-simulator.takeover-required.title": "Übernahme des iOS-Simulators erforderlich",
+  "notifications.ios-simulator.takeover-required.body": "Eine Aufgabe erfordert menschliches Eingreifen im iOS-Simulator ({{reason}}). Öffne die Sitzung zur Übernahme und gib sie danach an den Agent zurück."
+}

@@ -1,0 +1,4 @@
+{
+  "plugins.agent_opencode.title": "OpenCode ACP アダプター",
+  "plugins.agent_opencode.description": "宣言型 ACP マニフェストで OpenCode CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

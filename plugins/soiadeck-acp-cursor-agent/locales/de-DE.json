@@ -1,0 +1,4 @@
+{
+  "plugins.agent_cursor.title": "Cursor ACP-Adapter",
+  "plugins.agent_cursor.description": "Deklarativer ACP-Adapter für Cursor CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

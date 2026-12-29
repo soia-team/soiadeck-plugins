@@ -1,0 +1,4 @@
+{
+  "plugins.agent_si.title": "SoiaCode (si) ACP-Adapter",
+  "plugins.agent_si.description": "Deklarativer ACP-Adapter für SoiaCode (si --mode acp), ohne Drittanbietercode im Host-Daemon zu laden."
+}

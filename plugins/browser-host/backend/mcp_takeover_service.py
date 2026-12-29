@@ -1,4 +1,4 @@
-"""Coordinated P1-3 browser-host service combining MCP, takeover barrier, UDS, and notifications."""
+"""Coordinated browser-host service combining MCP, takeover barrier, UDS, and notifications."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .takeover_state import TakeoverStateMachine
 
 
 class P13BrowserService:
-    """Single-owner orchestrator for Phase 1 MCP tools, takeover state barrier, and notifications."""
+    """Single-owner orchestrator for MCP tools, takeover state barrier, and notifications."""
 
     def __init__(
         self,
