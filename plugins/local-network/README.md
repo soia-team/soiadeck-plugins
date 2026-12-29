@@ -13,7 +13,7 @@ Official SoiaDeck subprocess plugin providing read-only local network diagnostic
 |---|---|
 | `plugin_id` | `local-network` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
 | `category` | `tools` |
-| `version` (source / latest released) | `0.2.1` / `0.2.0` |
+| `version` (source / latest released) | `0.2.2` / `0.2.1` |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `128` |
 | `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
 | `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |

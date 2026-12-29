@@ -8,7 +8,7 @@ Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl
 |---|---|
 | `plugin_id` | `ios-simulator` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
 | `category` | `tools` |
-| `version` (source / latest released) | `0.1.1` / `0.1.0` |
+| `version` (source / latest released) | `0.1.2` / `0.1.1` |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
 | `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
 | `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |
