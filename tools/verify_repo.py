@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 
 from build_package import _collect_plugin_files, _declares_web, canonical_manifest_digest, compute_package_digest
+from sign_release import parse_signature_file, verify_detached_signature
 from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, RELEASED_BUILD_INFO, WEB_DIST_FILES, WEB_ENTRY
 from web_bundle import read_lock, released_dist_digests, source_digest
 
@@ -89,6 +91,67 @@ MAX_SUMMARY_LEN = 240
 # a package without complaint and then cannot open its pages.
 WEB_MIN_HOST_API = (0, 20, 0)
 LOWER_BOUND_PATTERN = re.compile(r">=\s*(\d+)\.(\d+)\.(\d+)")
+
+
+REVOCATIONS_MIN_REMAINING_DAYS = 30
+
+
+def _check_revocations_expiry(
+    rev_doc: dict[str, object],
+    errors: list[str],
+    *,
+    now: datetime | None = None,
+    min_remaining_days: int = REVOCATIONS_MIN_REMAINING_DAYS,
+) -> None:
+    raw = rev_doc.get("expires_at")
+    if not isinstance(raw, str) or not raw.strip():
+        errors.append("revocations.json missing non-empty expires_at timestamp")
+        return
+    try:
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        errors.append(f"revocations.json invalid expires_at timestamp {raw!r}: {exc}")
+        return
+    if parsed.tzinfo is None:
+        errors.append(f"revocations.json expires_at must include timezone offset or Z: {raw!r}")
+        return
+    current = now if now is not None else datetime.now(timezone.utc)
+    if parsed <= current:
+        errors.append(f"revocations.json expired at {raw} (now={current.strftime('%Y-%m-%dT%H:%M:%SZ')})")
+    elif parsed <= current + timedelta(days=min_remaining_days):
+        errors.append(
+            f"revocations.json expires within {min_remaining_days} days ({raw}); renew and re-sign revocations.json"
+        )
+
+
+def _check_market_signatures(repo_root: Path, *, verify_crypto: bool, errors: list[str]) -> None:
+    publishers_path = repo_root / "keys" / "official-publishers.json"
+    known_key_ids: set[str] = set()
+    if publishers_path.is_file():
+        pubs_doc = json.loads(publishers_path.read_text(encoding="utf-8"))
+        known_key_ids = {
+            str(entry["key_id"])
+            for entry in pubs_doc.get("publishers", [])
+            if isinstance(entry, dict) and entry.get("key_id")
+        }
+    for name in ("registry.json", "revocations.json"):
+        doc_path = repo_root / name
+        sig_path = repo_root / f"{name}.sig"
+        if not sig_path.is_file():
+            errors.append(f"Missing required signature file: {name}.sig")
+            continue
+        try:
+            embedded_key_id, _ = parse_signature_file(sig_path)
+        except ValueError as exc:
+            errors.append(f"Invalid signature file {name}.sig: {exc}")
+            continue
+        if embedded_key_id is not None and known_key_ids and embedded_key_id not in known_key_ids:
+            errors.append(f"{name}.sig references unknown key_id '{embedded_key_id}'")
+        if verify_crypto and doc_path.is_file() and publishers_path.is_file():
+            try:
+                verify_detached_signature(doc_path, sig_path, publishers_path=publishers_path)
+            except Exception as exc:
+                errors.append(f"Cryptographic signature verification failed for {name}.sig: {exc}")
 
 
 def _iter_repo_files(repo_root: Path) -> list[Path]:
@@ -176,6 +239,7 @@ def _check_root_json_docs(repo_root: Path, strict_release: bool, errors: list[st
             errors.append("revocations.json schema mismatch")
         if not isinstance(rev_doc.get("revocations"), list):
             errors.append("revocations.json revocations must be an array")
+        _check_revocations_expiry(rev_doc, errors)
 
 
 def _validate_manifest_jsonschema(repo_root: Path, jsonschema_mod: object, errors: list[str]) -> None:
@@ -742,12 +806,28 @@ def run_self_test() -> None:
         if (not meta_errors) != accepted:
             raise AssertionError(f"Unexpected market metadata result for {meta!r}: {meta_errors}")
 
+    fixed_now = datetime(2026, 12, 29, 0, 0, 0, tzinfo=timezone.utc)
+    for rev_doc, accepted in (
+        ({"expires_at": "2027-06-07T00:00:00Z"}, True),
+        ({"expires_at": "2027-01-29T00:00:00Z"}, True),
+        ({"expires_at": "2027-01-15T00:00:00Z"}, False),
+        ({"expires_at": "2026-12-01T00:00:00Z"}, False),
+        ({"expires_at": "2027-06-07T00:00:00"}, False),
+        ({"expires_at": "not-a-date"}, False),
+        ({}, False),
+    ):
+        rev_errors: list[str] = []
+        _check_revocations_expiry(rev_doc, rev_errors, now=fixed_now)
+        if (not rev_errors) != accepted:
+            raise AssertionError(f"Unexpected revocations expiry result for {rev_doc!r}: {rev_errors}")
+
     print("VERIFY_REPO_SELF_TEST: OK")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify soia-team/soiadeck-plugins repository.")
-    parser.add_argument("--strict-release", action="store_true", help="Disallow placeholder publisher keys")
+    parser.add_argument("--strict-release", action="store_true", help="Disallow placeholder publisher keys and verify signatures")
+    parser.add_argument("--check-sigs", action="store_true", help="Cryptographically verify registry.json.sig and revocations.json.sig")
     parser.add_argument("--self-test", action="store_true", help="Run AST verifier self-tests and exit")
     args = parser.parse_args(argv)
 
@@ -758,6 +838,7 @@ def main(argv: list[str] | None = None) -> int:
     errors: list[str] = []
     _check_schemas(REPO_ROOT, errors)
     _check_root_json_docs(REPO_ROOT, args.strict_release, errors)
+    _check_market_signatures(REPO_ROOT, verify_crypto=bool(args.check_sigs or args.strict_release), errors=errors)
     _check_jsonschema_if_available(REPO_ROOT, errors)
     plugin_count = _check_plugins(REPO_ROOT, errors)
     _check_released_packages(REPO_ROOT, errors)

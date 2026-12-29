@@ -75,6 +75,40 @@ def _load_signing_key_bytes(raw_text: str) -> bytes:
     return decoded[:32]
 
 
+def parse_signature_file(sig_path: Path) -> tuple[str | None, str]:
+    """Parse a detached signature file in canonical JSON {key_id, signature} or legacy raw Base64 format."""
+    if not sig_path.is_file():
+        raise ValueError(f"Missing signature file: {sig_path}")
+    sig_text = sig_path.read_text(encoding="utf-8").strip()
+    if not sig_text:
+        raise ValueError(f"Empty signature file: {sig_path.name}")
+    embedded_key_id: str | None = None
+    if sig_text.startswith("{"):
+        try:
+            payload = json.loads(sig_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON in signature file {sig_path.name}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"Signature file {sig_path.name} must contain a JSON object")
+        raw_key_id = payload.get("key_id")
+        raw_sig = payload.get("signature")
+        if not isinstance(raw_key_id, str) or not raw_key_id.strip():
+            raise ValueError(f"Signature file {sig_path.name} missing non-empty key_id")
+        if not isinstance(raw_sig, str) or not raw_sig.strip():
+            raise ValueError(f"Signature file {sig_path.name} missing non-empty signature")
+        embedded_key_id = raw_key_id.strip()
+        sig_b64 = raw_sig.strip()
+    else:
+        sig_b64 = sig_text
+    try:
+        sig_bytes = base64.b64decode(sig_b64, validate=True)
+    except Exception as exc:
+        raise ValueError(f"Invalid Base64 signature in {sig_path.name}: {exc}") from exc
+    if len(sig_bytes) != 64:
+        raise ValueError(f"Invalid Ed25519 signature length in {sig_path.name}: expected 64 bytes, got {len(sig_bytes)}")
+    return embedded_key_id, sig_b64
+
+
 def sign_file_offline(
     input_path: Path,
     key_file: Path,
@@ -92,14 +126,21 @@ def sign_file_offline(
     except ImportError as exc:
         raise RuntimeError("PyNaCl is required in tools/ only for --sign/--verify") from exc
 
+    publishers_path = repo_root / "keys" / "official-publishers.json"
+    resolved_key_id = key_id
+    if resolved_key_id is None and publishers_path.is_file():
+        resolved_key_id = _active_key_id_for(safe_key_path, publishers_path)
+    if not resolved_key_id:
+        raise ValueError("Unable to determine key_id; pass --key-id or ensure keys/official-publishers.json matches")
+
     seed = _load_signing_key_bytes(safe_key_path.read_text(encoding="utf-8"))
     signing_key = SigningKey(seed)
     target_bytes = input_path.read_bytes()
     if input_path.suffix.lower() == ".json":
         target_bytes = _canonical_json_bytes(json.loads(target_bytes.decode("utf-8")))
     sig_b64 = base64.b64encode(signing_key.sign(target_bytes).signature).decode("ascii")
-    # Naming the key lets a host that does not know it ask for an update instead of reporting a bad signature.
-    text = sig_b64 if key_id is None else json.dumps({"key_id": key_id, "signature": sig_b64})
+    # Always emit JSON {key_id, signature} so hosts can distinguish unknown keys from bad signatures.
+    text = json.dumps({"key_id": resolved_key_id, "signature": sig_b64})
     output_path.write_text(text + "\n", encoding="utf-8")
 
 
@@ -123,14 +164,48 @@ def verify_signature(input_path: Path, sig_path: Path, key_id: str, *, publisher
     target_bytes = input_path.read_bytes()
     if input_path.suffix.lower() == ".json":
         target_bytes = _canonical_json_bytes(json.loads(target_bytes.decode("utf-8")))
-    sig_text = sig_path.read_text(encoding="utf-8").strip()
-    if sig_text.startswith("{"):
-        signature = json.loads(sig_text)
-        if signature["key_id"] != key_id:
-            raise ValueError(f"{sig_path.name} was signed by '{signature['key_id']}', not '{key_id}'")
-        sig_text = signature["signature"]
-    sig_bytes = base64.b64decode(sig_text)
+    embedded_key_id, sig_b64 = parse_signature_file(sig_path)
+    if embedded_key_id is not None and embedded_key_id != key_id:
+        raise ValueError(f"{sig_path.name} was signed by '{embedded_key_id}', not '{key_id}'")
+    sig_bytes = base64.b64decode(sig_b64, validate=True)
     verify_key.verify(target_bytes, sig_bytes)
+
+
+def verify_detached_signature(
+    input_path: Path,
+    sig_path: Path,
+    *,
+    publishers_path: Path,
+    expected_key_id: str | None = None,
+) -> str:
+    """Verify a JSON or legacy raw-Base64 detached signature and return the verified key_id."""
+    embedded_key_id, _ = parse_signature_file(sig_path)
+    if embedded_key_id is not None:
+        if expected_key_id is not None and embedded_key_id != expected_key_id:
+            raise ValueError(f"{sig_path.name} was signed by '{embedded_key_id}', not '{expected_key_id}'")
+        verify_signature(input_path, sig_path, embedded_key_id, publishers_path=publishers_path)
+        return embedded_key_id
+    if expected_key_id is not None:
+        verify_signature(input_path, sig_path, expected_key_id, publishers_path=publishers_path)
+        return expected_key_id
+    pubs_doc = json.loads(publishers_path.read_text(encoding="utf-8"))
+    active_ids = [
+        str(entry["key_id"])
+        for entry in pubs_doc.get("publishers", [])
+        if isinstance(entry, dict) and entry.get("status") == "active" and entry.get("key_id")
+    ]
+    if not active_ids:
+        raise ValueError("No active publisher keys found in official-publishers.json")
+    last_error: Exception | None = None
+    for candidate_id in active_ids:
+        try:
+            verify_signature(input_path, sig_path, candidate_id, publishers_path=publishers_path)
+            return candidate_id
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            last_error = exc
+    raise ValueError(f"{sig_path.name} failed verification against active publisher keys: {last_error}")
 
 
 def _public_key_from_file(key_file: Path) -> bytes:
@@ -217,14 +292,13 @@ def verify_market(repo_root: Path, zip_dir: Path, sig_dir: Path) -> list[str]:
             checked.append(sig_name)
     for name in ("registry.json", "revocations.json"):
         sig_path = sig_dir / f"{name}.sig"
-        key_id = str(json.loads(sig_path.read_text(encoding="utf-8"))["key_id"])
-        verify_signature(repo_root / name, sig_path, key_id, publishers_path=publishers_path)
+        verify_detached_signature(repo_root / name, sig_path, publishers_path=publishers_path)
         checked.append(sig_path.name)
     return checked
 
 
 def run_self_test() -> None:
-    """Verify --prepare output and repo-key refusal without generating any private keys."""
+    """Verify --prepare output, signature parsing, and repo-key refusal without generating any private keys."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         reg = root / "registry.json"
@@ -243,6 +317,32 @@ def run_self_test() -> None:
             pass
         else:
             raise AssertionError("Expected private key path inside repo to be rejected")
+
+        dummy_sig_b64 = base64.b64encode(b"\x00" * 64).decode("ascii")
+        json_sig = root / "json.sig"
+        json_sig.write_text(json.dumps({"key_id": "test-key", "signature": dummy_sig_b64}) + "\n", encoding="utf-8")
+        if parse_signature_file(json_sig) != ("test-key", dummy_sig_b64):
+            raise AssertionError("Expected JSON detached signature to parse cleanly")
+
+        raw_sig = root / "raw.sig"
+        raw_sig.write_text(dummy_sig_b64 + "\n", encoding="utf-8")
+        if parse_signature_file(raw_sig) != (None, dummy_sig_b64):
+            raise AssertionError("Expected legacy raw Base64 signature to parse cleanly")
+
+        for bad_name, bad_content in (
+            ("empty.sig", "\n"),
+            ("short.sig", base64.b64encode(b"\x00" * 16).decode("ascii") + "\n"),
+            ("bad_json.sig", '{"key_id": "test-key"}\n'),
+            ("not_b64.sig", "!!!not-base64!!!\n"),
+        ):
+            bad_path = root / bad_name
+            bad_path.write_text(bad_content, encoding="utf-8")
+            try:
+                parse_signature_file(bad_path)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Expected invalid signature {bad_name} to be rejected")
 
     print("SIGN_RELEASE_SELF_TEST: OK")
 
@@ -288,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.sign:
         if not args.input or not args.key_file or not args.output:
             parser.error("--sign requires --input, --key-file, and --output")
-        sign_file_offline(args.input, args.key_file, args.output, repo_root=REPO_ROOT)
+        sign_file_offline(args.input, args.key_file, args.output, repo_root=REPO_ROOT, key_id=args.key_id)
         print(f"SIGNED_OFFLINE: {args.output}")
         return 0
     if args.verify:

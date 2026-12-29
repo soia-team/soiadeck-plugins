@@ -13,18 +13,32 @@ BUILD_INFO = "build-info.json"
 RELEASED_BUILD_INFO = "released-build-info.json"
 LOCK_NAME = "host-sdk.lock.json"
 LOCK_SCHEMA = "soiadeck.plugin-host-sdk-lock/v1"
+SHA256_DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
-def read_lock(plugin_dir: Path) -> str:
-    """Return the host commit this plugin's UI is built against."""
+def read_lock_doc(plugin_dir: Path) -> dict[str, str]:
+    """Return the validated host SDK lock document for this plugin's UI."""
     path = plugin_dir / "web" / LOCK_NAME
     if not path.is_file():
         raise ValueError(f"Missing web/{LOCK_NAME}")
     document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError(f"Invalid web/{LOCK_NAME}")
     commit = document.get("host_commit")
     if document.get("schema") != LOCK_SCHEMA or not re.fullmatch(r"[0-9a-f]{40}", str(commit)):
         raise ValueError(f"Invalid web/{LOCK_NAME}")
-    return str(commit)
+    result: dict[str, str] = {"schema": LOCK_SCHEMA, "host_commit": str(commit)}
+    if "sdk_digest" in document:
+        digest = document.get("sdk_digest")
+        if not isinstance(digest, str) or not SHA256_DIGEST_PATTERN.fullmatch(digest):
+            raise ValueError(f"Invalid sdk_digest in web/{LOCK_NAME}")
+        result["sdk_digest"] = digest
+    return result
+
+
+def read_lock(plugin_dir: Path) -> str:
+    """Return the host commit recorded in this plugin's UI lock."""
+    return read_lock_doc(plugin_dir)["host_commit"]
 
 
 def source_digest(plugin_dir: Path) -> str:
