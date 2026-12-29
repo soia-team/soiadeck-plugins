@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import selectors
+import shutil
 import signal
 import stat
 import subprocess
@@ -25,6 +26,37 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from build_package import build_plugin_package, compute_package_digest  # noqa: E402
 from sign_release import _ensure_key_outside_repo, prepare_to_sign_manifest  # noqa: E402
+import web_bundle  # noqa: E402
+
+
+def _resolve_package_source_dir(tmp_path: Path) -> tuple[Path, bool]:
+    """Return _PLUGIN_DIR when web/dist is built, or stage an isolated copy for clean checkouts."""
+    if (_PLUGIN_DIR / "web" / "dist" / web_bundle.BUILD_INFO).is_file():
+        return _PLUGIN_DIR, False
+    web_bundle.released_dist_digests(_PLUGIN_DIR)
+    staged = tmp_path / "plugin-stage"
+    shutil.copytree(
+        _PLUGIN_DIR,
+        staged,
+        ignore=shutil.ignore_patterns("tests", "__pycache__", "*.pyc"),
+    )
+    dist_dir = staged / "web" / "dist"
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    for name in web_bundle.WEB_DIST_FILES:
+        (dist_dir / name).write_text(f"/* test placeholder for {name} */\n", encoding="utf-8")
+    lock_doc = web_bundle.read_lock_doc(staged)
+    info = {
+        "source_digest": web_bundle.source_digest(staged),
+        "host_commit": lock_doc["host_commit"],
+        "files": web_bundle.dist_digests(staged),
+    }
+    if "sdk_digest" in lock_doc:
+        info["sdk_digest"] = lock_doc["sdk_digest"]
+    (dist_dir / web_bundle.BUILD_INFO).write_text(
+        json.dumps(info, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return staged, True
 
 
 def _read_ready_line(proc: subprocess.Popen[str], timeout_s: float = 5.0) -> dict[str, object]:
@@ -87,19 +119,20 @@ class BrowserHostP16ReleaseTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(prefix="sd-p16-pkg-") as tmp_dir:
             tmp_path = Path(tmp_dir)
-            built1 = build_plugin_package(_PLUGIN_DIR, tmp_path / "out1")
-            built2 = build_plugin_package(_PLUGIN_DIR, tmp_path / "out2")
+            pkg_source, used_staged_web = _resolve_package_source_dir(tmp_path)
+            built1 = build_plugin_package(pkg_source, tmp_path / "out1")
+            built2 = build_plugin_package(pkg_source, tmp_path / "out2")
             self.assertEqual(built1["version"], source_version)
             self.assertEqual(built1["archive_sha256"], built2["archive_sha256"])
             self.assertEqual(built1["size_bytes"], built2["size_bytes"])
             self.assertEqual(built1["package_digest"], built2["package_digest"])
             self.assertEqual(built1["manifest_digest"], built2["manifest_digest"])
-            if released_meta is not None:
+            if released_meta is not None and not used_staged_web:
                 self.assertEqual(built1["size_bytes"], released_meta["size_bytes"])
                 self.assertEqual(built1["archive_sha256"], released_meta["archive_sha256"])
                 self.assertEqual(built1["package_digest"], released_meta["package_digest"])
                 self.assertEqual(built1["manifest_digest"], released_meta["manifest_digest"])
-            else:
+            elif released_meta is None:
                 self.assertNotEqual(source_version, release_meta["versions"][0]["version"])
 
             zip_path = Path(str(built1["zip_path"]))
