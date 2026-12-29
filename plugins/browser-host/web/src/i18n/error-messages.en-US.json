@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "namespace": "browser-host",
+  "locale": "en-US",
+  "messages": {
+    "browser-host.error.cdp_failed": "Browser debug command failed. Refresh and try again.",
+    "browser-host.error.cdp_timeout": "Browser debug command timed out. Please try again.",
+    "browser-host.error.invalid_input": "Invalid request parameters. Check your input and retry.",
+    "browser-host.error.navigation_failed": "Page navigation failed. Check the URL and retry.",
+    "browser-host.error.runtime_incompatible": "Current browser runtime does not support anonymous-pipe debugging.",
+    "browser-host.error.runtime_not_found": "No compatible Chromium browser runtime was found.",
+    "browser-host.error.takeover_required": "Start human takeover before performing this action.",
+    "browser-host.error.url_blocked": "The target URL was blocked by security policy."
+  }
+}

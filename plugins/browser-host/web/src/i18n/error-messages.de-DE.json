@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "namespace": "browser-host",
+  "locale": "de-DE",
+  "messages": {
+    "browser-host.error.cdp_failed": "Browser-Debug-Befehl fehlgeschlagen. Aktualisieren und erneut versuchen.",
+    "browser-host.error.cdp_timeout": "Zeitüberschreitung beim Browser-Debug-Befehl. Bitte erneut versuchen.",
+    "browser-host.error.invalid_input": "Ungültige Anfrageparameter. Eingabe prüfen und erneut versuchen.",
+    "browser-host.error.navigation_failed": "Seitennavigation fehlgeschlagen. URL prüfen und erneut versuchen.",
+    "browser-host.error.runtime_incompatible": "Die aktuelle Browser-Laufzeit unterstützt kein Anonymous-Pipe-Debugging.",
+    "browser-host.error.runtime_not_found": "Keine kompatible Chromium-Browser-Laufzeit gefunden.",
+    "browser-host.error.takeover_required": "Vor dieser Aktion zuerst die manuelle Übernahme starten.",
+    "browser-host.error.url_blocked": "Die Ziel-URL wurde durch die Sicherheitsrichtlinie blockiert."
+  }
+}

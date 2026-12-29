@@ -1,0 +1,10 @@
+{
+  "source_digest": "sha256:ee1f79936df846a34198e163ff1b2ff5a91e6b60efbb7f7a5c2dc326cc9b8461",
+  "host_commit": "6f96a833a187fc45c9df17053395ed0eb4ef83d8",
+  "sdk_digest": "sha256:47cd3932cfc1982e1cbbcdc812b212ead4b6bdc07d5d22f3941e6eb42c3ad057",
+  "files": {
+    "THIRD_PARTY_LICENSES.txt": "7a117110ff5d3d5f7e33d6c3215678a47e1827f31ccc26941e6b4dc76b0e2691",
+    "index.css": "eb38c11850a4abe959241b5ff69321ecff80db6433ace097ffc9e4a5d885418f",
+    "index.js": "75d82d043626401dad759908919f5d8edc722a3c5680f34cf95af85ed0d89989"
+  }
+}
