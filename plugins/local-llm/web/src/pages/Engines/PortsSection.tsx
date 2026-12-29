@@ -50,15 +50,28 @@ function initDrafts(roles: PortRole[]): Record<string, string> {
   return Object.fromEntries(roles.map((r) => [r.role, String(r.value)]));
 }
 
+const OCCUPIED_PORT_STATES = new Set(["occupied", "listening", "in_use"]);
+
+function isPortListening(row: PortOccupant): boolean {
+  if (Array.isArray(row.pids) && row.pids.length > 0) return true;
+  const normalized = typeof row.state === "string" ? row.state.trim().toLowerCase() : "";
+  return OCCUPIED_PORT_STATES.has(normalized);
+}
+
 function sortOccupants(occupants: PortOccupant[], sort: PortSortState): PortOccupant[] {
   const rows = [...occupants];
   if (!sort) return rows;
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   return rows.sort((a, b) => {
-    const x = a[sort.key];
-    const y = b[sort.key];
-    const order =
-      typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x ?? ""), String(y ?? ""));
+    let order: number;
+    if (sort.key === "state") {
+      order = Number(isPortListening(a)) - Number(isPortListening(b));
+    } else {
+      const x = a[sort.key];
+      const y = b[sort.key];
+      order =
+        typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x ?? ""), String(y ?? ""));
+    }
     if (order === 0) return 0;
     return sort.dir === "ascending" ? order : -order;
   });
@@ -128,9 +141,6 @@ const PORTS_TABLE_COLUMNS = [
   tokenProportional(1, { minWidth: `calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-9"]})` }),
   tokenPixel(`calc(${spacingVars["--spacing-12"]} + ${spacingVars["--spacing-6"]})`),
 ] as const;
-
-/** The platform's value of `state` for a port something is listening on. */
-const PORT_IN_USE = "占用";
 
 function PortsTableCard({
   occupants,
@@ -232,7 +242,7 @@ function PortsTableCard({
           <TableBody>
             {rows.map((row) => {
               const lockEnv = lockedByPort.get(row.port);
-              const listening = row.state === PORT_IN_USE;
+              const listening = isPortListening(row);
               const ownerLabel = localizePortOwner(row.purpose, row.owner, t);
               const purposeLabel = localizePortPurpose(row.purpose, row.owner, t);
               const stateLabel = localizePortState(listening, t);

@@ -1,5 +1,5 @@
 import { ApiError } from "@soiadeck/client-sdk-ts";
-import { cacheLoad, pluginCache } from "../../cache/host.js";
+import { cacheInvalidate, cacheLoad, pluginCache } from "../../cache/host.js";
 import type { NetAppHistory, NetAppsResponse, NetworkHistoryResponse, ProbeResponse } from "./types";
 
 type NetworkHistoryError = { error: string };
@@ -17,8 +17,11 @@ export function asNetworkError(error: unknown): unknown {
 }
 
 export const fetchNetworkApps = async (refresh = false): Promise<NetAppsResponse> => {
+  if (refresh) {
+    await cacheInvalidate(["network", "apps"]);
+  }
   const body = await cacheLoad<NetAppsResponse>(
-    refresh ? ["network", "apps", "refresh"] : ["network", "apps"],
+    ["network", "apps"],
     "/api/plugins/local-network/network/apps",
     refresh ? { refresh: 1 } : undefined,
   );

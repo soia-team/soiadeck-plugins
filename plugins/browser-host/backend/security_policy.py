@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 import ipaddress
 import os
 from pathlib import Path, PurePosixPath
+import shutil
 import socket
 import threading
+import time
 from urllib.parse import urljoin, urlsplit
 
 from .errors import BrowserEngineError
@@ -912,9 +914,17 @@ def sanitize_download_filename(raw_name: str, *, mode: str = "agent") -> str:
     return safe[:120] or "download.bin"
 
 
+DOWNLOAD_MAX_AGE_S = 24 * 60 * 60
+DOWNLOAD_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
+
+
+def _safe_download_session_id(session_id: str) -> str:
+    return "".join(ch for ch in session_id if ch.isalnum() or ch in "-_")
+
+
 def ensure_isolated_download_dir(data_root: Path, session_id: str) -> Path:
     """Create a 0700 per-session download staging directory inside ``data_root``."""
-    safe_sid = "".join(ch for ch in session_id if ch.isalnum() or ch in "-_")
+    safe_sid = _safe_download_session_id(session_id)
     if not safe_sid:
         raise BrowserEngineError("internal_error", "Invalid session identifier.")
     target = (data_root / "downloads" / safe_sid).resolve()
@@ -926,3 +936,134 @@ def ensure_isolated_download_dir(data_root: Path, session_id: str) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     os.chmod(target, 0o700)
     return target
+
+
+def cleanup_session_download_dir(data_root: Path, session_id: str) -> bool:
+    """Remove a closed session's isolated download directory inside ``data_root``."""
+    safe_sid = _safe_download_session_id(session_id)
+    if not safe_sid:
+        return False
+    base = (data_root / "downloads").resolve()
+    candidate = base / safe_sid
+    if candidate.is_symlink():
+        try:
+            candidate.unlink()
+            return True
+        except OSError:
+            return False
+    if not candidate.exists():
+        return False
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(base) or resolved == base:
+        return False
+    shutil.rmtree(resolved, ignore_errors=True)
+    return True
+
+
+def _entry_size_and_mtime(entry: Path) -> tuple[int, float]:
+    """Return total byte size and newest mtime for a file or directory tree."""
+    try:
+        st = entry.lstat()
+    except OSError:
+        return 0, 0.0
+    if entry.is_symlink():
+        return 0, st.st_mtime
+    if not entry.is_dir():
+        return st.st_size, st.st_mtime
+    total = 0
+    newest = st.st_mtime
+    for root, _dirs, files in os.walk(entry, followlinks=False):
+        root_path = Path(root)
+        try:
+            root_st = root_path.lstat()
+            if root_st.st_mtime > newest:
+                newest = root_st.st_mtime
+        except OSError:
+            pass
+        for name in files:
+            fp = root_path / name
+            try:
+                fst = fp.lstat()
+            except OSError:
+                continue
+            if not fp.is_symlink():
+                total += fst.st_size
+            if fst.st_mtime > newest:
+                newest = fst.st_mtime
+    return total, newest
+
+
+def reconcile_download_dirs(
+    data_root: Path,
+    *,
+    active_session_ids: Iterable[str] = (),
+    max_age_s: float = DOWNLOAD_MAX_AGE_S,
+    max_total_bytes: int = DOWNLOAD_MAX_TOTAL_BYTES,
+    now: float | None = None,
+) -> dict[str, int]:
+    """Enforce TTL and total byte cap on ``data_root/downloads/<sid>/``."""
+    base = data_root / "downloads"
+    if not base.exists() or base.is_symlink() or not base.is_dir():
+        return {"removed_entries": 0, "reclaimed_bytes": 0, "remaining_bytes": 0}
+    resolved_base = base.resolve()
+    active_sids = {_safe_download_session_id(sid) for sid in active_session_ids if sid}
+    now_ts = time.time() if now is None else float(now)
+    removed = 0
+    reclaimed = 0
+    retained: list[tuple[bool, float, int, Path]] = []
+
+    try:
+        children = list(resolved_base.iterdir())
+    except OSError:
+        return {"removed_entries": 0, "reclaimed_bytes": 0, "remaining_bytes": 0}
+
+    for child in children:
+        if child.is_symlink():
+            try:
+                child.unlink()
+                removed += 1
+            except OSError:
+                pass
+            continue
+        resolved = child.resolve()
+        if not resolved.is_relative_to(resolved_base) or resolved == resolved_base:
+            continue
+        size_bytes, newest_mtime = _entry_size_and_mtime(resolved)
+        is_active = child.name in active_sids
+        age_s = max(0.0, now_ts - newest_mtime)
+        if not is_active and age_s >= max_age_s:
+            if resolved.is_dir():
+                shutil.rmtree(resolved, ignore_errors=True)
+            else:
+                try:
+                    resolved.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            removed += 1
+            reclaimed += size_bytes
+        else:
+            retained.append((is_active, newest_mtime, size_bytes, resolved))
+
+    total_bytes = sum(item[2] for item in retained)
+    if total_bytes > max_total_bytes:
+        # Evict inactive entries before active ones, oldest first within each group.
+        retained.sort(key=lambda item: (item[0], item[1]))
+        for _is_active, _mtime, size_bytes, resolved in retained:
+            if total_bytes <= max_total_bytes:
+                break
+            if resolved.is_dir():
+                shutil.rmtree(resolved, ignore_errors=True)
+            else:
+                try:
+                    resolved.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            removed += 1
+            reclaimed += size_bytes
+            total_bytes = max(0, total_bytes - size_bytes)
+
+    return {
+        "removed_entries": removed,
+        "reclaimed_bytes": reclaimed,
+        "remaining_bytes": total_bytes,
+    }

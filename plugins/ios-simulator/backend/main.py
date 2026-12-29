@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         frame_fps=frame_fps,
         idle_timeout_s=idle_timeout_s,
     )
+    manager.reconcile_recordings_quota()
     dispatcher = IosSimMcpDispatcher(
         manager=manager,
         takeover=takeover,

@@ -30,6 +30,8 @@ _LOG = logging.getLogger("ios_simulator.sessions")
 
 DEFAULT_FRAME_FPS = 2
 DEFAULT_IDLE_TIMEOUT_S = 600
+DEFAULT_MAX_RECORDING_DURATION_S = 600.0
+DEFAULT_MAX_RECORDINGS_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 _LOST_FAILURE_THRESHOLD = 3
 _MAX_BACKOFF_S = 5.0
 _MAX_SSE_QUEUE = 16
@@ -101,6 +103,7 @@ class _ActiveRecording:
     started_at_ms: int
     udid: str
     ledger_name: str
+    duration_timer: threading.Timer | None = None
 
 
 @dataclass
@@ -145,6 +148,8 @@ class SimulatorSessionManager:
         frame_fps: int = DEFAULT_FRAME_FPS,
         idle_timeout_s: int = DEFAULT_IDLE_TIMEOUT_S,
         stream_format: str = "jpeg",
+        max_recording_duration_s: float = DEFAULT_MAX_RECORDING_DURATION_S,
+        max_recordings_total_bytes: int = DEFAULT_MAX_RECORDINGS_TOTAL_BYTES,
     ) -> None:
         self._backend = backend
         self._input_driver = input_driver
@@ -155,6 +160,8 @@ class SimulatorSessionManager:
         self._frame_fps = max(1, min(10, int(frame_fps)))
         self._idle_timeout_s = max(30, min(3600, int(idle_timeout_s)))
         self._stream_format = "png" if stream_format == "png" else "jpeg"
+        self._max_recording_duration_s = max(0.05, float(max_recording_duration_s))
+        self._max_recordings_total_bytes = max(0, int(max_recordings_total_bytes))
         self._lock = threading.RLock()
         self._sessions: dict[str, _SessionRecord] = {}
         self._device_owners: dict[str, str] = {}
@@ -700,10 +707,73 @@ class SimulatorSessionManager:
             "note": note,
         }
 
+    def reconcile_recordings_quota(self, *, protect_paths: set[Path] | None = None) -> dict[str, int]:
+        """Evict oldest completed recordings when total size exceeds the configured quota."""
+        rec_dir = self._recordings_dir
+        if not rec_dir.exists() or rec_dir.is_symlink() or not rec_dir.is_dir():
+            return {"removed_files": 0, "reclaimed_bytes": 0, "remaining_bytes": 0}
+        protected = {p.resolve() for p in (protect_paths or set())}
+        with self._lock:
+            for rec in self._sessions.values():
+                if rec.active_recording is not None:
+                    protected.add(rec.active_recording.output_path.resolve())
+        entries: list[tuple[float, int, Path]] = []
+        total_bytes = 0
+        try:
+            children = list(rec_dir.iterdir())
+        except OSError:
+            return {"removed_files": 0, "reclaimed_bytes": 0, "remaining_bytes": 0}
+        for child in children:
+            if child.is_symlink() or not child.is_file() or child.suffix.lower() != ".mp4":
+                continue
+            try:
+                st = child.stat()
+            except OSError:
+                continue
+            total_bytes += st.st_size
+            entries.append((st.st_mtime, st.st_size, child.resolve()))
+        removed = 0
+        reclaimed = 0
+        if total_bytes > self._max_recordings_total_bytes:
+            entries.sort(key=lambda item: item[0])
+            for _mtime, size_bytes, path in entries:
+                if total_bytes <= self._max_recordings_total_bytes:
+                    break
+                if path in protected:
+                    continue
+                try:
+                    path.unlink(missing_ok=True)
+                    removed += 1
+                    reclaimed += size_bytes
+                    total_bytes = max(0, total_bytes - size_bytes)
+                except OSError:
+                    continue
+        return {
+            "removed_files": removed,
+            "reclaimed_bytes": reclaimed,
+            "remaining_bytes": total_bytes,
+        }
+
+    def _enforce_recording_duration_limit(self, session_id: str, recording_id: str) -> None:
+        with self._lock:
+            rec = self._sessions.get(session_id)
+            if rec is None or rec.active_recording is None or rec.active_recording.recording_id != recording_id:
+                return
+            active = rec.active_recording
+            rec.active_recording = None
+            rec.recording_started_at = None
+        try:
+            self._backend.stop_recording(active.proc)
+        finally:
+            self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+        self.reconcile_recordings_quota(protect_paths={active.output_path})
+        self.publish_session_state(session_id)
+
     def start_recording(self, session_id: str) -> dict[str, Any]:
         udid, pane_state = self._require_selected_device(session_id)
         if pane_state == "off":
             raise SimulatorError("ios_simulator.device_off", "Simulator is shut down.", http_status=409)
+        self.reconcile_recordings_quota()
         with self._lock:
             rec = self._get_or_create_locked(session_id)
             if rec.active_recording is not None or rec.starting_recording:
@@ -714,6 +784,7 @@ class SimulatorSessionManager:
             output_path = self._recordings_dir / f"ios-sim-{udid[:8]}-{recording_id}.mp4"
         proc: subprocess.Popen[bytes] | None = None
         ledger_name = f"recording-{session_id}-{recording_id}"
+        duration_timer: threading.Timer | None = None
         try:
             proc, argv = self._backend.start_recording(udid, output_path)
             started_at_ms = int(time.time() * 1000)
@@ -732,6 +803,12 @@ class SimulatorSessionManager:
                     rec.starting_recording = False
                     cancelled = True
                 else:
+                    duration_timer = threading.Timer(
+                        self._max_recording_duration_s,
+                        self._enforce_recording_duration_limit,
+                        args=(session_id, recording_id),
+                    )
+                    duration_timer.daemon = True
                     rec.active_recording = _ActiveRecording(
                         recording_id=recording_id,
                         proc=proc,
@@ -739,6 +816,7 @@ class SimulatorSessionManager:
                         started_at_ms=started_at_ms,
                         udid=udid,
                         ledger_name=ledger_name,
+                        duration_timer=duration_timer,
                     )
                     rec.recording_started_at = started_at_ms
                     rec.starting_recording = False
@@ -748,8 +826,12 @@ class SimulatorSessionManager:
                     "Simulator session changed while starting recording.",
                     http_status=409,
                 )
+            if duration_timer is not None:
+                duration_timer.start()
             proc = None
         except BaseException:
+            if duration_timer is not None:
+                duration_timer.cancel()
             with self._lock:
                 rec = self._sessions.get(session_id)
                 if rec is not None and rec.starting_recording:
@@ -766,6 +848,7 @@ class SimulatorSessionManager:
             "recording": True,
             "recording_id": recording_id,
             "started_at": started_at_ms,
+            "max_duration_s": self._max_recording_duration_s,
             "state": snap,
         }
 
@@ -777,10 +860,13 @@ class SimulatorSessionManager:
                 raise SimulatorError("ios_simulator.recording_not_active", "No active recording to stop.", http_status=409)
             rec.active_recording = None
             rec.recording_started_at = None
+        if active.duration_timer is not None:
+            active.duration_timer.cancel()
         self._backend.stop_recording(active.proc)
         self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
         duration_ms = max(0, int(time.time() * 1000) - active.started_at_ms)
         size_bytes = active.output_path.stat().st_size if active.output_path.exists() else 0
+        self.reconcile_recordings_quota(protect_paths={active.output_path})
         self.publish_session_state(session_id)
         return {
             "ok": True,
@@ -801,10 +887,13 @@ class SimulatorSessionManager:
             active = rec.active_recording
             rec.active_recording = None
             rec.recording_started_at = None
+        if active.duration_timer is not None:
+            active.duration_timer.cancel()
         try:
             self._backend.stop_recording(active.proc)
         finally:
             self._ledger.clear_recording_process(pid=active.proc.pid, name=active.ledger_name)
+        self.reconcile_recordings_quota()
 
     def read_logs(
         self,

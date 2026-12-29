@@ -88,5 +88,17 @@
     "subtask_stop": [],
     "orchestration_tools": false
   },
+  "permission_policy": {
+    "tier_classes": {
+      "default": "ask",
+      "plan": "ask"
+    },
+    "full_access_tiers": [],
+    "default_confirm_class": "none",
+    "read_only_tiers": [
+      "plan"
+    ],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
   "handshake_notes": "A-tier declarative ACP plugin for si (SoiaCode). Verified over stdio newline-delimited JSON-RPC 2.0 ACP with 'si --mode acp' on si 0.0.2-alpha.0.dev.20261228.3 (6ab6b2c, aarch64-apple-darwin, protocolVersion 1) under isolated SOIACODE_HOME. Note: 'si --mode acp' rejects -C; cwd must be supplied via session/new. initialize advertises loadSession=true, promptCapabilities={image: false without credentials / true with vision credentials, audio: false, embeddedContext: true}, mcpCapabilities={http: false, sse: false}, sessionCapabilities={list, resume, fork, delete, close, additionalDirectories, systemPrompt.append}, authMethods=[]. Verified session/new returns login_required (-32603) when unauthenticated and returns UUIDv7 sessionId, configOptions (model with 119 entries, thought_level default/off/low/high/max, mode plan/default), and available_commands_update when provider keys are present; session/set_mode (plan), session/set_config_option (thought_level=low; unadvertised mode=bypass rejected with -32602), session/list, and session/close succeeded. Kept false until si/end-to-end turn verification completes: resume (session/load and session/resume return -32602 on empty closed session without persisted turns), fork (requires non-standard sourceId field instead of sessionId, returning -32602), compact, steer, images, audio, file_attachments, questions, plan_review, session_goal, subtask_stop, and orchestration_tools."
 }

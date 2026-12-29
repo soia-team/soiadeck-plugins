@@ -384,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
         engine.add_protected_ports([int(args.port)])
     # Clean up verified stale Chromium processes from an earlier crash, but defer browser launch until first real use.
     engine.cleanup_stale_processes()
+    engine.reconcile_downloads()
 
     cdp_transport = BrowserEngineCdpTransport(engine)
     sink = DaemonHttpNotificationSink.from_env(base_url=args.notification_url, fail_open=True)

@@ -91,6 +91,15 @@
       "gemini"
     ]
   },
+  "permission_policy": {
+    "tier_classes": {
+      "default": "ask"
+    },
+    "full_access_tiers": [],
+    "default_confirm_class": "none",
+    "read_only_tiers": [],
+    "unapproved_exec_signal": "tool_result_without_approval"
+  },
   "install": {
     "npm_package": "@google/gemini-cli",
     "download_url": "https://github.com/google-gemini/gemini-cli",

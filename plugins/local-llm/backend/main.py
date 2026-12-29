@@ -19,6 +19,7 @@ if __package__ in (None, ""):
 from . import runtime_context
 from .api.http_server import PluginServer
 from .composition import Services
+from .host.model_launcher import rotate_and_prune_model_logs
 from .lifecycle import watch_parent
 
 _LOG = logging.getLogger("local_llm")
@@ -45,6 +46,7 @@ def main() -> int:
     context = runtime_context.install(runtime_context.RuntimeContext(dict(os.environ)))
     if not context.available:
         _LOG.warning("no local models context was granted; model directories are unknown")
+    rotate_and_prune_model_logs()
     services = Services(context)
     server = PluginServer((host, int(os.environ.get("PLUGIN_BIND_PORT", "0"))), services, proxy_token)
     port = int(server.server_address[1])

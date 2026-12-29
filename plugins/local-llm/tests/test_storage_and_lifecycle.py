@@ -166,6 +166,44 @@ class StorageAndLifecycle(unittest.TestCase):
         pid = int(out.stdout.split()[0])
         self.assertTrue(wait_until(lambda: not process_alive(pid), 10), out.stderr)
 
+    def test_model_log_rotation_and_retention(self):
+        import os
+        import tempfile
+        from pathlib import Path
+
+        sys.path.insert(0, str(PLUGIN_ROOT))
+        try:
+            from backend.host.model_launcher import rotate_and_prune_model_logs
+        finally:
+            if sys.path and sys.path[0] == str(PLUGIN_ROOT):
+                sys.path.pop(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "model-logs"
+            model_dir = base / "Alpha"
+            old_month = model_dir / "2026-10"
+            old_month.mkdir(parents=True)
+            now = time.time()
+
+            active_log = model_dir / "serve_Alpha.log"
+            active_log.write_bytes(b"0123456789" * 20)
+            os.utime(active_log, (now, now))
+
+            expired_log = old_month / "serve_Alpha.2026-10-01.log"
+            expired_log.write_bytes(b"expired-log-data")
+            expired_ts = now - (20 * 86400)
+            os.utime(expired_log, (expired_ts, expired_ts))
+
+            stats = rotate_and_prune_model_logs(base, max_file_bytes=64, retention_days=14, now=now)
+            self.assertEqual(stats["rotated_files"], 1)
+            self.assertEqual(stats["pruned_files"], 1)
+            self.assertFalse(active_log.exists())
+            self.assertFalse(expired_log.exists())
+            self.assertFalse(old_month.exists())
+            archived_logs = list(model_dir.glob("*/*.log"))
+            self.assertEqual(len(archived_logs), 1)
+            self.assertEqual(archived_logs[0].stat().st_size, 64)
+
 
 if __name__ == "__main__":
     unittest.main()

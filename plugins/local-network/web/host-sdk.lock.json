@@ -1,5 +1,5 @@
 {
   "schema": "soiadeck.plugin-host-sdk-lock/v1",
-  "host_commit": "cd583a8752fe68c6d64fa6ff7e4cfbb12c555fbf",
-  "sdk_digest": "sha256:d5cc615a70b35d24a97e9cb18cad84d5fddbf1846ea330181248a96bf72fdb91"
+  "host_commit": "db4b21e71c0897f212780db8bb5ac506c8e00403",
+  "sdk_digest": "sha256:047d2239215a47365a5a2df5d666fb887096c7431b0828e2a27fe6034c2321db"
 }

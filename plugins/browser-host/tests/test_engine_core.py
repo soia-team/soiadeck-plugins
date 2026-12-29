@@ -19,7 +19,13 @@ sys.path.insert(0, str(PLUGIN_ROOT))
 from backend.browser_engine import BrowserEngine
 from backend.errors import BrowserEngineError
 from backend.filtering_proxy import LocalFilteringProxy
-from backend.security_policy import UrlSecurityPolicy, ensure_isolated_download_dir, sanitize_download_filename
+from backend.security_policy import (
+    UrlSecurityPolicy,
+    cleanup_session_download_dir,
+    ensure_isolated_download_dir,
+    reconcile_download_dirs,
+    sanitize_download_filename,
+)
 
 
 SYNTHETIC_PIPE_CHROMIUM = r"""#!__PYTHON__
@@ -935,12 +941,55 @@ def test_localhost_single_port_exemption_and_proxy_guards() -> None:
         pub_srv.server_close()
 
 
+def test_download_cleanup_and_reconciliation() -> None:
+    import time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        data_root = Path(tmp)
+        s_close = ensure_isolated_download_dir(data_root, "sess-close")
+        (s_close / "file.bin").write_bytes(b"a" * 64)
+        assert cleanup_session_download_dir(data_root, "sess-close") is True
+        assert not s_close.exists()
+
+        s_old = ensure_isolated_download_dir(data_root, "sess-old")
+        old_file = s_old / "old.bin"
+        old_file.write_bytes(b"b" * 128)
+        now = time.time()
+        old_ts = now - (25 * 3600)
+        os.utime(old_file, (old_ts, old_ts))
+        os.utime(s_old, (old_ts, old_ts))
+
+        s_keep = ensure_isolated_download_dir(data_root, "sess-keep")
+        (s_keep / "fresh.bin").write_bytes(b"c" * 100)
+
+        s_extra = ensure_isolated_download_dir(data_root, "sess-extra")
+        extra_file = s_extra / "extra.bin"
+        extra_file.write_bytes(b"d" * 100)
+        mid_ts = now - 600
+        os.utime(extra_file, (mid_ts, mid_ts))
+        os.utime(s_extra, (mid_ts, mid_ts))
+
+        res = reconcile_download_dirs(
+            data_root,
+            active_session_ids=("sess-keep",),
+            max_age_s=24 * 3600,
+            max_total_bytes=120,
+            now=now,
+        )
+        assert not s_old.exists()
+        assert not s_extra.exists()
+        assert s_keep.exists()
+        assert res["removed_entries"] == 2
+        assert res["remaining_bytes"] == 100
+
+
 def main() -> int:
     test_url_and_ssrf_policy()
     test_keychain_isolation_and_tun_fake_ip_policy()
     test_engine_pipe_runtime()
     test_filtering_proxy_rebinding_ws_and_auth()
     test_localhost_single_port_exemption_and_proxy_guards()
+    test_download_cleanup_and_reconciliation()
     print("BROWSER_HOST_ENGINE_SELF_TEST: OK")
     return 0
 

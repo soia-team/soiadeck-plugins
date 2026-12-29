@@ -27,7 +27,7 @@
 
 信息与 `agents/grok/agent-manifest.json` 保持一致：
 
-- **支持级别 / 接入方式**：`experimental` / `subscription_cli`（`driver`: `grok-acp`，`channel`: `acp`）
+- **支持级别 / 接入方式**：`experimental` / `subscription_cli`（`driver`: `acp`，`channel`: `acp`）
 - **最低版本 / 已验证版本**：`min_version`: `1.0.92`；`verified_versions`: `1.0.92`
 - **安装方式**：参考官方文档手动安装：<https://docs.x.ai/>（`auto_executable: false`）
 - **启动命令**：`grok agent stdio`（工作目录模式：`session_working_directory`）

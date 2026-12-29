@@ -19,9 +19,13 @@ from .errors import BrowserEngineError
 from .filtering_proxy import DialIpFn, LocalFilteringProxy
 from .process_ledger import BrowserProcessLedger
 from .security_policy import (
+    DOWNLOAD_MAX_AGE_S,
+    DOWNLOAD_MAX_TOTAL_BYTES,
     HostResolver,
     UrlSecurityPolicy,
+    cleanup_session_download_dir,
     ensure_isolated_download_dir,
+    reconcile_download_dirs,
     sanitize_download_filename,
 )
 from .takeover_state import sanitize_debug_text, sanitize_url
@@ -834,8 +838,24 @@ class BrowserEngine:
             except BrowserEngineError:
                 pass
 
+    def reconcile_downloads(
+        self,
+        *,
+        max_age_s: float = DOWNLOAD_MAX_AGE_S,
+        max_total_bytes: int = DOWNLOAD_MAX_TOTAL_BYTES,
+    ) -> dict[str, int]:
+        """Enforce TTL and total disk quota on per-session download staging directories."""
+        with self._lock:
+            active_sids = tuple(self._sessions.keys())
+        return reconcile_download_dirs(
+            self._data_root,
+            active_session_ids=active_sids,
+            max_age_s=max_age_s,
+            max_total_bytes=max_total_bytes,
+        )
+
     def close_session(self, chat_session_id: str) -> None:
-        """Dispose one conversation's BrowserContext, tabs, and localhost exemptions."""
+        """Dispose one conversation's BrowserContext, tabs, downloads, and localhost exemptions."""
         self.touch_activity()
         with self._lock:
             sess = self._sessions.pop(chat_session_id, None)
@@ -849,6 +869,7 @@ class BrowserEngine:
                     pass
         self.revoke_session_exemptions(chat_session_id)
         self._proxy.revoke_session_credentials(chat_session_id)
+        cleanup_session_download_dir(self._data_root, chat_session_id)
 
     def _handle_cdp_event(self, method: str, params: dict[str, Any], cdp_sid: str | None) -> None:
         with self._lock:

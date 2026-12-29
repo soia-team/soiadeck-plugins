@@ -32,7 +32,7 @@ export function cacheInvalidate(prefix: readonly CacheKeySegment[]): Promise<voi
 
 export interface Slot<T> {
   data: T | null;
-  error: string | null;
+  error: unknown;
   loading: boolean;
   updatedAt: number | null;
 }
@@ -45,17 +45,21 @@ const networkRequest = createLatestRequest<NetworkResponse>();
 
 export const refreshNetwork = async (refresh = false): Promise<boolean> => {
   const result = await networkRequest.run(
-    () =>
-      cacheLoad<NetworkResponse>(
-        refresh ? ["network", "live", "refresh"] : ["network", "live"],
+    async () => {
+      if (refresh) {
+        await cacheInvalidate(["network", "live"]);
+      }
+      return cacheLoad<NetworkResponse>(
+        ["network", "live"],
         "/api/plugins/local-network/network",
         refresh ? { refresh: 1 } : undefined,
-      ),
+      );
+    },
     (outcome) => {
       if (outcome.status === "success") {
         networkStore.set({ data: outcome.value, error: null, loading: false, updatedAt: Date.now() });
       } else {
-        networkStore.set({ ...networkStore.get(), error: (outcome.error as Error).message, loading: false });
+        networkStore.set({ ...networkStore.get(), error: outcome.error, loading: false });
       }
     },
   );

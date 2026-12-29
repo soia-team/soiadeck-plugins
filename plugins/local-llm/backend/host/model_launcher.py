@@ -31,6 +31,9 @@ _LOG = logging.getLogger("local_llm.launch")
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 READY_TIMEOUT_S = 180.0
 _LOG_TAIL_BYTES = 8192
+MODEL_LOG_MAX_BYTES = 50 * 1024 * 1024
+MODEL_LOG_RETENTION_DAYS = 14
+_MONTH_DIR_RE = re.compile(r"\d{4}-\d{2}\Z")
 _MAX_PROBE_BYTES = 65536
 _POLL_SLICE_S = 0.25
 _RETRY_DELAY_S = 0.5
@@ -121,32 +124,135 @@ def launch_environment(
     return env
 
 
-def log_file_for(entry: dict) -> Path:
+def _model_logs_base() -> Path:
     root = current().model_logs_dir
-    base = Path(root) if root else current().data_dir / "model-logs"
+    return Path(root) if root else current().data_dir / "model-logs"
+
+
+def log_file_for(entry: dict) -> Path:
+    base = _model_logs_base()
     folder = base / (os.path.basename(str(entry["path"]).rstrip("/")) or "model")
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"serve_{entry['config']}.log"
 
 
-def _archive(log: Path) -> None:
-    """Move an earlier log into its month, without replacing one that is already there."""
+def _truncate_to_tail(path: Path, max_bytes: int) -> bool:
+    """Keep only the trailing ``max_bytes`` of an oversized log file."""
+    if max_bytes <= 0:
+        return False
     try:
-        if log.stat().st_size == 0:
-            return
-        day = date.fromtimestamp(log.stat().st_mtime)
+        size = path.stat().st_size
+        if size <= max_bytes:
+            return False
+        with open(path, "rb") as handle:
+            handle.seek(size - max_bytes)
+            tail = handle.read(max_bytes)
+        tmp = path.with_name(f".{path.name}.trim")
+        with open(tmp, "wb") as out:
+            out.write(tail)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def _archive(log: Path, *, max_bytes: int = MODEL_LOG_MAX_BYTES) -> Path | None:
+    """Move an earlier log into its month, capping size and without replacing existing files."""
+    try:
+        if log.is_symlink() or not log.is_file():
+            return None
+        st = log.stat()
+        if st.st_size == 0:
+            return None
+        day = date.fromtimestamp(st.st_mtime)
         folder = log.parent / f"{day:%Y-%m}"
         folder.mkdir(exist_ok=True)
         for number in range(1, 1000):
             suffix = "" if number == 1 else f".{number}"
+            dest = folder / f"{log.stem}.{day.isoformat()}{suffix}.log"
             try:
-                os.link(log, folder / f"{log.stem}.{day.isoformat()}{suffix}.log")
+                os.link(log, dest)
             except FileExistsError:
                 continue
             log.unlink()
-            return
+            if max_bytes > 0 and st.st_size > max_bytes:
+                _truncate_to_tail(dest, max_bytes)
+            return dest
     except OSError as exc:
         _LOG.warning("log could not be archived: %s", type(exc).__name__)
+    return None
+
+
+def rotate_and_prune_model_logs(
+    base_dir: Path | None = None,
+    *,
+    max_file_bytes: int = MODEL_LOG_MAX_BYTES,
+    retention_days: int = MODEL_LOG_RETENTION_DAYS,
+    now: float | None = None,
+) -> dict[str, int]:
+    """Rotate oversized model logs and delete archived logs past the retention window."""
+    base = _model_logs_base() if base_dir is None else Path(base_dir)
+    if not base.exists() or base.is_symlink() or not base.is_dir():
+        return {"rotated_files": 0, "pruned_files": 0, "reclaimed_bytes": 0}
+    now_ts = time.time() if now is None else float(now)
+    cutoff_ts = now_ts - max(0, int(retention_days)) * 86400
+    rotated = 0
+    pruned = 0
+    reclaimed = 0
+
+    try:
+        model_dirs = list(base.iterdir())
+    except OSError:
+        return {"rotated_files": 0, "pruned_files": 0, "reclaimed_bytes": 0}
+
+    for model_dir in model_dirs:
+        if model_dir.is_symlink() or not model_dir.is_dir():
+            continue
+        try:
+            children = list(model_dir.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if child.is_symlink():
+                continue
+            if child.is_file() and child.suffix == ".log":
+                try:
+                    size = child.stat().st_size
+                except OSError:
+                    continue
+                if max_file_bytes > 0 and size >= max_file_bytes:
+                    if _archive(child, max_bytes=max_file_bytes) is not None:
+                        rotated += 1
+            elif child.is_dir() and _MONTH_DIR_RE.match(child.name):
+                try:
+                    archived_files = list(child.iterdir())
+                except OSError:
+                    continue
+                for archived in archived_files:
+                    if archived.is_symlink() or not archived.is_file() or archived.suffix != ".log":
+                        continue
+                    try:
+                        ast = archived.stat()
+                    except OSError:
+                        continue
+                    if ast.st_mtime < cutoff_ts:
+                        try:
+                            archived.unlink(missing_ok=True)
+                            pruned += 1
+                            reclaimed += ast.st_size
+                        except OSError:
+                            continue
+                    elif max_file_bytes > 0 and ast.st_size > max_file_bytes:
+                        before = ast.st_size
+                        if _truncate_to_tail(archived, max_file_bytes):
+                            rotated += 1
+                            reclaimed += max(0, before - max_file_bytes)
+                try:
+                    if not any(child.iterdir()):
+                        child.rmdir()
+                except OSError:
+                    pass
+    return {"rotated_files": rotated, "pruned_files": pruned, "reclaimed_bytes": reclaimed}
 
 
 def log_tail(log: Path) -> str:
@@ -179,6 +285,7 @@ def start(ledger: ProcessLedger, entry: dict, argv: list[str], env: dict[str, st
     """Start one model in its own session so it outlives this process."""
     log = log_file_for(entry)
     _archive(log)
+    rotate_and_prune_model_logs()
     record = ledger.begin(entry["config"], ROLE_MODEL, int(entry["port"]), argv)
     try:
         with open(log, "ab") as output:

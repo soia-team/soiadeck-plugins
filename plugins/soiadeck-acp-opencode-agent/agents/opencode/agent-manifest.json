@@ -49,7 +49,6 @@
     ],
     "cwd": "session_working_directory"
   },
-  "event_interpreter": "soiadeck_agent_adapter_opencode.event_interpreter:OpenCodeEventInterpreter",
   "resources": [],
   "capabilities": {
     "local_model_endpoint_override": true,

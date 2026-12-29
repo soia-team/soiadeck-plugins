@@ -405,6 +405,47 @@ class TestSessionsAndHttp(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "ios_simulator.swipe_unsupported")
         self.assertEqual(ctx.exception.http_status, 501)
 
+    def test_recording_duration_limit_and_total_quota(self) -> None:
+        import os
+        from backend.session_manager import SimulatorSessionManager
+
+        limited = SimulatorSessionManager(
+            backend=self.backend,
+            input_driver=self.input_driver,
+            takeover=self.takeover,
+            ledger=self.ledger,
+            data_root=self.data_root,
+            max_recording_duration_s=0.15,
+            max_recordings_total_bytes=120,
+        )
+        try:
+            rec_dir = self.data_root / "recordings"
+            rec_dir.mkdir(parents=True, exist_ok=True)
+            old_mp4 = rec_dir / "ios-sim-old.mp4"
+            new_mp4 = rec_dir / "ios-sim-new.mp4"
+            old_mp4.write_bytes(b"x" * 100)
+            new_mp4.write_bytes(b"y" * 100)
+            now = time.time()
+            os.utime(old_mp4, (now - 300, now - 300))
+            os.utime(new_mp4, (now - 10, now - 10))
+
+            limited.device_operation("s-limit", action="boot", udid=UDID_A)
+            started = limited.start_recording("s-limit")
+            self.assertTrue(started["recording"])
+            # Quota reconciliation evicts oldest recording before starting.
+            self.assertFalse(old_mp4.exists())
+            self.assertTrue(new_mp4.exists())
+
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                if not limited.get_session_state("s-limit")["recording"]:
+                    break
+                time.sleep(0.05)
+            self.assertFalse(limited.get_session_state("s-limit")["recording"])
+            self.assertEqual(len(self.ledger.read_recording_entries()), 0)
+        finally:
+            limited.shutdown_all(shutdown_managed_devices=False)
+
 
 if __name__ == "__main__":
     unittest.main()
