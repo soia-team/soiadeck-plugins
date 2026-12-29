@@ -62,7 +62,7 @@ class LegacyOfficialPluginsConsistencyTest(unittest.TestCase):
     def test_registry_matches_release_metadata_and_root_indexes(self) -> None:
         registry = _load_json(REPO_ROOT / "registry.json")
         reg_by_id = {entry["plugin_id"]: entry for entry in registry["plugins"]}
-        self.assertEqual(sorted(reg_by_id), list(LEGACY_PLUGINS))
+        self.assertTrue(set(LEGACY_PLUGINS).issubset(reg_by_id))
 
         root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         plugins_readme = (REPO_ROOT / "plugins" / "README.md").read_text(encoding="utf-8")

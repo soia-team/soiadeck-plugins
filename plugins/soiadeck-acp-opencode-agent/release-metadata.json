@@ -1,3 +1,18 @@
 {
-  "versions": []
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-29T14:14:00Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 8727,
+      "archive_sha256": "8f9d044c384f3faed1c8dd9e5ede0936bf89fd9ef572005b875e59f6e151a941",
+      "package_digest": "sha256:aee0f4971cb5d6eee9483d1578d87ca69eec082cb08483ef8b38917d83b56e35",
+      "manifest_digest": "sha256:c75684b298aead00f974c264f050a33fe5465a355b4ebbcbb186f9fe30f79c7f",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
 }

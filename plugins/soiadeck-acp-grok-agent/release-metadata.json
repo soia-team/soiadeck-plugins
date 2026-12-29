@@ -1,3 +1,18 @@
 {
-  "versions": []
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-29T14:14:00Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 8311,
+      "archive_sha256": "887461c36ee70acb67eca86c5fb278be43d958ed71e52ed89f884492bde6dc37",
+      "package_digest": "sha256:7d9097f810ea644e77ba25a64b279eab82bdd961fb6e29e871f4407cb629c7df",
+      "manifest_digest": "sha256:99b2d9b5ce53524ca4a29585e7489a7045d7b25e3138c1a7e2ecafe744d3e15d",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
 }

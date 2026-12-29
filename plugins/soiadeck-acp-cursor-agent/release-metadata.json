@@ -1,3 +1,18 @@
 {
-  "versions": []
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-29T14:14:00Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 8006,
+      "archive_sha256": "c1f526286820f49eece0986a6133158812e2915062d8d279e98ba5cee0129c4b",
+      "package_digest": "sha256:b372f6e872fb6c27f807d533688c3be0e349387adea73960c74d7fd22e1d5c26",
+      "manifest_digest": "sha256:c825bec047ef63a812d136eaeeb479c78bf8f3496870aaed86cfcb30bd7b73b8",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
 }

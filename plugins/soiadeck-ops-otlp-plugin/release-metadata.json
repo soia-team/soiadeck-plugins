@@ -1,3 +1,18 @@
 {
-  "versions": []
+  "versions": [
+    {
+      "version": "0.1.0",
+      "host_api": ">=0.18.0 <1.0.0",
+      "released_at": "2026-12-29T14:14:00Z",
+      "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "size_bytes": 19158,
+      "archive_sha256": "480abfcab8bd8c6173ebaff79dc0efdb1c1ad58cc25eecfe534f292b5d0da61d",
+      "package_digest": "sha256:0d0fc5406ed32f7d5dea66c82d494c10c29d1064d96af9f17c7494123c986249",
+      "manifest_digest": "sha256:3e3d282cc66278894befc13524e6f1f2d0e5b740640f176e196111f6af226629",
+      "publisher_id": "soia-team",
+      "key_id": "soia-official-2026-interim-ed25519",
+      "channel": "official"
+    }
+  ]
 }

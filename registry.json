@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-29T14:05:41Z",
+  "generated_at": "2026-12-29T14:13:59Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -243,6 +243,366 @@
       "memory_limit_mb": 128
     },
     {
+      "plugin_id": "soiadeck-acp-copilot-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_copilot.title",
+      "description_key": "plugins.agent_copilot.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "GitHub Copilot ACP 适配器",
+        "zh-TW": "GitHub Copilot ACP 轉接器",
+        "en-US": "GitHub Copilot ACP Adapter",
+        "ja-JP": "GitHub Copilot ACP アダプター",
+        "de-DE": "GitHub Copilot ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 GitHub Copilot CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 GitHub Copilot CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting GitHub Copilot CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで GitHub Copilot CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für GitHub Copilot CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8062,
+          "archive_sha256": "e649e02212810d41e30497cdfc984c7e71591322a1afcf307366bc5933f9a4f3",
+          "package_digest": "sha256:738f43ea56420c404961630d2e87c7f88e8894c986c10e2bb94998d443e6bafb",
+          "manifest_digest": "sha256:847f2e49d95aa1685dda2f9836d5c28054be2a30cd1c9977ccb19216bfab2e7b",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-cursor-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_cursor.title",
+      "description_key": "plugins.agent_cursor.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Cursor ACP 适配器",
+        "zh-TW": "Cursor ACP 轉接器",
+        "en-US": "Cursor ACP Adapter",
+        "ja-JP": "Cursor ACP アダプター",
+        "de-DE": "Cursor ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Cursor CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Cursor CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Cursor CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Cursor CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Cursor CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8006,
+          "archive_sha256": "c1f526286820f49eece0986a6133158812e2915062d8d279e98ba5cee0129c4b",
+          "package_digest": "sha256:b372f6e872fb6c27f807d533688c3be0e349387adea73960c74d7fd22e1d5c26",
+          "manifest_digest": "sha256:c825bec047ef63a812d136eaeeb479c78bf8f3496870aaed86cfcb30bd7b73b8",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-gemini-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_gemini.title",
+      "description_key": "plugins.agent_gemini.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Gemini CLI ACP 适配器",
+        "zh-TW": "Gemini CLI ACP 轉接器",
+        "en-US": "Gemini CLI ACP Adapter",
+        "ja-JP": "Gemini CLI ACP アダプター",
+        "de-DE": "Gemini CLI ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Gemini CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Gemini CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Gemini CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Gemini CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Gemini CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-gemini-agent-v0.1.0/soiadeck-acp-gemini-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-gemini-agent-v0.1.0/soiadeck-acp-gemini-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 7606,
+          "archive_sha256": "4e417a7bdb1d1118b6b270bb2dcb6485a3f2ce92fe2867034df8f627aae05f10",
+          "package_digest": "sha256:1561109c683131a6a5683960f97aa2fc9343d81a22ecfd3b24b8b2f2090b85fb",
+          "manifest_digest": "sha256:6417e067e2b68c860b74eb80713122918087500e6a6f795995a64c06040eb51c",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-grok-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_grok.title",
+      "description_key": "plugins.agent_grok.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Grok ACP 适配器",
+        "zh-TW": "Grok ACP 轉接器",
+        "en-US": "Grok ACP Adapter",
+        "ja-JP": "Grok ACP アダプター",
+        "de-DE": "Grok ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Grok CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Grok CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Grok CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Grok CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Grok CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8311,
+          "archive_sha256": "887461c36ee70acb67eca86c5fb278be43d958ed71e52ed89f884492bde6dc37",
+          "package_digest": "sha256:7d9097f810ea644e77ba25a64b279eab82bdd961fb6e29e871f4407cb629c7df",
+          "manifest_digest": "sha256:99b2d9b5ce53524ca4a29585e7489a7045d7b25e3138c1a7e2ecafe744d3e15d",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-hermes-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_hermes.title",
+      "description_key": "plugins.agent_hermes.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Hermes ACP 适配器",
+        "zh-TW": "Hermes ACP 轉接器",
+        "en-US": "Hermes ACP Adapter",
+        "ja-JP": "Hermes ACP アダプター",
+        "de-DE": "Hermes ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Hermes，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Hermes，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Hermes with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Hermes に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Hermes ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8233,
+          "archive_sha256": "087af24f581777ea5456adbac3ff1e937c97add4f871aacde8eed53fa99f7f4f",
+          "package_digest": "sha256:e07a8365b3c20c2ccd5cc2a7b52fd9a93bd17b72a76f257fd2f29dda5a78e3ac",
+          "manifest_digest": "sha256:e009b2c937fde723bac02270eb2981d54c7a57d448f1c58d44ac3a709901439c",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-kimi-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_kimi.title",
+      "description_key": "plugins.agent_kimi.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Kimi Code ACP 适配器",
+        "zh-TW": "Kimi Code ACP 轉接器",
+        "en-US": "Kimi Code ACP Adapter",
+        "ja-JP": "Kimi Code ACP アダプター",
+        "de-DE": "Kimi Code ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Kimi Code CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Kimi Code CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Kimi Code CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Kimi Code CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Kimi Code CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8231,
+          "archive_sha256": "9ab96c595cb24aa51e4cbf78d38b6cbad8ea995d17146fb3ebb917fc53222a28",
+          "package_digest": "sha256:cea73ac1477023f131643e2735ef653317711e4cd84d33bbfbc8144dc2706d00",
+          "manifest_digest": "sha256:c7c25803d15a1f43d1794036fbdcfcbc7d4bac618c3d1443d31569ae671f92f7",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-opencode-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_opencode.title",
+      "description_key": "plugins.agent_opencode.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "OpenCode ACP 适配器",
+        "zh-TW": "OpenCode ACP 轉接器",
+        "en-US": "OpenCode ACP Adapter",
+        "ja-JP": "OpenCode ACP アダプター",
+        "de-DE": "OpenCode ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 OpenCode CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 OpenCode CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting OpenCode CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで OpenCode CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für OpenCode CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8727,
+          "archive_sha256": "8f9d044c384f3faed1c8dd9e5ede0936bf89fd9ef572005b875e59f6e151a941",
+          "package_digest": "sha256:aee0f4971cb5d6eee9483d1578d87ca69eec082cb08483ef8b38917d83b56e35",
+          "manifest_digest": "sha256:c75684b298aead00f974c264f050a33fe5465a355b4ebbcbb186f9fe30f79c7f",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-qoder-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_qoder.title",
+      "description_key": "plugins.agent_qoder.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Qoder CLI ACP 适配器",
+        "zh-TW": "Qoder CLI ACP 轉接器",
+        "en-US": "Qoder CLI ACP Adapter",
+        "ja-JP": "Qoder CLI ACP アダプター",
+        "de-DE": "Qoder CLI ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Qoder CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Qoder CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Qoder CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Qoder CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Qoder CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qoder-agent-v0.1.0/soiadeck-acp-qoder-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qoder-agent-v0.1.0/soiadeck-acp-qoder-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8104,
+          "archive_sha256": "da0d69f1b697b0504310544f92a3f4b3adabe0e62960b1502144f1b6564d18f1",
+          "package_digest": "sha256:069b915c84d7b4eb2d35ebd246e980601259c0e2e81e685d48ad28f5935570c5",
+          "manifest_digest": "sha256:62b8824bdfbb7b55deec95f15e694ab196b6c8f8c69f1bc6232fa5985a2ecf2e",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-acp-qwen-agent",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.agent_qwen.title",
+      "description_key": "plugins.agent_qwen.description",
+      "category": "agents",
+      "display_name": {
+        "zh-CN": "Qwen Code ACP 适配器",
+        "zh-TW": "Qwen Code ACP 轉接器",
+        "en-US": "Qwen Code ACP Adapter",
+        "ja-JP": "Qwen Code ACP アダプター",
+        "de-DE": "Qwen Code ACP-Adapter"
+      },
+      "summary": {
+        "zh-CN": "通过声明式 ACP 清单接入 Qwen Code CLI，零第三方代码进入宿主主进程。",
+        "zh-TW": "透過宣告式 ACP 清單接入 Qwen Code CLI，零第三方程式碼進入宿主主程序。",
+        "en-US": "Declarative ACP adapter connecting Qwen Code CLI with no third-party code in the host daemon.",
+        "ja-JP": "宣言型 ACP マニフェストで Qwen Code CLI に接続し、ホストプロセスを清潔に保ちます。",
+        "de-DE": "Deklarativer ACP-Adapter für Qwen Code CLI ohne Drittanbietercode im Host-Daemon."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qwen-agent-v0.1.0/soiadeck-acp-qwen-agent-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qwen-agent-v0.1.0/soiadeck-acp-qwen-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 8282,
+          "archive_sha256": "bcc8480e99c8aac63783ad6d7bbd36442926855e30afb5893dfb2a1187e8ee50",
+          "package_digest": "sha256:d2d58376c22b6cb102d7949007ad53cf3f9167a1274c8e67d92c318a6bfbee86",
+          "manifest_digest": "sha256:bef07a9ee01fcb1583da418e4dc177100398162b278be52e038b9bb84f82f705",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
       "plugin_id": "soiadeck-acp-si-agent",
       "kind": "product",
       "trust_tier": "verified-market",
@@ -276,6 +636,128 @@
           "archive_sha256": "1e00fee52f3e005a7ece8a2b5602cb3587078a289bdda9db4e765e1e6e5515c5",
           "package_digest": "sha256:d5cb0cb19d7129eb1d28d0350a70744e9dfa5a53690a686d37ec4295f553c950",
           "manifest_digest": "sha256:861d6341ba3e3500c99d2881c6bfc4b61d0590081abbda09098dd3ebcbe6f19b",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ]
+    },
+    {
+      "plugin_id": "soiadeck-notify-webhook-plugin",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "subprocess",
+      "display_name_key": "plugins.webhook_notify.title",
+      "description_key": "plugins.webhook_notify.description",
+      "category": "notify",
+      "display_name": {
+        "zh-CN": "通知外发渠道（Webhook）",
+        "zh-TW": "通知外發渠道（Webhook）",
+        "en-US": "Webhook Notification Channels",
+        "ja-JP": "Webhook 通知チャネル",
+        "de-DE": "Webhook-Benachrichtigungskanäle"
+      },
+      "summary": {
+        "zh-CN": "通过飞书、企业微信与 Telegram 推送脱敏通知提醒，仅含标题与跳转链接。",
+        "zh-TW": "透過飛書、企業微信與 Telegram 推送去敏化通知提醒，僅含標題與跳轉連結。",
+        "en-US": "Sends sanitized title-and-link alerts to Feishu, WeCom, and Telegram without session bodies.",
+        "ja-JP": "Feishu、WeCom、Telegram へタイトルとリンクのみの通知を送信します。",
+        "de-DE": "Sendet bereinigte Titel-und-Link-Warnungen an Feishu, WeCom und Telegram ohne Sitzungsinhalte."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.0/soiadeck-notify-webhook-plugin-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.0/soiadeck-notify-webhook-plugin-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 20096,
+          "archive_sha256": "699c97655162a28dd26d1388053597e6a3c049c73d54e45c0473f61561b91918",
+          "package_digest": "sha256:f2a01b55c6f27c03ee12f85c8dd5c9b025e5177838039185a43b70c81bfd4453",
+          "manifest_digest": "sha256:1edd5720b629138e89c5e1b1207bd4a293f320751eaefd7d22a283ac0d41b0ec",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ],
+      "memory_limit_mb": 128
+    },
+    {
+      "plugin_id": "soiadeck-ops-otlp-plugin",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "subprocess",
+      "display_name_key": "plugins.otlp_exporter.title",
+      "description_key": "plugins.otlp_exporter.description",
+      "category": "tools",
+      "display_name": {
+        "zh-CN": "OpenTelemetry 追踪导出器",
+        "zh-TW": "OpenTelemetry 追蹤匯出器",
+        "en-US": "OpenTelemetry Trace Exporter",
+        "ja-JP": "OpenTelemetry トレースエクスポーター",
+        "de-DE": "OpenTelemetry-Trace-Exporter"
+      },
+      "summary": {
+        "zh-CN": "将平台只读请求流水元数据以 OTLP/HTTP JSON 格式导出至 OpenTelemetry 收集器。",
+        "zh-TW": "將平台唯讀請求流水的中繼資料以 OTLP/HTTP JSON 格式匯出至 OpenTelemetry 收集器。",
+        "en-US": "Exports read-only request journal metadata in OTLP/HTTP JSON format to an OpenTelemetry collector.",
+        "ja-JP": "読み取り専用のリクエストメタデータを OTLP/HTTP JSON で OpenTelemetry コレクターへ出力します。",
+        "de-DE": "Exportiert schreibgeschützte Request-Journal-Metadaten als OTLP/HTTP JSON an einen OpenTelemetry-Collector."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 19158,
+          "archive_sha256": "480abfcab8bd8c6173ebaff79dc0efdb1c1ad58cc25eecfe534f292b5d0da61d",
+          "package_digest": "sha256:0d0fc5406ed32f7d5dea66c82d494c10c29d1064d96af9f17c7494123c986249",
+          "manifest_digest": "sha256:3e3d282cc66278894befc13524e6f1f2d0e5b740640f176e196111f6af226629",
+          "publisher_id": "soia-team",
+          "key_id": "soia-official-2026-interim-ed25519",
+          "channel": "official"
+        }
+      ],
+      "memory_limit_mb": 128
+    },
+    {
+      "plugin_id": "soiadeck-theme-official-pack",
+      "kind": "product",
+      "trust_tier": "verified-market",
+      "runtime": "none",
+      "display_name_key": "plugins.theme_pack_official.title",
+      "description_key": "plugins.theme_pack_official.description",
+      "category": "themes",
+      "display_name": {
+        "zh-CN": "官方外观主题与壁纸包",
+        "zh-TW": "官方外觀主題與桌布包",
+        "en-US": "Official Theme & Wallpaper Pack",
+        "ja-JP": "公式テーマ＆壁紙パック",
+        "de-DE": "Offizielles Design- & Hintergrundbildpaket"
+      },
+      "summary": {
+        "zh-CN": "提供「冬至 · 云杉」双模式官方主题预设与矢量壁纸景图，纯界面贡献无后端进程。",
+        "zh-TW": "提供「冬至 · 雲杉」雙模式官方主題預設與向量桌布景圖，純介面貢獻無後端程序。",
+        "en-US": "Adds the Solstice Spruce dual-mode theme preset and vector wallpapers as pure UI contributions.",
+        "ja-JP": "「冬至・スプルース」公式テーマとベクター壁紙を提供するバックエンド不要の UI パック。",
+        "de-DE": "Fügt das Dual-Mode-Design Solstice Spruce und Vektor-Hintergrundbilder als reine UI-Beiträge hinzu."
+      },
+      "latest_version": "0.1.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "host_api": ">=0.18.0 <1.0.0",
+          "released_at": "2026-12-29T14:14:00Z",
+          "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.0/soiadeck-theme-official-pack-0.1.0.zip",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.0/soiadeck-theme-official-pack-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "size_bytes": 9226,
+          "archive_sha256": "4ba0933824cbd0cdead7091a9190858c41d9668ed35daf36afbe2d0415cc4e93",
+          "package_digest": "sha256:b9ebabd711b677672ed5a513e1a4c1e2b40dc8e8f1f9433067f9974c48daf060",
+          "manifest_digest": "sha256:f78a4384584d5eb091feb9566a817531c86d62beb0021be8f12cfa069a767883",
           "publisher_id": "soia-team",
           "key_id": "soia-official-2026-interim-ed25519",
           "channel": "official"

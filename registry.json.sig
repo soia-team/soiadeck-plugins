@@ -1,1 +1,1 @@
-{"key_id": "soia-official-2026-interim-ed25519", "signature": "Z/R180H5YNKImdWxLQeFT5tnx+gQnDtH1f+NTM9q4QunzwQBGB+d+gF9T6EVk2ZmgxpcbpBj7IQ52ZNhsg2xAg=="}
+{"key_id": "soia-official-2026-interim-ed25519", "signature": "pFZO48GbvLS0n2PMfxDD2sLa31T92WAcY8mga66RcFI6mFRfbS0GtCQFVKKHkzCLo8KiiWexbuRMcuK4KUM4BQ=="}
