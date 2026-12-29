@@ -1,0 +1,4 @@
+{
+  "plugins.local_network.title": "ローカルネットワーク監視",
+  "plugins.local_network.description": "読み取り専用のインターフェース送受信レート、外部接続プローブ、アプリ別トラフィック統計を標準ライブラリのみのサブプロセスで提供します。"
+}

@@ -486,10 +486,9 @@ class BrowserEngine:
                 method="GET",
                 session_id=chat_session_id,
             )
-        self.start()
-        assert self._client is not None
-
+        # Hold _open_tab_lock across start() so reap_if_idle cannot stop the browser before tab creation.
         with self._open_tab_lock:
+            self.start()
             with self._lock:
                 client = self._client
                 sess = self._sessions.get(chat_session_id)

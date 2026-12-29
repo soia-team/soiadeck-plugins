@@ -1,4 +1,4 @@
-"""Phase 1 minimal MCP tool definitions, PNG clamp helper, and dispatcher."""
+"""Minimal MCP tool definitions, PNG clamp helper, and dispatcher."""
 
 from __future__ import annotations
 
@@ -805,7 +805,7 @@ class InMemoryStubPageEngine:
 
 
 def phase1_tool_definitions() -> list[dict[str, Any]]:
-    """Return Phase 1 minimal + bounded interaction MCP tool schemas."""
+    """Return minimal and bounded interaction MCP tool schemas."""
     return [
         {
             "name": "browser_open",
@@ -1019,7 +1019,7 @@ def phase1_tool_definitions() -> list[dict[str, Any]]:
 
 
 class McpToolDispatcher:
-    """Dispatches Phase 1 MCP tools under full human-takeover barriers."""
+    """Dispatches MCP tools under full human-takeover barriers."""
 
     def __init__(
         self,
@@ -1066,7 +1066,7 @@ class McpToolDispatcher:
             return list(self._logs)
 
     def list_tools(self) -> list[dict[str, Any]]:
-        """Return Phase 1 MCP tool definitions."""
+        """Return MCP tool definitions."""
         return phase1_tool_definitions()
 
     def _require_str(self, args: dict[str, Any], key: str) -> str:
@@ -1480,13 +1480,27 @@ class McpToolDispatcher:
         page_id = args.get("page_id") if isinstance(args.get("page_id"), str) and args["page_id"].strip() else None
         timeout_seconds = float(args.get("timeout_seconds", 300.0))
 
-        self._takeover.trigger_awaiting_human(session_id, reason=reason, page_id=page_id)
-        if self._notifications is not None:
-            self._notifications.emit_takeover_required(session_id, reason=reason)
-        self._emit_session_state(session_id, page_id=page_id)
-        self._log("takeover_request_waiting", sid=session_id, reason=reason)
-
-        outcome, handback_note = self._takeover.await_human_handback(session_id, timeout_seconds=timeout_seconds)
+        # Register the waiter before publishing state so an early handback cannot be missed.
+        _newly_entered, waiter = self._takeover.begin_awaiting_human_wait(
+            session_id,
+            reason=reason,
+            page_id=page_id,
+        )
+        awaited = False
+        try:
+            if self._notifications is not None and not waiter.is_resolved:
+                self._notifications.emit_takeover_required(session_id, reason=reason)
+            self._emit_session_state(session_id, page_id=page_id)
+            self._log("takeover_request_waiting", sid=session_id, reason=reason)
+            awaited = True
+            outcome, handback_note = self._takeover.await_human_handback(
+                session_id,
+                timeout_seconds=timeout_seconds,
+                waiter=waiter,
+            )
+        finally:
+            if not awaited:
+                self._takeover.release_handback_waiter(session_id, waiter)
         if self._notifications is not None:
             self._notifications.resolve_takeover_required(session_id, resolution=outcome)
         if outcome == "timeout":

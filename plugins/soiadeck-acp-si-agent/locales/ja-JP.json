@@ -1,0 +1,4 @@
+{
+  "plugins.agent_si.title": "SoiaCode (si) ACP アダプター",
+  "plugins.agent_si.description": "宣言型 ACP マニフェストで SoiaCode (si --mode acp) に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

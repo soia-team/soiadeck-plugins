@@ -1,0 +1,6 @@
+{
+  "plugins.ios_simulator.title": "iOS シミュレータ",
+  "plugins.ios_simulator.description": "macOS xcrun simctl に基づく iOS シミュレータパネル。ライブ映像ストリーム、スクリーンショット／録画、デバイス排他ロック、MCP ツール、人間引き継ぎバリアを提供します。",
+  "notifications.ios-simulator.takeover-required.title": "iOS シミュレータの引き継ぎが必要です",
+  "notifications.ios-simulator.takeover-required.body": "タスクでシミュレータ操作の人間による介入が必要です（{{reason}}）。セッションを開いて引き継ぎ、完了後に Agent へ返却してください。"
+}

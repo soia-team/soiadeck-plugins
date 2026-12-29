@@ -10,11 +10,17 @@
   "category": "themes",
   "display_name": {
     "zh-CN": "官方外观主题与壁纸包",
-    "en-US": "Official Theme & Wallpaper Pack"
+    "zh-TW": "官方外觀主題與桌布包",
+    "en-US": "Official Theme & Wallpaper Pack",
+    "ja-JP": "公式テーマ＆壁紙パック",
+    "de-DE": "Offizielles Design- & Hintergrundbildpaket"
   },
   "summary": {
     "zh-CN": "提供「冬至 · 云杉」双模式官方主题预设与矢量壁纸景图，纯界面贡献无后端进程。",
-    "en-US": "Adds the Solstice Spruce dual-mode theme preset and vector wallpapers as pure UI contributions."
+    "zh-TW": "提供「冬至 · 雲杉」雙模式官方主題預設與向量桌布景圖，純介面貢獻無後端程序。",
+    "en-US": "Adds the Solstice Spruce dual-mode theme preset and vector wallpapers as pure UI contributions.",
+    "ja-JP": "「冬至・スプルース」公式テーマとベクター壁紙を提供するバックエンド不要の UI パック。",
+    "de-DE": "Fügt das Dual-Mode-Design Solstice Spruce und Vektor-Hintergrundbilder als reine UI-Beiträge hinzu."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -52,11 +58,17 @@
     "default_locale": "zh-CN",
     "supported_locales": [
       "zh-CN",
-      "en-US"
+      "zh-TW",
+      "en-US",
+      "ja-JP",
+      "de-DE"
     ],
     "resources": {
       "zh-CN": "locales/zh-CN.json",
-      "en-US": "locales/en-US.json"
+      "zh-TW": "locales/zh-TW.json",
+      "en-US": "locales/en-US.json",
+      "ja-JP": "locales/ja-JP.json",
+      "de-DE": "locales/de-DE.json"
     }
   },
   "lifecycle": {

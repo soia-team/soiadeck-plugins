@@ -1,0 +1,4 @@
+{
+  "plugins.agent_grok.title": "Grok ACP アダプター",
+  "plugins.agent_grok.description": "宣言型 ACP マニフェストで Grok CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

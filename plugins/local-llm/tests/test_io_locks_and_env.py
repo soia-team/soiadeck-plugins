@@ -50,6 +50,91 @@ class TestLocalLlmIoLocksAndEnv(unittest.TestCase):
             self.assertEqual(calls, 1)
             self.assertEqual(cached["listen"], {"8080": [123]})
 
+    def test_tcp_snapshot_single_flight_coalesces_concurrent_callers(self) -> None:
+        for force in (False, True):
+            with self.subTest(force=force):
+                snap = commands.TcpSnapshot()
+                started = threading.Event()
+                release = threading.Event()
+                calls = 0
+                lock = threading.Lock()
+
+                def fake_probe() -> dict:
+                    nonlocal calls
+                    with lock:
+                        calls += 1
+                    started.set()
+                    release.wait(timeout=5.0)
+                    return {"ts": 200.0, "listen": {"9090": [456]}, "established": {}, "error": None}
+
+                results: list[dict] = []
+                errors: list[BaseException] = []
+                barrier = threading.Barrier(20)
+
+                def worker() -> None:
+                    try:
+                        barrier.wait(timeout=5.0)
+                        results.append(snap.read(force=force))
+                    except BaseException as exc:  # noqa: BLE001
+                        errors.append(exc)
+
+                with mock.patch.object(commands, "_probe_tcp", side_effect=fake_probe):
+                    threads = [threading.Thread(target=worker) for _ in range(20)]
+                    for t in threads:
+                        t.start()
+                    self.assertTrue(started.wait(timeout=5.0))
+                    time.sleep(0.05)
+                    acquired = snap._lock.acquire(blocking=False)
+                    self.assertTrue(acquired, "TcpSnapshot held _lock during single-flight probe")
+                    if acquired:
+                        snap._lock.release()
+                    release.set()
+                    for t in threads:
+                        t.join(timeout=5.0)
+
+                self.assertEqual(errors, [])
+                self.assertEqual(calls, 1)
+                self.assertEqual(len(results), 20)
+                self.assertTrue(all(item["listen"] == {"9090": [456]} for item in results))
+
+    def test_tcp_snapshot_single_flight_clears_after_probe_error(self) -> None:
+        snap = commands.TcpSnapshot()
+        entered = threading.Event()
+        release = threading.Event()
+        attempts = 0
+
+        def flaky_probe() -> dict:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                entered.set()
+                release.wait(timeout=5.0)
+                raise RuntimeError("boom")
+            return {"ts": 300.0, "listen": {"7070": [789]}, "established": {}, "error": None}
+
+        errors: list[BaseException] = []
+        with mock.patch.object(commands, "_probe_tcp", side_effect=flaky_probe):
+            def run_one() -> None:
+                try:
+                    snap.read(force=False)
+                except BaseException as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            t1 = threading.Thread(target=run_one)
+            t2 = threading.Thread(target=run_one)
+            t1.start()
+            self.assertTrue(entered.wait(timeout=5.0))
+            t2.start()
+            time.sleep(0.05)
+            release.set()
+            t1.join(timeout=5.0)
+            t2.join(timeout=5.0)
+            self.assertEqual(len(errors), 2)
+            self.assertTrue(all(isinstance(err, RuntimeError) for err in errors))
+            recovered = snap.read(force=False)
+        self.assertEqual(attempts, 2)
+        self.assertEqual(recovered["listen"], {"7070": [789]})
+
     def test_du_size_uses_monotonic_clock(self) -> None:
         hardware._du_cache.clear()
         with (

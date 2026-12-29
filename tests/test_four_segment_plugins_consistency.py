@@ -135,7 +135,7 @@ class FourSegmentPluginsConsistencyTest(unittest.TestCase):
                 self.assertIsInstance(display_name, dict)
                 self.assertIsInstance(summary, dict)
 
-                for locale in REQUIRED_LOCALES:
+                for locale in ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE"):
                     locale_path = plugin_dir / "locales" / f"{locale}.json"
                     self.assertTrue(locale_path.is_file(), f"Missing {locale_path}")
                     locale_doc = _load_json(locale_path)
@@ -160,6 +160,10 @@ class FourSegmentPluginsConsistencyTest(unittest.TestCase):
                     self.assertEqual(locale_doc.get(title_key), name_text)
                     self.assertIsInstance(locale_doc.get(desc_key), str)
                     self.assertTrue(str(locale_doc.get(desc_key)).strip())
+                self.assertEqual(
+                    manifest["locales"]["supported_locales"],
+                    ["zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE"],
+                )
 
     def test_readme_aligns_with_manifest_and_is_hygienic(self) -> None:
         for plugin_id in EXPECTED_FOUR_SEGMENT_PLUGINS:

@@ -1,0 +1,4 @@
+{
+  "plugins.agent_gemini.title": "Gemini CLI ACP アダプター",
+  "plugins.agent_gemini.description": "宣言型 ACP マニフェストで Gemini CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

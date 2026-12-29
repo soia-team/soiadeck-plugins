@@ -1,0 +1,4 @@
+{
+  "plugins.local_llm.title": "本機模型",
+  "plugins.local_llm.description": "檢視、下載並執行這台電腦上的模型，管理推論引擎，並透過本機閘道提供給各家 Agent。"
+}

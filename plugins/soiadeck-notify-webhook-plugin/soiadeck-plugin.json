@@ -10,11 +10,17 @@
   "category": "notify",
   "display_name": {
     "zh-CN": "通知外发渠道（Webhook）",
-    "en-US": "Webhook Notification Channels"
+    "zh-TW": "通知外發渠道（Webhook）",
+    "en-US": "Webhook Notification Channels",
+    "ja-JP": "Webhook 通知チャネル",
+    "de-DE": "Webhook-Benachrichtigungskanäle"
   },
   "summary": {
     "zh-CN": "通过飞书、企业微信与 Telegram 推送脱敏通知提醒，仅含标题与跳转链接。",
-    "en-US": "Sends sanitized title-and-link alerts to Feishu, WeCom, and Telegram without session bodies."
+    "zh-TW": "透過飛書、企業微信與 Telegram 推送去敏化通知提醒，僅含標題與跳轉連結。",
+    "en-US": "Sends sanitized title-and-link alerts to Feishu, WeCom, and Telegram without session bodies.",
+    "ja-JP": "Feishu、WeCom、Telegram へタイトルとリンクのみの通知を送信します。",
+    "de-DE": "Sendet bereinigte Titel-und-Link-Warnungen an Feishu, WeCom und Telegram ohne Sitzungsinhalte."
   },
   "trust_tier": "verified-market",
   "runtime": "subprocess",
@@ -200,11 +206,17 @@
     "default_locale": "zh-CN",
     "supported_locales": [
       "zh-CN",
-      "en-US"
+      "zh-TW",
+      "en-US",
+      "ja-JP",
+      "de-DE"
     ],
     "resources": {
       "zh-CN": "locales/zh-CN.json",
-      "en-US": "locales/en-US.json"
+      "zh-TW": "locales/zh-TW.json",
+      "en-US": "locales/en-US.json",
+      "ja-JP": "locales/ja-JP.json",
+      "de-DE": "locales/de-DE.json"
     }
   },
   "lifecycle": {

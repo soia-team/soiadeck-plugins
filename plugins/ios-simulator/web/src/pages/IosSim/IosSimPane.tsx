@@ -9,13 +9,13 @@ import { SimDeviceFrame } from "./SimDeviceFrame";
 import { SimPhoneOutlineIcon, WarnIcon } from "./SimIcons";
 import { SimToolbar } from "./SimToolbar";
 import { SimTopBar } from "./SimTopBar";
-import type { ComposerAttachmentPayload } from "./types";
+import type { ComposerAttachCallback } from "./use-ios-sim";
 import { useIosSim } from "./use-ios-sim";
 
 export interface IosSimPaneProps {
   readonly sessionId: string;
   readonly sessionTitle?: string;
-  readonly onAttachToComposer?: (payload: ComposerAttachmentPayload) => void;
+  readonly onAttachToComposer?: ComposerAttachCallback;
   readonly onOpenSession?: (sessionId: string) => void;
 }
 
@@ -37,6 +37,7 @@ export function IosSimPane({
       recordStart: t("ios-simulator.toast.record_start"),
       recordStop: t("ios-simulator.toast.record_stop"),
       markSent: t("ios-simulator.toast.mark_sent"),
+      attachFailed: t("ios-simulator.toast.attach_failed"),
       lock: t("ios-simulator.toast.lock"),
       appearanceDark: t("ios-simulator.toast.appearance_dark"),
       appearanceLight: t("ios-simulator.toast.appearance_light"),

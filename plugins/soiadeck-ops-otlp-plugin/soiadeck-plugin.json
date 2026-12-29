@@ -10,11 +10,17 @@
   "category": "tools",
   "display_name": {
     "zh-CN": "OpenTelemetry 追踪导出器",
-    "en-US": "OpenTelemetry Trace Exporter"
+    "zh-TW": "OpenTelemetry 追蹤匯出器",
+    "en-US": "OpenTelemetry Trace Exporter",
+    "ja-JP": "OpenTelemetry トレースエクスポーター",
+    "de-DE": "OpenTelemetry-Trace-Exporter"
   },
   "summary": {
     "zh-CN": "将平台只读请求流水元数据以 OTLP/HTTP JSON 格式导出至 OpenTelemetry 收集器。",
-    "en-US": "Exports read-only request journal metadata in OTLP/HTTP JSON format to an OpenTelemetry collector."
+    "zh-TW": "將平台唯讀請求流水的中繼資料以 OTLP/HTTP JSON 格式匯出至 OpenTelemetry 收集器。",
+    "en-US": "Exports read-only request journal metadata in OTLP/HTTP JSON format to an OpenTelemetry collector.",
+    "ja-JP": "読み取り専用のリクエストメタデータを OTLP/HTTP JSON で OpenTelemetry コレクターへ出力します。",
+    "de-DE": "Exportiert schreibgeschützte Request-Journal-Metadaten als OTLP/HTTP JSON an einen OpenTelemetry-Collector."
   },
   "trust_tier": "verified-market",
   "runtime": "subprocess",
@@ -185,11 +191,17 @@
     "default_locale": "zh-CN",
     "supported_locales": [
       "zh-CN",
-      "en-US"
+      "zh-TW",
+      "en-US",
+      "ja-JP",
+      "de-DE"
     ],
     "resources": {
       "zh-CN": "locales/zh-CN.json",
-      "en-US": "locales/en-US.json"
+      "zh-TW": "locales/zh-TW.json",
+      "en-US": "locales/en-US.json",
+      "ja-JP": "locales/ja-JP.json",
+      "de-DE": "locales/de-DE.json"
     }
   },
   "lifecycle": {

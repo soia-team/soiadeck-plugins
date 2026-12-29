@@ -58,6 +58,7 @@
     "ios-simulator.state.unknown_owner": "Another session",
     "ios-simulator.toast.appearance_dark": "Simulator switched to Dark",
     "ios-simulator.toast.appearance_light": "Simulator switched to Light",
+    "ios-simulator.toast.attach_failed": "Could not attach to composer; check host connection and retry",
     "ios-simulator.toast.booting": "Booting simulator",
     "ios-simulator.toast.cancel_wait": "Wait cancelled; Agent notified",
     "ios-simulator.toast.handback": "Handed back to Agent",

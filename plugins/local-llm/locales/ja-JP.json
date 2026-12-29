@@ -1,0 +1,4 @@
+{
+  "plugins.local_llm.title": "ローカルモデル",
+  "plugins.local_llm.description": "このコンピューター上のモデルを参照・ダウンロード・実行し、推論エンジンを管理してローカルゲートウェイ経由で各 Agent に提供します。"
+}

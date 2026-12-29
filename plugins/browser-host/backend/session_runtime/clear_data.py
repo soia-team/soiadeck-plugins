@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 from .cdp_channel import CdpTransportPort
 from .input_control import SessionRegistry
 
-_LOG = logging.getLogger("browser_host.p1_4.clear")
+_LOG = logging.getLogger("browser_host.session.clear")
 
 MAX_HISTORY_ENTRIES = 200
 PAGE_TTL_MS = 30 * 24 * 3600 * 1000

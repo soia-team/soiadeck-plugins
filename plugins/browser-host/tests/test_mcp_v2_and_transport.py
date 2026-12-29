@@ -36,7 +36,7 @@ from backend.mcp_token_uds import (
     validate_tcp_loopback_bind_host,
 )
 from backend.mcp_tools import InMemoryStubPageEngine, MAX_EVAL_RESULT_BYTES, McpToolDispatcher
-from backend.p1_3_service import P13BrowserService
+from backend.mcp_takeover_service import P13BrowserService
 from backend.takeover_notifications import InMemoryNotificationSink
 
 

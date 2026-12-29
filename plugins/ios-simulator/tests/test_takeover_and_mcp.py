@@ -149,7 +149,7 @@ class TestTakeoverAndMcp(unittest.TestCase):
         t.start()
         deadline = threading.Event()
         for _ in range(50):
-            if self.takeover.snapshot_state(sid)["control_state"] == "awaiting_human":
+            if self.takeover.snapshot_state(sid)["control_state"] == "awaiting_human" and self.sink.active:
                 break
             deadline.wait(0.02)
         self.assertEqual(self.takeover.snapshot_state(sid)["control_state"], "awaiting_human")
@@ -168,6 +168,32 @@ class TestTakeoverAndMcp(unittest.TestCase):
         self.assertNotIn("abc123xyz", note)
         self.assertIn("[REDACTED]", note)
         self.assertFalse(self.sink.active)
+
+    def test_early_handback_during_notification_never_loses_wakeup(self) -> None:
+        sid = "sess-early-hb"
+        self.manager.device_operation(sid, action="boot", udid=UDID_A)
+        takeover_ref = self.takeover
+
+        class _HandbackDuringEmit:
+            def __init__(self) -> None:
+                self.resolved: list[str] = []
+
+            def emit_takeover_required(self, session_id: str, *, reason: str) -> bool:
+                takeover_ref.handback(session_id, note="early token=secret999")
+                return True
+
+            def resolve_takeover_required(self, session_id: str, *, resolution: str = "handed_back") -> bool:
+                self.resolved.append(resolution)
+                return True
+
+        sink = _HandbackDuringEmit()
+        dispatcher = IosSimMcpDispatcher(manager=self.manager, takeover=self.takeover, notifications=sink)
+        res = dispatcher.call_tool(sid, "ios_sim_request_human_takeover", {"reason": "login", "timeout_seconds": 5.0})
+        self.assertFalse(res["isError"])
+        self.assertEqual(res["structuredContent"]["status"], "handed_back")
+        self.assertIn("[REDACTED]", res["structuredContent"]["summary"]["human_note"])
+        self.assertNotIn("secret999", res["structuredContent"]["summary"]["human_note"])
+        self.assertEqual(sink.resolved, ["handed_back"])
 
     def test_uds_server_permissions_and_auth(self) -> None:
         store = InMemoryTokenStore()

@@ -1,0 +1,25 @@
+{
+  "schema": "soiadeck.ui-ratchet-baseline/v1",
+  "metrics": [
+    "raw_controls",
+    "inline_styles",
+    "hex_colors"
+  ],
+  "plugins": {
+    "ios-simulator": {
+      "raw_controls": 22,
+      "inline_styles": 1,
+      "hex_colors": 14
+    },
+    "local-llm": {
+      "raw_controls": 0,
+      "inline_styles": 0,
+      "hex_colors": 0
+    },
+    "local-network": {
+      "raw_controls": 0,
+      "inline_styles": 0,
+      "hex_colors": 0
+    }
+  }
+}

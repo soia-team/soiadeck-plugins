@@ -1,4 +1,4 @@
-"""Standalone pure-stdlib HTTP and SSE server for P1-4 browser host routes."""
+"""Standalone pure-stdlib HTTP and SSE server for browser-host session routes."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from .clear_data import BrowserDataCleaner, BrowserHistoryStore
 from .input_control import BrowserSessionState, InputControlService, SessionRegistry
 from .screencast_stream import DEFAULT_KEEPALIVE_S, ScreencastRelay, format_sse_event
 
-_LOG = logging.getLogger("browser_host.p1_4.http")
+_LOG = logging.getLogger("browser_host.session.http")
 
 API_PREFIX = "/api/plugins/browser-host"
 MAX_BODY_BYTES = 256 * 1024
@@ -677,22 +677,22 @@ def write_port_file_atomic(port_file: Path, port: int) -> None:
     os.replace(tmp, port_file)
 
 
-def start_p1_4_http_server(
+def start_session_http_server(
     runtime: BrowserHostP14Runtime,
     *,
     host: str = "127.0.0.1",
     port: int = 0,
     port_file: Path | None = None,
 ) -> tuple[_P14ThreadingHTTPServer, threading.Thread]:
-    """Bind the P1-4 HTTP/SSE server, write optional port file, and start serving."""
+    """Bind the session HTTP/SSE server, write optional port file, and start serving."""
     server = _P14ThreadingHTTPServer((host, port), _P14RequestHandler, runtime)
     if port_file is not None:
         write_port_file_atomic(port_file, server.server_port)
     thread = threading.Thread(
         target=server.serve_forever,
-        name="browser-host-p1-4-http",
+        name="browser-host-session-http",
         daemon=True,
     )
     thread.start()
-    _LOG.info("p1_4_http_started host=%s port=%d", host, server.server_port)
+    _LOG.info("session_http_started host=%s port=%d", host, server.server_port)
     return server, thread

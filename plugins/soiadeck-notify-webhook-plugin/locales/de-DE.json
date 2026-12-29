@@ -1,0 +1,4 @@
+{
+  "plugins.webhook_notify.title": "Webhook-Benachrichtigungskanäle",
+  "plugins.webhook_notify.description": "Sendet bereinigte Benachrichtigungen (nur Titel und Link) bei Rückfragen, Abschluss und Fehlern an Feishu, WeCom und Telegram ohne Sitzungsinhalte oder Geheimnisse."
+}

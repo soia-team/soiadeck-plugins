@@ -182,18 +182,19 @@ class TestManifestAndHygiene(unittest.TestCase):
                 self.assertIsNone(pattern.search(text), str(path))
 
     def test_locales_and_release_metadata(self) -> None:
-        zh = json.loads((PLUGIN_ROOT / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
-        en = json.loads((PLUGIN_ROOT / "locales" / "en-US.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(zh), set(en))
-        for key in (
+        base = json.loads((PLUGIN_ROOT / "locales" / "zh-CN.json").read_text(encoding="utf-8"))
+        expected_keys = (
             "plugins.ios_simulator.title",
             "plugins.ios_simulator.description",
             "notifications.ios-simulator.takeover-required.title",
             "notifications.ios-simulator.takeover-required.body",
-        ):
-            self.assertIn(key, zh)
-            self.assertTrue(zh[key].strip())
-            self.assertTrue(en[key].strip())
+        )
+        for locale in ("zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE"):
+            doc = json.loads((PLUGIN_ROOT / "locales" / f"{locale}.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(doc), set(base), locale)
+            for key in expected_keys:
+                self.assertIn(key, doc, locale)
+                self.assertTrue(doc[key].strip(), f"{locale}:{key}")
 
         meta = json.loads((PLUGIN_ROOT / "release-metadata.json").read_text(encoding="utf-8"))
         self.assertEqual(len(meta["versions"]), 1)
@@ -222,6 +223,65 @@ class TestManifestAndHygiene(unittest.TestCase):
         for src_file in sorted((PLUGIN_ROOT / "web" / "src").rglob("*.ts*")):
             text = src_file.read_text(encoding="utf-8")
             self.assertNotIn("window.parent.postMessage", text, str(src_file))
+
+        use_ios_sim = (PLUGIN_ROOT / "web" / "src" / "pages" / "IosSim" / "use-ios-sim.ts").read_text(encoding="utf-8")
+        guard_idx = use_ios_sim.index("if (!delivery.ok) {")
+        clear_idx = use_ios_sim.index("setAnnotations([]);", guard_idx)
+        self.assertLess(guard_idx, clear_idx)
+        self.assertIn("showToast(toastMessages.attachFailed, \"warn\");", use_ios_sim[guard_idx:clear_idx])
+        self.assertIn("return;", use_ios_sim[guard_idx:clear_idx])
+
+    def test_composer_attach_delivery_confirmation_contract(self) -> None:
+        import shutil
+        import subprocess
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node is unavailable")
+        ts_path = PLUGIN_ROOT / "web" / "src" / "pages" / "IosSim" / "use-ios-sim.ts"
+        script = (
+            "import assert from 'node:assert/strict';\n"
+            "import fs from 'node:fs';\n"
+            "import { stripTypeScriptTypes } from 'node:module';\n"
+            f"const raw = fs.readFileSync({json.dumps(str(ts_path))}, 'utf8');\n"
+            "const start = raw.indexOf('export type PanelBridgeMessage =');\n"
+            "const end = raw.indexOf('function emitOpenSession(');\n"
+            "const snippet = raw.slice(start, end);\n"
+            "const js = stripTypeScriptTypes(snippet);\n"
+            "const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));\n"
+            "const validPayload = { kind: 'annotation', source: 'ios-simulator', sessionId: 'sess-1', "
+            "deviceUdid: 'u1', deviceName: 'iPhone', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAAA' };\n"
+            "mod.setPanelBridgeSender(null);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'no_host_bridge' });\n"
+            "mod.setPanelBridgeSender(() => undefined);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'unconfirmed' });\n"
+            "mod.setPanelBridgeSender(() => false);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'rejected' });\n"
+            "mod.setPanelBridgeSender(() => { throw new Error('boom'); });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'send_failed' });\n"
+            "mod.setPanelBridgeSender(() => new Promise(() => {}));\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 60 }), { ok: false, reason: 'timeout' });\n"
+            "mod.setPanelBridgeSender(() => true);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment({ ...validPayload, dataUrl: undefined }), { ok: false, reason: 'invalid_payload' });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: true });\n"
+            "mod.setPanelBridgeSender(async () => true);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: true });\n"
+            "mod.setPanelBridgeSender(null);\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, () => true), { ok: true });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, () => false), { ok: false, reason: 'rejected' });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, () => undefined), { ok: false, reason: 'unconfirmed' });\n"
+            "console.log('ATTACH_CONTRACT_OK');\n"
+        )
+        done = subprocess.run(
+            [node_bin, "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if "stripTypeScriptTypes" in done.stderr and "is not a function" in done.stderr:
+            self.skipTest("node does not support stripTypeScriptTypes")
+        self.assertEqual(done.returncode, 0, msg=done.stderr + done.stdout)
+        self.assertIn("ATTACH_CONTRACT_OK", done.stdout)
 
     def test_parse_os_version_and_validators(self) -> None:
         self.assertEqual(parse_os_version("com.apple.CoreSimulator.SimRuntime.iOS-27-3", "iPhone 18 Pro"), "iOS 27.3")

@@ -130,6 +130,48 @@ class Assets(unittest.TestCase):
         self.assertEqual(later.settled(operation)["state"], "succeeded")
         self.assertEqual((self.machine.models / "Tiny/model.safetensors").read_bytes(), WEIGHTS)
 
+    def test_stopped_downloader_does_not_write_after_handover(self):
+        from backend.adapters.downloader import DownloaderAdapter
+
+        go_on = threading.Event()
+        self.addCleanup(go_on.set)
+
+        def weights(handler, _body):
+            wanted = handler.headers.get("Range")
+            start = int(wanted[6:-1]) if wanted else 0
+            handler.send_response(206 if wanted else 200)
+            handler.send_header("Content-Length", str(len(WEIGHTS) - start))
+            handler.end_headers()
+            half = len(WEIGHTS) // 2
+            try:
+                handler.wfile.write(WEIGHTS[start:half] if start < half else b"")
+                handler.wfile.flush()
+                if not wanted:
+                    go_on.wait(10)
+                handler.wfile.write(WEIGHTS[max(start, half) :])
+            except OSError:
+                pass
+
+        server = FakeServer({"/file.bin": weights})
+        self.addCleanup(server.close)
+        url = f"{server.url}/file.bin"
+        downloader = DownloaderAdapter()
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder) / "file.bin"
+            stop1, stop2 = threading.Event(), threading.Event()
+            t1 = threading.Thread(target=downloader.urllib_get, args=(url, str(dest), stop1, len(WEIGHTS)))
+            t1.start()
+            self.assertTrue(wait_until(lambda: dest.exists() and dest.stat().st_size >= len(WEIGHTS) // 2))
+            stop1.set()
+            t2 = threading.Thread(target=downloader.urllib_get, args=(url, str(dest), stop2, len(WEIGHTS)))
+            t2.start()
+            go_on.set()
+            t1.join(timeout=10)
+            t2.join(timeout=10)
+            self.assertFalse(t1.is_alive())
+            self.assertFalse(t2.is_alive())
+            self.assertEqual(dest.read_bytes(), WEIGHTS)
+
     def test_a_link_in_the_download_directory_is_not_followed(self):
         self.mirror()
         outside = self.machine.root / "outside"

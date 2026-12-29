@@ -1,0 +1,6 @@
+{
+  "plugins.browser_host.title": "Verwaltete Browser-Engine",
+  "plugins.browser_host.description": "Anonyme Pipe-CDP-Browserlaufzeit (--remote-debugging-pipe) mit SSRF-/DNS-Rebinding-Schutz, MCP-Werkzeugen und vollständiger Übernahmesperre für SoiaDeck.",
+  "notifications.browser-host.takeover-required.title": "Browser-Übernahme erforderlich",
+  "notifications.browser-host.takeover-required.body": "Eine Aufgabe erfordert menschliches Eingreifen im Browser ({{reason}}). Öffne die Sitzung zur Übernahme und gib sie danach an den Agent zurück."
+}

@@ -1,0 +1,4 @@
+{
+  "plugins.agent_kimi.title": "Kimi Code ACP アダプター",
+  "plugins.agent_kimi.description": "宣言型 ACP マニフェストで Kimi Code CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

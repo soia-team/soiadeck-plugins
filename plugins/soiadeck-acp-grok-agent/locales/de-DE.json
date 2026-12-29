@@ -1,0 +1,4 @@
+{
+  "plugins.agent_grok.title": "Grok ACP-Adapter",
+  "plugins.agent_grok.description": "Deklarativer ACP-Adapter für Grok CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

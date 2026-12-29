@@ -1,0 +1,4 @@
+{
+  "plugins.agent_cursor.title": "Cursor ACP アダプター",
+  "plugins.agent_cursor.description": "宣言型 ACP マニフェストで Cursor CLI に接続し、ホストデーモンへサードパーティコードを読み込みません。"
+}

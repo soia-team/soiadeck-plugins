@@ -1,0 +1,4 @@
+{
+  "plugins.otlp_exporter.title": "OpenTelemetry 追蹤匯出器",
+  "plugins.otlp_exporter.description": "經平台唯讀請求流水介面將請求中繼資料以 OTLP/HTTP JSON 格式匯出至指定 OpenTelemetry 收集器（預設關閉，不含請求正文與憑證）。"
+}

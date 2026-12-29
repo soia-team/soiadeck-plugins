@@ -172,7 +172,7 @@ class ServingService:
         try:
             raw = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
             cfg = known_facts(raw)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             cfg = {}
         has_custom = bool(
             cfg.get("model_file") is not None

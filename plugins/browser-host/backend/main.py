@@ -1,4 +1,4 @@
-"""Unified subprocess runtime entrypoint for P1-2 engine, P1-3 MCP takeover, and P1-4 HTTP/SSE."""
+"""Unified subprocess runtime entrypoint for browser engine, MCP takeover, and session HTTP/SSE."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from .browser_engine import (
     DEFAULT_IDLE_TIMEOUT_S,
     DEFAULT_SESSION_IDLE_TIMEOUT_S,
 )
-from .browser_host_p1_4.p1_4_http import (
+from .session_runtime.http_server import (
     BrowserHostP14Runtime,
     _P14RequestHandler,
     write_port_file_atomic,
@@ -39,7 +39,7 @@ from .browser_host_p1_4.p1_4_http import (
 from .engine_adapters import BrowserEngineCdpTransport, EngineBrowserPageAdapter
 from .errors import BrowserEngineError
 from .mcp_errors import BrowserToolError
-from .p1_3_service import P13BrowserService
+from .mcp_takeover_service import P13BrowserService
 from .takeover_notifications import DaemonHttpNotificationSink
 
 _PARENT_WATCH_INTERVAL_S = 0.5
@@ -158,7 +158,7 @@ def _sync_active_tab_to_p14(
     p1_4: BrowserHostP14Runtime,
     session_id: str,
 ) -> bool:
-    """Copy the active tab URL, title, and history flags into P1-4 state and emit SSE."""
+    """Copy the active tab URL, title, and history flags into session state and emit SSE."""
     tab = engine.active_tab_for_session(session_id)
     if tab is None:
         return False
@@ -295,7 +295,7 @@ def _make_handler(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run local loopback control server managing P1-2 engine, P1-3 MCP takeover, and P1-4 SSE/input."""
+    """Run local loopback control server managing the browser engine, MCP takeover, and SSE/input."""
     parser = argparse.ArgumentParser(description="SoiaDeck browser-host subprocess runtime")
     parser.add_argument("--data-dir", default=os.environ.get("PLUGIN_DATA_DIR", "."))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PLUGIN_BIND_PORT", "0")))

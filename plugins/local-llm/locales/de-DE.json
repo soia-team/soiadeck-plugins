@@ -1,0 +1,4 @@
+{
+  "plugins.local_llm.title": "Lokale Modelle",
+  "plugins.local_llm.description": "Lokale Modelle auf diesem Computer durchsuchen, herunterladen und ausführen, Inferenz-Engines verwalten und über ein lokales Gateway für Agents bereitstellen."
+}

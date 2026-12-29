@@ -1,0 +1,4 @@
+{
+  "plugins.agent_kimi.title": "Kimi Code ACP-Adapter",
+  "plugins.agent_kimi.description": "Deklarativer ACP-Adapter für Kimi Code CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}

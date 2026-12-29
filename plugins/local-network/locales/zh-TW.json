@@ -1,0 +1,4 @@
+{
+  "plugins.local_network.title": "本機網路監控",
+  "plugins.local_network.description": "提供唯讀的網路卡收發速率取樣、外網連通性探測與依應用程式流量統計（純標準函式庫子程序執行，僅限本機存取，不讀取宿主憑證）。"
+}

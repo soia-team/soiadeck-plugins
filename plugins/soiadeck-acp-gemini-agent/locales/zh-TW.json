@@ -1,0 +1,4 @@
+{
+  "plugins.agent_gemini.title": "Gemini CLI ACP 轉接器",
+  "plugins.agent_gemini.description": "透過純宣告式 ACP 清單接入 Gemini CLI，零第三方程式碼進入宿主主程序。"
+}

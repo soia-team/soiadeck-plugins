@@ -204,7 +204,7 @@ class TestManifestAndReadmeContracts(unittest.TestCase):
         readme = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
 
         supported = manifest["locales"]["supported_locales"]
-        self.assertEqual(supported, ["zh-CN", "en-US"])
+        self.assertEqual(supported, ["zh-CN", "zh-TW", "en-US", "ja-JP", "de-DE"])
         keysets: dict[str, set[str]] = {}
         for locale in supported:
             rel = manifest["locales"]["resources"][locale]
@@ -212,10 +212,14 @@ class TestManifestAndReadmeContracts(unittest.TestCase):
             keysets[locale] = set(doc)
             title_key = manifest["display_name_key"]
             desc_key = manifest["description_key"]
-            self.assertEqual(doc.get(title_key), manifest["display_name"][locale])
+            self.assertIsInstance(doc.get(title_key), str)
+            self.assertTrue(doc[title_key].strip())
+            if locale in manifest["display_name"]:
+                self.assertEqual(doc.get(title_key), manifest["display_name"][locale])
             self.assertIsInstance(doc.get(desc_key), str)
             self.assertTrue(doc[desc_key].strip())
-        self.assertEqual(keysets["zh-CN"], keysets["en-US"])
+        for locale in supported:
+            self.assertEqual(keysets[locale], keysets["zh-CN"], locale)
 
         for token in (
             manifest["plugin_id"],

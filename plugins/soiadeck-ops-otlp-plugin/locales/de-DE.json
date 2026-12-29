@@ -1,0 +1,4 @@
+{
+  "plugins.otlp_exporter.title": "OpenTelemetry-Trace-Exporter",
+  "plugins.otlp_exporter.description": "Exportiert schreibgeschützte HTTP-Request-Metadaten als OTLP/HTTP JSON an einen OpenTelemetry-Collector ohne Nutzlast oder Zugangsdaten (standardmäßig deaktiviert)."
+}

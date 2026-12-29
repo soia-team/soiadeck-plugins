@@ -1,0 +1,4 @@
+{
+  "plugins.agent_gemini.title": "Gemini CLI ACP-Adapter",
+  "plugins.agent_gemini.description": "Deklarativer ACP-Adapter für Gemini CLI, ohne Drittanbietercode im Host-Daemon zu laden."
+}
