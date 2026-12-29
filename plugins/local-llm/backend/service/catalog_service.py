@@ -19,7 +19,7 @@ _DETAIL_AUDIT_ROWS = 5
 
 
 class CatalogService:
-    def __init__(self, *, runtime, usage, snapshot, store, serve, platform, service_rows, ledger):
+    def __init__(self, *, runtime, usage, snapshot, store, serve, platform, service_rows, ledger, operations=None):
         self._ledger = ledger
         self._runtime = runtime
         self._usage = usage
@@ -28,9 +28,47 @@ class CatalogService:
         self._serve = serve
         self._platform = platform
         self._service_rows = service_rows
+        self._operations = operations
         self._list_gate = RefreshGate("models", min_interval_s=2.0, timeout_s=25.0)
         self._detail_gates: dict[str, RefreshGate] = {}
         self._detail_lock = threading.Lock()
+
+    def _active_model_ops(self) -> dict[str, dict]:
+        if self._operations is None:
+            return {}
+        try:
+            rows = self._operations.recent(active=True, limit=100)
+        except Exception as exc:  # noqa: BLE001 degrade to runtime state when ops store is unavailable
+            _LOG.warning("active operation lookup failed: %s", type(exc).__name__)
+            return {}
+        active: dict[str, dict] = {}
+        for row in rows:
+            kind = row.get("kind")
+            state = row.get("state")
+            subject = row.get("subject")
+            if kind not in ("model_start", "model_stop") or state not in ("queued", "running"):
+                continue
+            if not isinstance(subject, str) or not subject:
+                continue
+            active.setdefault(
+                subject,
+                {
+                    "operation_id": row.get("operation_id"),
+                    "kind": kind,
+                    "state": state,
+                    "created_at": row.get("created_at"),
+                    "started_at": row.get("started_at"),
+                },
+            )
+        return active
+
+    @staticmethod
+    def _overlay_active_operation(row: dict, active_ops: dict[str, dict]) -> None:
+        cfg = row.get("config")
+        op = active_ops.get(cfg) if isinstance(cfg, str) and cfg else None
+        row["active_operation"] = op
+        if op is not None and op["kind"] == "model_start" and row.get("state") in ("stopped", "unknown"):
+            row["state"] = "loading"
 
     def models(self, *, refresh: bool) -> dict:
         if refresh:
@@ -38,9 +76,11 @@ class CatalogService:
             document = document or self._runtime.api_models(refresh=False)
         else:
             document = self._runtime.api_models(refresh=False, probe_missing=True)
+        active_ops = self._active_model_ops()
         blocks = self._ports(document["models"])
         for row in document["models"]:
             row["service"] = blocks[row["name"]]
+            self._overlay_active_operation(row, active_ops)
         document["unowned_models"] = self._unowned(document["models"])
         return document
 
@@ -99,6 +139,7 @@ class CatalogService:
             return None
         detail["service"] = self._service_of(name)
         detail["trust_remote_code_audit"] = self._audit_summary(name)
+        self._overlay_active_operation(detail, self._active_model_ops())
         return detail
 
     def services(self) -> list[dict]:

@@ -14,16 +14,61 @@ import {
   Spinner,
   StatusDot,
   Text,
+  type BadgeProps,
+  type StatusDotVariant,
 } from "@soiadeck/ui-system-ts";
 import type { PluginT } from "../../i18n";
+import {
+  isStartFailedState,
+  resolveEffectiveModelState,
+  type ModelOpEntry,
+} from "../../lib/model-lifecycle";
 import type { Model } from "../../types/dto";
 import { STATE_BADGE_VARIANT, STATE_LABEL, STATE_VARIANT, buildHeaderMetaItems } from "./model-detail-format";
 import { modelDetailStyles as s } from "./model-detail.stylex";
 
-export function ModelDetailStatus({ detail, t }: { detail: Model | null; t: PluginT }) {
+const DETAIL_STATE_LABEL: Record<string, Parameters<PluginT>[0]> = {
+  ...STATE_LABEL,
+  starting: "local-llm.model-detail.state.starting",
+  stopping: "local-llm.model-detail.state.stopping",
+  failed: "local-llm.model-detail.state.start-failed",
+};
+
+const DETAIL_STATE_VARIANT: Record<string, StatusDotVariant> = {
+  ...STATE_VARIANT,
+  starting: "accent",
+  stopping: "warning",
+  failed: "error",
+};
+
+const DETAIL_STATE_BADGE_VARIANT: Record<string, BadgeProps["variant"]> = {
+  ...STATE_BADGE_VARIANT,
+  starting: "blue",
+  stopping: "orange",
+  failed: "red",
+};
+
+export function ModelDetailStatus({
+  detail,
+  op,
+  t,
+}: {
+  detail: Model | null;
+  op?: ModelOpEntry | null;
+  t: PluginT;
+}) {
   if (!detail) return null;
-  const stateLabel = STATE_LABEL[detail.state] ? t(STATE_LABEL[detail.state]) : detail.state;
-  const isPulsing = detail.state === "running" || detail.state === "loading" || detail.state === "downloading";
+  const startFailed = isStartFailedState(op, detail.state, detail.active_operation);
+  const effectiveState = startFailed
+    ? "failed"
+    : resolveEffectiveModelState(detail.state, detail.active_operation, op);
+  const stateLabel = DETAIL_STATE_LABEL[effectiveState] ? t(DETAIL_STATE_LABEL[effectiveState]) : effectiveState;
+  const isPulsing =
+    effectiveState === "running" ||
+    effectiveState === "starting" ||
+    effectiveState === "stopping" ||
+    effectiveState === "loading" ||
+    effectiveState === "downloading";
 
   return (
     <HStack as="span" xstyle={s.headerTags} data-testid="model-detail-status-tags">
@@ -39,15 +84,16 @@ export function ModelDetailStatus({ detail, t }: { detail: Model | null; t: Plug
       )}
       <Badge
         tier="status"
-        variant={STATE_BADGE_VARIANT[detail.state] ?? "neutral"}
+        variant={DETAIL_STATE_BADGE_VARIANT[effectiveState] ?? "neutral"}
         data-testid="model-detail-state-badge"
+        data-model-state={effectiveState}
         icon={
           <StatusDot
-            variant={STATE_VARIANT[detail.state] ?? "neutral"}
+            variant={DETAIL_STATE_VARIANT[effectiveState] ?? "neutral"}
             size="compact"
             isPulsing={isPulsing}
             label={stateLabel}
-            xstyle={detail.state === "referenced" ? s.stateReferenced : undefined}
+            xstyle={effectiveState === "referenced" ? s.stateReferenced : undefined}
           />
         }
       >
@@ -107,7 +153,13 @@ export function ModelDetailActions({
 }) {
   const cfg = detail?.config;
   const isRunning = Boolean(detail?.running);
-  const canChatOrTest = isRunning && Boolean(cfg);
+  const canChatOrTest = isRunning && Boolean(cfg) && busy === null;
+  const startLabel =
+    busy === "start"
+      ? detail?.state === "loading"
+        ? t("local-llm.model-detail.action.loading")
+        : t("local-llm.model-detail.action.starting")
+      : t("local-llm.model-detail.action.start");
 
   return (
     <>
@@ -136,9 +188,10 @@ export function ModelDetailActions({
           <Button
             size="sm"
             variant="secondary"
-            leading={<SdStop size={14} aria-hidden="true" />}
+            leading={busy === "stop" ? <Spinner size="sm" aria-hidden="true" /> : <SdStop size={14} aria-hidden="true" />}
             onClick={() => setConfirmStop(true)}
             disabled={busy !== null || !cfg}
+            aria-busy={busy === "stop"}
             data-testid="model-detail-stop-btn"
           >
             {busy === "stop" ? t("local-llm.model-detail.action.stopping") : t("local-llm.model-detail.action.stop")}
@@ -148,21 +201,23 @@ export function ModelDetailActions({
         <Button
           size="sm"
           variant="primary"
-          leading={<SdPlay size={14} aria-hidden="true" />}
+          leading={busy === "start" ? <Spinner size="sm" aria-hidden="true" /> : <SdPlay size={14} aria-hidden="true" />}
           onClick={() => onAct("start")}
           disabled={busy !== null || !cfg || detail?.runnable === false}
+          aria-busy={busy === "start"}
           title={detail?.runnable === false ? (detail.unsupported_reason ?? undefined) : undefined}
           data-testid="model-detail-start-btn"
         >
-          {busy === "start" ? t("local-llm.model-detail.action.starting") : t("local-llm.model-detail.action.start")}
+          {startLabel}
         </Button>
       )}
       <Button
         size="sm"
         variant="secondary"
-        leading={<SdBeaker size={14} aria-hidden="true" />}
+        leading={busy === "test" ? <Spinner size="sm" aria-hidden="true" /> : <SdBeaker size={14} aria-hidden="true" />}
         onClick={onTest}
         disabled={busy !== null || !canChatOrTest}
+        aria-busy={busy === "test"}
         title={t("local-llm.model-detail.action.test-title")}
         data-testid="model-detail-test-btn"
       >

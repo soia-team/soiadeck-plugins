@@ -90,6 +90,12 @@ export const refreshModels = async (force = false): Promise<boolean> => {
   }
 };
 
+export const refreshModelsAfterAction = async (): Promise<boolean> => {
+  // Backend operations persist runtime state before finishing, so read fresh without ?refresh=1.
+  await cacheInvalidate(["models"]).catch(() => undefined);
+  return refreshModels(false);
+};
+
 export const retryModels = async (): Promise<boolean> => {
   const previous = modelsStore.get();
   modelsStore.set({ ...previous, loading: previous.data === null, error: null, errorCause: null });

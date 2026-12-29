@@ -44,6 +44,20 @@ export const modelsStyles = stylex.create({
     containerName: "llm-list",
     containerType: "inline-size",
   },
+  headerRow: {
+    display: "grid",
+    gridTemplateColumns: "296px 100px 132px minmax(0, 1fr) 168px 206px",
+    alignItems: "center",
+    columnGap: STEP_18,
+    paddingBlock: spacingVars["--spacing-1"],
+    paddingInline: STEP_18,
+    "@container llm-list (max-width: 1028px)": {
+      display: "none",
+    },
+  },
+  headerCol: {
+    letterSpacing: "0.04em",
+  },
   row: {
     position: "relative",
     display: "grid",
@@ -88,6 +102,16 @@ export const modelsStyles = stylex.create({
   rowBarOn: {
     "::before": {
       backgroundColor: colorVars["--color-accent"],
+    },
+  },
+  rowBarWarn: {
+    "::before": {
+      backgroundColor: colorVars["--color-warning"],
+    },
+  },
+  rowBarError: {
+    "::before": {
+      backgroundColor: colorVars["--color-error"],
     },
   },
 
@@ -177,6 +201,10 @@ export const modelsStyles = stylex.create({
   actionButton: {
     flexShrink: 0,
     whiteSpace: "nowrap",
+  },
+  errorHint: {
+    marginBlockStart: spacingVars["--spacing-0-5"],
+    overflowWrap: "anywhere",
   },
   confirmBar: {
     gridColumn: "1 / -1",

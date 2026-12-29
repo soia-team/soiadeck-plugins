@@ -18,6 +18,7 @@ import {
 import type { Machine } from "@soiadeck/client-sdk-ts/types";
 import { usePluginMessages } from "../../i18n";
 import type { Model, ModelsResponse } from "../../types/dto";
+import { isStartTransitionActive, type ModelOpEntry } from "../../lib/model-lifecycle";
 import { residentBytesOf } from "./ModelRowExtras";
 import { modelsSummaryStyles as s } from "./models-summary.stylex";
 
@@ -76,10 +77,12 @@ function formatLimitGb(limitGb: number): number {
 
 export function ModelsSummaryCards({
   models,
+  operations,
   response,
   machine,
 }: {
   models: readonly Model[];
+  operations?: Record<string, ModelOpEntry>;
   response: ModelsResponse | null | undefined;
   machine: Machine | null | undefined;
 }) {
@@ -87,9 +90,17 @@ export function ModelsSummaryCards({
   const segs = collectResidentSegments(models);
   const totalBytes = segs.reduce((sum, item) => sum + item.bytes, 0);
   const totalGb = totalBytes / BYTES_PER_GIB;
+  const loadingBytes = models.reduce((sum, item) => {
+    if (item.running) return sum;
+    const op = item.config && operations ? operations[item.config] : null;
+    if (!isStartTransitionActive(op, item.state, item.active_operation)) return sum;
+    return sum + (item.size_bytes > 0 ? item.size_bytes : 0);
+  }, 0);
   const respGpuBytes = (response as ModelsResponseWithGpu | null | undefined)?.gpu_limit_bytes;
   const rawGpuLimitGb = typeof respGpuBytes === "number" && respGpuBytes > 0 ? respGpuBytes / BYTES_PER_GIB : null;
   const gpuLimitGb = rawGpuLimitGb ?? machine?.mem_total_gb ?? null;
+  const gpuLimitBytes = gpuLimitGb != null ? gpuLimitGb * BYTES_PER_GIB : null;
+  const loadingOverLimit = loadingBytes > 0 && gpuLimitBytes != null && totalBytes + loadingBytes > gpuLimitBytes;
   const pctUsed = gpuLimitGb && gpuLimitGb > 0 ? Math.min(100, Math.round((totalGb / gpuLimitGb) * 100)) : null;
 
   const barSegments: SegmentBarSegment[] = segs.map((item) => ({
@@ -163,6 +174,13 @@ export function ModelsSummaryCards({
                 {pctUsed != null
                   ? t("local-llm.models.summary-card.memory.pct", { pct: pctUsed })
                   : t("local-llm.models.summary-card.memory.resident")}
+              </Text>
+            )}
+            {loadingOverLimit && (
+              <Text type="supporting" color="warning" xstyle={s.metricWarn} data-testid="models-memory-loading-warning">
+                {t("local-llm.models.summary-card.memory.loading-over", {
+                  size: formatBytes(loadingBytes, { locale, style: "binary" }),
+                })}
               </Text>
             )}
           </HStack>

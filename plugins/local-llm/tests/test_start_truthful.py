@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.server
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -229,6 +230,40 @@ class StartReadiness(ModelCase):
         self.assertEqual(test_done["state"], "succeeded", test_done)
         self.assertTrue(test_done["result"]["ok"], test_done)
         self.assertEqual(test_done["result"]["reply_excerpt"], "hello")
+
+    def test_start_exposes_loading_state_and_active_operation_before_ready(self):
+        _install_script(self.machine, TRANSIENT_AND_SLOW_SERVER)
+        self.machine.add_model("SlowState", {"model_type": "qwen3", "num_hidden_layers": 24})
+        (self.machine.models / "SlowState/behaviour.json").write_text(
+            json.dumps({"post_delay_s": 2.5}),
+            encoding="utf-8",
+        )
+        plugin = self.machine.start()
+        plugin.rescanned_models()
+
+        status, accepted = plugin.post("/models/start", {"config": "SlowState"})
+        self.assertEqual(status, 202, accepted)
+        op_id = accepted["operation_id"]
+
+        list_status, list_body = plugin.get("/models")
+        self.assertEqual(list_status, 200, list_body)
+        listed_row = next(row for row in list_body["models"] if row["name"] == "SlowState")
+        self.assertEqual(listed_row["state"], "loading", listed_row)
+        self.assertIsNotNone(listed_row.get("active_operation"), listed_row)
+        self.assertEqual(listed_row["active_operation"]["operation_id"], op_id)
+        self.assertEqual(listed_row["active_operation"]["kind"], "model_start")
+
+        detail_status, detail_body = plugin.get("/models/detail?name=SlowState")
+        self.assertEqual(detail_status, 200, detail_body)
+        self.assertEqual(detail_body["state"], "loading", detail_body)
+        self.assertIsNotNone(detail_body.get("active_operation"), detail_body)
+        self.assertEqual(detail_body["active_operation"]["operation_id"], op_id)
+
+        done = plugin.finished((status, accepted), timeout=30.0)
+        self.assertEqual(done["state"], "succeeded", done)
+        settled_row = self.rows(plugin)["SlowState"]
+        self.assertEqual(settled_row["state"], "running", settled_row)
+        self.assertIsNone(settled_row.get("active_operation"), settled_row)
 
     def test_uncaught_do_post_exception_fails_fast_and_reclaims_process(self):
         _install_script(self.machine, UNCAUGHT_DO_POST_SERVER)
@@ -622,8 +657,166 @@ class StartUiContracts(unittest.TestCase):
 
         detail = (web_src / "pages/ModelDetail/ModelDetail.tsx").read_text(encoding="utf-8")
         self.assertIn("model-detail-message-logs", detail)
+        self.assertIn("model-detail-message-retry", detail)
         self.assertIn("model-detail-confirm-reassign-port", detail)
         self.assertIn("model-detail-unsupported-banner", detail)
+        self.assertIn("ModelDetailLaunchParamsCard", detail)
+
+    def test_five_locales_cover_transition_and_launch_param_keys(self):
+        root = Path(__file__).resolve().parent.parent / "web/src/i18n/domains"
+        expected = {
+            "models": (
+                "local-llm.models.state.starting",
+                "local-llm.models.state.stopping",
+                "local-llm.models.state.start-failed",
+                "local-llm.models.action.starting",
+                "local-llm.models.action.stopping",
+                "local-llm.models.action.loading",
+                "local-llm.models.action.testing",
+                "local-llm.models.act.queued",
+                "local-llm.models.act.loading-elapsed",
+                "local-llm.models.act.stopping-elapsed",
+                "local-llm.models.col.model",
+                "local-llm.models.col.size",
+                "local-llm.models.col.format-engine",
+                "local-llm.models.col.throughput-usage",
+                "local-llm.models.col.state",
+                "local-llm.models.summary-card.memory.loading-over",
+            ),
+            "model-detail": (
+                "local-llm.model-detail.state.starting",
+                "local-llm.model-detail.state.stopping",
+                "local-llm.model-detail.state.start-failed",
+                "local-llm.model-detail.action.loading",
+                "local-llm.model-detail.msg.queued",
+                "local-llm.model-detail.msg.loading-elapsed",
+                "local-llm.model-detail.msg.stopping-elapsed",
+                "local-llm.model-detail.launch-params.title",
+                "local-llm.model-detail.launch-params.readonly-badge",
+                "local-llm.model-detail.launch-params.disk-cache",
+                "local-llm.model-detail.launch-params.max-ctx",
+                "local-llm.model-detail.launch-params.more",
+                "local-llm.model-detail.launch-params.less",
+            ),
+        }
+        for domain, required_keys in expected.items():
+            keysets = {}
+            for locale in ("zh-CN", "en-US", "zh-TW", "ja-JP", "de-DE"):
+                doc = json.loads((root / domain / f"{locale}.json").read_text(encoding="utf-8"))
+                messages = doc.get("messages", {})
+                keysets[locale] = set(messages.keys())
+                for key in required_keys:
+                    self.assertIn(key, messages, f"{domain}/{locale} missing {key}")
+                    self.assertTrue(str(messages[key]).strip(), f"{domain}/{locale} blank {key}")
+            for locale, ks in keysets.items():
+                self.assertEqual(ks, keysets["zh-CN"], f"{domain} keys differ for {locale}")
+
+    def test_model_lifecycle_state_machine_transitions_via_node(self):
+        ts_path = Path(__file__).resolve().parent.parent / "web/src/lib/model-lifecycle.ts"
+        script = r"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+
+const tsPath = process.argv[1];
+const source = fs.readFileSync(tsPath, "utf8");
+const js = stripTypeScriptTypes(source);
+const mod = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+
+// Start: stopped -> optimistic starting -> accepted queued -> loading -> running
+let entry = mod.createOptimisticEntry("m1", "Model One", "start", 1000);
+assert.equal(entry.phase, "starting");
+assert.equal(mod.isAnyModelBusy(entry, "stopped", null), true);
+assert.equal(mod.isStartTransitionActive(entry, "stopped", null), true);
+assert.equal(mod.resolveEffectiveModelState("stopped", null, entry), "starting");
+assert.equal(mod.formatElapsedSeconds(entry.startedAt, 5500), 4);
+
+entry = mod.transitionOnAccepted(entry, "op_1", "queued");
+assert.equal(entry.phase, "queued");
+assert.equal(entry.operationId, "op_1");
+assert.equal(mod.resolveEffectiveModelState("stopped", null, entry), "starting");
+
+entry = mod.transitionOnPoll(entry, "running");
+assert.equal(entry.phase, "loading");
+assert.equal(mod.resolveEffectiveModelState("stopped", null, entry), "loading");
+
+entry = mod.transitionOnSuccess(entry, 9000, { port: 8081 });
+assert.equal(entry.phase, "succeeded");
+assert.equal(mod.isAnyModelBusy(entry, "running", null), false);
+assert.equal(mod.resolveEffectiveModelState("running", null, entry), "running");
+
+// Start failure -> shows failed with logModel -> retry clears failure and re-enters starting
+let failed = mod.createOptimisticEntry("m2", "Model Two", "start", 2000);
+failed = mod.transitionOnFailure(failed, 4500, "Model load failed", "provider.model.start_failed");
+assert.equal(failed.phase, "failed");
+assert.equal(failed.logModel, "Model Two");
+assert.equal(mod.isStartFailedState(failed, "stopped", null), true);
+assert.equal(mod.isStartFailedState(failed, "running", null), false);
+
+const retried = mod.createOptimisticEntry("m2", "Model Two", "start", 5000);
+assert.equal(retried.errorMessage, null);
+assert.equal(mod.isStartFailedState(retried, "stopped", null), false);
+assert.equal(mod.resolveEffectiveModelState("stopped", null, retried), "starting");
+
+// Stop: running -> optimistic stopping -> succeeded -> stopped
+let stopping = mod.createOptimisticEntry("m1", "Model One", "stop", 10000);
+assert.equal(stopping.phase, "stopping");
+assert.equal(mod.isStopTransitionActive(stopping, null), true);
+assert.equal(mod.resolveEffectiveModelState("running", null, stopping), "stopping");
+stopping = mod.transitionOnSuccess(stopping, 12000);
+assert.equal(mod.isAnyModelBusy(stopping, "stopped", null), false);
+assert.equal(mod.resolveEffectiveModelState("stopped", null, stopping), "stopped");
+
+// Hydration from backend active_operation survives refresh, ignores stale payload after terminal
+const serverStart = { operation_id: "op_9", kind: "model_start", state: "running", started_at: 20 };
+const hydrated = mod.mergeServerActiveOperation(undefined, serverStart, "m3", "Model Three", 25000);
+assert.equal(hydrated.phase, "loading");
+assert.equal(hydrated.startedAt, 20000);
+assert.equal(mod.resolveEffectiveModelState("stopped", serverStart, hydrated), "loading");
+
+const staleAfterFail = mod.mergeServerActiveOperation(
+  mod.transitionOnFailure(hydrated, 30000, "boom", "provider.model.start_failed"),
+  serverStart,
+  "m3",
+  "Model Three",
+  31000,
+);
+assert.equal(staleAfterFail.phase, "failed");
+
+console.log("LIFECYCLE_STATE_MACHINE_OK");
+"""
+        done = subprocess.run(
+            ["node", "--input-type=module", "-e", script, str(ts_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(done.returncode, 0, f"stdout:\n{done.stdout}\nstderr:\n{done.stderr}")
+        self.assertIn("LIFECYCLE_STATE_MACHINE_OK", done.stdout)
+
+    def test_frontend_wires_shared_operation_store_and_post_action_fresh_read(self):
+        web_src = Path(__file__).resolve().parent.parent / "web/src"
+        store = (web_src / "state/store.ts").read_text(encoding="utf-8")
+        self.assertIn("refreshModelsAfterAction", store)
+
+        models_actions = (web_src / "pages/Models/useModelsActions.ts").read_text(encoding="utf-8")
+        self.assertIn("beginOptimisticModelOp", models_actions)
+        self.assertIn("waitForModelOperation", models_actions)
+        self.assertIn("hydrateActiveModelOperations", models_actions)
+        self.assertIn("refreshModelsAfterAction", models_actions)
+        self.assertNotIn("refreshModels(true)", models_actions)
+
+        detail_actions = (web_src / "pages/ModelDetail/use-model-detail.ts").read_text(encoding="utf-8")
+        self.assertIn("beginOptimisticModelOp", detail_actions)
+        self.assertIn("waitForModelOperation", detail_actions)
+        self.assertIn("hydrateActiveModelOperations", detail_actions)
+        self.assertIn("refreshModelsAfterAction", detail_actions)
+
+        row_extras = (web_src / "pages/Models/ModelRowExtras.tsx").read_text(encoding="utf-8")
+        self.assertIn("models-action-starting", row_extras)
+        self.assertIn("models-action-stopping", row_extras)
+        self.assertIn("models-action-retry", row_extras)
+        self.assertIn("models-message-retry", row_extras)
 
 
 if __name__ == "__main__":

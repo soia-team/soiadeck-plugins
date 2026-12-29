@@ -82,18 +82,40 @@ export async function send<T>(
   return data as T;
 }
 
-const pause = () => new Promise<void>((resolve) => setTimeout(resolve, POLL_MS));
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface OperationPollOptions<R = unknown> {
+  pollMs?: number;
+  isCancelled?: () => boolean;
+  onProgress?: (operation: Operation<R>) => void;
+}
+
+export class OperationPollingCancelled extends Error {
+  constructor() {
+    super("Operation polling cancelled");
+    this.name = "OperationPollingCancelled";
+  }
+}
+
+export async function listActiveOperations(): Promise<{ operations: Operation[]; count: number }> {
+  return get<{ operations: Operation[]; count: number }>(apiPath("/operations?active=1&limit=50"));
+}
 
 export async function awaitOperation<R>(
   operationId: string,
-  onProgress?: (operation: Operation<R>) => void,
+  onProgressOrOptions?: ((operation: Operation<R>) => void) | OperationPollOptions<R>,
 ): Promise<Operation<R>> {
+  const options: OperationPollOptions<R> =
+    typeof onProgressOrOptions === "function" ? { onProgress: onProgressOrOptions } : (onProgressOrOptions ?? {});
+  const pollMs = options.pollMs ?? POLL_MS;
   for (;;) {
+    if (options.isCancelled?.()) throw new OperationPollingCancelled();
     const operation = await get<Operation<R>>(apiPath(`/operations/${operationId}`));
+    if (options.isCancelled?.()) throw new OperationPollingCancelled();
     if (operation.state === "succeeded") return operation;
     if (operation.state === "failed" || operation.state === "interrupted") throw new OperationFailed(operation);
-    onProgress?.(operation);
-    await pause();
+    options.onProgress?.(operation);
+    await pause(pollMs);
   }
 }
 

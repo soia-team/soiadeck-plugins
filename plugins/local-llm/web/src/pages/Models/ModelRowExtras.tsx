@@ -3,6 +3,7 @@ import {
   Banner,
   Button,
   EmptyState,
+  HStack,
   Icon,
   IconButton,
   ProgressBar,
@@ -11,7 +12,10 @@ import {
   SdChevronRight,
   SdCube,
   SdLog,
+  SdPlay,
+  SdStop,
   SdTrash,
+  Spinner,
   Text,
   Tooltip,
   VStack,
@@ -19,6 +23,13 @@ import {
   formatDuration,
 } from "@soiadeck/ui-system-ts";
 import { usePluginMessages } from "../../i18n";
+import {
+  isActiveOpPhase,
+  isStartFailedState,
+  isStartTransitionActive,
+  isStopTransitionActive,
+  type ModelOpEntry,
+} from "../../lib/model-lifecycle";
 import type { MarketLocal, Model, ModelLastTest } from "../../types/dto";
 import { modelsStyles } from "./models.stylex";
 import { modelsSummaryStyles as s } from "./models-summary.stylex";
@@ -138,28 +149,51 @@ export function ModelsActionMessage({
   msg,
   onClear,
   onOpenLogs,
+  onRetry,
 }: {
-  msg: { text: string; bad?: boolean; error?: unknown; logModel?: string } | null;
+  msg: {
+    text: string;
+    bad?: boolean;
+    error?: unknown;
+    logModel?: string;
+    retryAction?: { kind: "start" | "stop" | "test"; config: string; name: string };
+  } | null;
   onClear: () => void;
   onOpenLogs?: (name: string) => void;
+  onRetry?: (target: { kind: "start" | "stop" | "test"; config: string; name: string }) => void;
 }) {
   const { t } = usePluginMessages();
   if (!msg) return null;
+  const hasActions = Boolean(msg.bad && ((msg.logModel && onOpenLogs) || (msg.retryAction && onRetry)));
   return (
     <Banner
       tier="note"
       status={msg.bad ? "error" : "info"}
       title={msg.text}
       endContent={
-        msg.bad && msg.logModel && onOpenLogs ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onOpenLogs(msg.logModel!)}
-            data-testid="models-message-logs"
-          >
-            {t("local-llm.models.title.logs")}
-          </Button>
+        hasActions ? (
+          <HStack gap={1.5}>
+            {msg.retryAction && onRetry && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => onRetry(msg.retryAction!)}
+                data-testid="models-message-retry"
+              >
+                {t("local-llm.models.action.retry")}
+              </Button>
+            )}
+            {msg.logModel && onOpenLogs && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onOpenLogs(msg.logModel!)}
+                data-testid="models-message-logs"
+              >
+                {t("local-llm.models.title.logs")}
+              </Button>
+            )}
+          </HStack>
         ) : undefined
       }
       isDismissable
@@ -218,6 +252,7 @@ export function ModelsEmptySection({
 
 export function ModelRowActions({
   m,
+  op,
   busy,
   onConfirm,
   onAct,
@@ -226,6 +261,7 @@ export function ModelRowActions({
   onOpen,
 }: {
   m: Model;
+  op?: ModelOpEntry | null;
   busy: boolean;
   onConfirm: () => void;
   onAct: (kind: "start" | "stop", config: string, name: string) => void;
@@ -236,8 +272,22 @@ export function ModelRowActions({
   const { t } = usePluginMessages();
   const rt = m.running;
   const cfg = m.config;
+  const starting = isStartTransitionActive(op, m.state, m.active_operation);
+  const stopping = isStopTransitionActive(op, m.active_operation);
+  const testing = Boolean(op && op.kind === "test" && isActiveOpPhase(op.phase));
+  const startFailed = isStartFailedState(op, m.state, m.active_operation);
+  const isBusy = busy || starting || stopping || testing;
+  const busyLabel = starting
+    ? op?.phase === "loading" || (!op && m.state === "loading")
+      ? t("local-llm.models.action.loading")
+      : t("local-llm.models.action.starting")
+    : stopping
+      ? t("local-llm.models.action.stopping")
+      : testing
+        ? t("local-llm.models.action.testing")
+        : t("local-llm.models.action.processing");
   const blockedUninstall =
-    m.state === "running" || m.state === "loading"
+    starting || stopping || m.state === "running" || m.state === "loading"
       ? t("local-llm.uninstall-dialog.state.running")
       : m.state === "referenced"
         ? t("local-llm.uninstall-dialog.state.referenced")
@@ -248,7 +298,7 @@ export function ModelRowActions({
             : m.state === "unknown"
               ? t("local-llm.uninstall-dialog.state.unknown")
               : null;
-  const uninstallDisabled = busy || Boolean(blockedUninstall);
+  const uninstallDisabled = isBusy || Boolean(blockedUninstall);
   const uninstallTitle = blockedUninstall || t("local-llm.models.title.uninstall");
   return (
     <>
@@ -258,14 +308,23 @@ export function ModelRowActions({
             {t("local-llm.models.row.no-config")}
           </Badge>
         </Tooltip>
-      ) : busy ? (
-        <Button variant="secondary" size="sm" disabled xstyle={modelsStyles.actionButton}>
-          {t("local-llm.models.action.processing")}
+      ) : isBusy ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled
+          aria-busy="true"
+          leading={<Spinner size="sm" aria-hidden="true" />}
+          xstyle={modelsStyles.actionButton}
+          data-testid={starting ? "models-action-starting" : stopping ? "models-action-stopping" : "models-action-busy"}
+        >
+          {busyLabel}
         </Button>
       ) : rt ? (
         <Button
           variant="secondary"
           size="sm"
+          leading={<SdStop size={14} aria-hidden="true" />}
           xstyle={modelsStyles.actionButton}
           onClick={onConfirm}
           data-testid="models-action-stop"
@@ -280,13 +339,14 @@ export function ModelRowActions({
         </Tooltip>
       ) : (
         <Button
-          variant="secondary"
+          variant="primary"
           size="sm"
+          leading={<SdPlay size={14} aria-hidden="true" />}
           xstyle={modelsStyles.actionButton}
           onClick={() => onAct("start", cfg, m.name)}
-          data-testid="models-action-start"
+          data-testid={startFailed ? "models-action-retry" : "models-action-start"}
         >
-          {t("local-llm.models.action.start")}
+          {startFailed ? t("local-llm.models.action.retry") : t("local-llm.models.action.start")}
         </Button>
       )}
       {rt && cfg && (
@@ -297,7 +357,7 @@ export function ModelRowActions({
             ink="muted"
             icon={<SdBeaker size={14} />}
             label={t("local-llm.models.title.test")}
-            disabled={busy}
+            disabled={isBusy}
             onClick={() => onTest(cfg, m.name)}
             data-testid="models-action-test"
           />
@@ -311,7 +371,7 @@ export function ModelRowActions({
             ink="muted"
             icon={<SdChat size={14} />}
             label={t("local-llm.models.title.chat")}
-            disabled={busy}
+            disabled={isBusy}
             onClick={() => onOpen("chat", cfg)}
             data-testid="models-action-chat"
           />
@@ -325,7 +385,6 @@ export function ModelRowActions({
             ink="muted"
             icon={<SdLog size={14} />}
             label={t("local-llm.models.title.logs")}
-            disabled={busy}
             onClick={() => onOpen("logs", m.name)}
             data-testid="models-action-logs"
           />
@@ -339,7 +398,6 @@ export function ModelRowActions({
             ink="muted"
             icon={<SdChevronRight size={14} />}
             label={t("local-llm.models.title.open-detail")}
-            disabled={busy}
             onClick={() => onOpen("detail", m.name)}
             data-testid="models-action-detail"
           />

@@ -25,6 +25,9 @@ export const modelsSummaryStyles = stylex.create({
     gap: spacingVars["--spacing-2"],
     minWidth: 0,
   },
+  metricWarn: {
+    marginInlineStart: "auto",
+  },
   subLine: {
     overflowWrap: "break-word",
   },

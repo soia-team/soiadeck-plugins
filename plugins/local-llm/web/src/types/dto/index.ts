@@ -3,6 +3,14 @@ import type { ModelService } from "../../lib/shared-service";
 
 export type ModelState = "checking" | "downloading" | "loading" | "referenced" | "running" | "stopped" | "unknown";
 
+export interface ActiveModelOperation {
+  operation_id: string;
+  kind: "model_start" | "model_stop";
+  state: "queued" | "running";
+  created_at?: number | null;
+  started_at?: number | null;
+}
+
 export interface ModelRuntime {
   pid: number | null;
   port: number | null;
@@ -93,6 +101,7 @@ export interface Model {
   config_registered: string | null;
   runtime: ModelRuntime | null;
   runtime_generation?: string | null;
+  active_operation?: ActiveModelOperation | null;
   service?: ModelService | null;
   custom_code_detected?: boolean;
   trust_remote_code?: boolean;

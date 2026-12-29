@@ -3,7 +3,21 @@ import { Badge, Button, Grid, HStack, Sparkline, StackItem, StatusDot, Text } fr
 import { FIT_LABEL_KEYS } from "../../i18n/fit-labels";
 import { usePluginMessages } from "../../i18n";
 import type { MessageKey } from "../../i18n/generated/messages.js";
-import { MODEL_STATE_COLOR, MODEL_STATE_DOT, MODEL_STATE_LABEL_KEY } from "../../lib/model-state-badge";
+import {
+  MODEL_STATE_COLOR,
+  MODEL_STATE_DOT,
+  MODEL_STATE_LABEL_KEY,
+  isPulsingModelState,
+  type DisplayModelState,
+} from "../../lib/model-state-badge";
+import {
+  formatElapsedSeconds,
+  isActiveOpPhase,
+  isAnyModelBusy,
+  isStartFailedState,
+  resolveEffectiveModelState,
+  type ModelOpEntry,
+} from "../../lib/model-lifecycle";
 import type { Model } from "../../types/dto";
 import { ModelDownloadProgressCell, ModelResidentSub, ModelRowActions, ModelRowLastTest } from "./ModelRowExtras";
 import { modelsStyles } from "./models.stylex";
@@ -166,36 +180,87 @@ function ModelSizeCell({ m }: { m: Model }) {
   );
 }
 
-function ModelStateCell({ m }: { m: Model }) {
+function ModelStateCell({
+  m,
+  op,
+  nowMs,
+}: {
+  m: Model;
+  op?: ModelOpEntry | null;
+  nowMs: number;
+}) {
   const { t } = usePluginMessages();
   const rt = m.running;
   const unsupported = m.runnable === false && !rt;
+  const startFailed = isStartFailedState(op, m.state, m.active_operation);
+  const effectiveState: DisplayModelState = startFailed
+    ? "failed"
+    : resolveEffectiveModelState(m.state, m.active_operation, op);
+  const isTransition =
+    effectiveState === "starting" || effectiveState === "stopping" || effectiveState === "loading";
+  const elapsedSec =
+    op && isActiveOpPhase(op.phase)
+      ? formatElapsedSeconds(op.startedAt, nowMs)
+      : m.active_operation?.started_at
+        ? formatElapsedSeconds(m.active_operation.started_at * 1000, nowMs)
+        : null;
+  const label = t(MODEL_STATE_LABEL_KEY[effectiveState]);
+  const subText = isTransition
+    ? elapsedSec !== null && elapsedSec > 0
+      ? `${elapsedSec}s`
+      : rt?.port
+        ? `:${rt.port}`
+        : m.port
+          ? `:${m.port}`
+          : "—"
+    : rt
+      ? rt.role === "draft"
+        ? t("local-llm.models.row.shared-pid", { pid: rt.pid ?? "?" })
+        : [rt.port ? `:${rt.port}` : null, rt.pid ? `pid ${rt.pid}` : null].filter(Boolean).join(" · ") ||
+          rt.engine ||
+          "—"
+      : unsupported
+        ? m.unsupported_reason || t("local-llm.models.row.unsupported")
+        : m.engines_supported?.join(" / ") || "—";
+
   return (
-    <StackItem xstyle={modelsStyles.state} data-testid="models-state">
-      <Badge color={MODEL_STATE_COLOR[m.state]} soft xstyle={modelsStyles.statusBadge}>
-        <StatusDot variant={MODEL_STATE_DOT[m.state]} label={t(MODEL_STATE_LABEL_KEY[m.state])} />
-        {t(MODEL_STATE_LABEL_KEY[m.state])}
+    <StackItem xstyle={modelsStyles.state} data-testid="models-state" data-model-state={effectiveState}>
+      <Badge color={MODEL_STATE_COLOR[effectiveState]} soft xstyle={modelsStyles.statusBadge}>
+        <StatusDot
+          variant={MODEL_STATE_DOT[effectiveState]}
+          isPulsing={isPulsingModelState(effectiveState)}
+          label={label}
+        />
+        {label}
       </Badge>
-      <Text
-        as="div"
-        display="block"
-        type="supporting"
-        color={unsupported ? "secondary" : "disabled"}
-        hasTruncateTooltip={unsupported}
-        maxLines={unsupported ? 2 : undefined}
-        title={unsupported ? (m.unsupported_reason ?? undefined) : undefined}
-        xstyle={[modelsStyles.rowSub, !unsupported && modelsStyles.mono] as StyleXStyles}
-      >
-        {rt
-          ? rt.role === "draft"
-            ? t("local-llm.models.row.shared-pid", { pid: rt.pid ?? "?" })
-            : [rt.port ? `:${rt.port}` : null, rt.pid ? `pid ${rt.pid}` : null].filter(Boolean).join(" · ") ||
-              rt.engine ||
-              "—"
-          : unsupported
-            ? m.unsupported_reason || t("local-llm.models.row.unsupported")
-            : m.engines_supported?.join(" / ") || "—"}
-      </Text>
+      {startFailed && op?.errorMessage ? (
+        <Text
+          as="div"
+          display="block"
+          type="supporting"
+          color="error"
+          maxLines={2}
+          hasTruncateTooltip
+          title={op.errorMessage}
+          xstyle={modelsStyles.errorHint}
+          data-testid="models-state-error"
+        >
+          {op.errorMessage}
+        </Text>
+      ) : (
+        <Text
+          as="div"
+          display="block"
+          type="supporting"
+          color={unsupported ? "secondary" : "disabled"}
+          hasTruncateTooltip={unsupported}
+          maxLines={unsupported ? 2 : undefined}
+          title={unsupported ? (m.unsupported_reason ?? undefined) : undefined}
+          xstyle={[modelsStyles.rowSub, !unsupported && modelsStyles.mono] as StyleXStyles}
+        >
+          {subText}
+        </Text>
+      )}
     </StackItem>
   );
 }
@@ -203,6 +268,8 @@ function ModelStateCell({ m }: { m: Model }) {
 /** Single row in the installed models list. */
 export function ModelRow({
   m,
+  op,
+  nowMs,
   series,
   busy,
   confirming,
@@ -214,6 +281,8 @@ export function ModelRow({
   onOpen,
 }: {
   m: Model;
+  op?: ModelOpEntry | null;
+  nowMs: number;
   series?: Array<{ ts: number; tok_s: number }>;
   busy: boolean;
   confirming: ServiceConfirm | null;
@@ -232,6 +301,9 @@ export function ModelRow({
 }) {
   const { t } = usePluginMessages();
   const confirmStop = confirming?.kind === "stop";
+  const rowBusy = busy || isAnyModelBusy(op, m.state, m.active_operation);
+  const startFailed = isStartFailedState(op, m.state, m.active_operation);
+  const effectiveState = resolveEffectiveModelState(m.state, m.active_operation, op);
   const notice = confirming
     ? serviceNotice(t, confirming.kind, m.service, confirming.others, {
         port: confirming.port,
@@ -245,7 +317,9 @@ export function ModelRow({
           modelsStyles.row,
           modelsStyles.rowHover,
           modelsStyles.rowBar,
-          Boolean(m.running) && modelsStyles.rowBarOn,
+          (Boolean(m.running) || effectiveState === "starting" || effectiveState === "loading") && modelsStyles.rowBarOn,
+          effectiveState === "stopping" && modelsStyles.rowBarWarn,
+          startFailed && modelsStyles.rowBarError,
           confirming !== null && modelsStyles.rowConfirm,
           modelsStyles.rowNarrow5,
           modelsStyles.rowNarrow3,
@@ -279,11 +353,12 @@ export function ModelRow({
         </Text>
       </StackItem>
       <ModelThroughputNote m={m} series={series} />
-      <ModelStateCell m={m} />
+      <ModelStateCell m={m} op={op} nowMs={nowMs} />
       <HStack xstyle={[modelsStyles.actions, modelsStyles.actionsWide] as StyleXStyles} data-testid="models-actions">
         <ModelRowActions
           m={m}
-          busy={busy}
+          op={op}
+          busy={rowBusy}
           onConfirm={onConfirm}
           onAct={onAct}
           onTest={onTest}
@@ -291,7 +366,7 @@ export function ModelRow({
           onOpen={onOpen}
         />
       </HStack>
-      {confirming && m.config && confirmStop === Boolean(m.running) && !busy && (
+      {confirming && m.config && confirmStop === Boolean(m.running) && !rowBusy && (
         <HStack xstyle={modelsStyles.confirmBar} data-testid="models-confirm-bar">
           <Text
             type="supporting"

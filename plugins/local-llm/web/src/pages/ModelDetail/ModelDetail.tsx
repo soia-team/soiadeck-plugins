@@ -21,6 +21,7 @@ import { TrustRemoteCodeDialog } from "../../components/TrustRemoteCodeDialog";
 import { ModelDetailChartsCard } from "./ModelDetailChartsCard";
 import { ModelDetailEventsCard } from "./ModelDetailEventsCard";
 import { ModelDetailActions, ModelDetailMeta, ModelDetailStatus } from "./ModelDetailHeaderActions";
+import { ModelDetailLaunchParamsCard } from "./ModelDetailLaunchParamsCard";
 import { ModelDetailAssetsCard, ModelDetailRuntimeCard } from "./ModelDetailSidebar";
 import { ModelDetailAvailabilityCard, ModelDetailStatsSection } from "./ModelDetailStatsAndAvailability";
 import { ModelDetailTestsCard } from "./ModelDetailTestsCard";
@@ -124,7 +125,7 @@ export function ModelDetail({
       breadcrumbLabel={platformT("platform.detail.breadcrumb")}
       headerLayout="stacked"
       responsive
-      status={vm.detail ? <ModelDetailStatus detail={vm.detail} t={vm.t} /> : null}
+      status={vm.detail ? <ModelDetailStatus detail={vm.detail} op={vm.op} t={vm.t} /> : null}
       subtitle={detailSubtitle(vm.detail, vm.refreshedAt, formatTime, vm.t)}
       backLabel={platformT("platform.detail.back")}
       onBack={onBack}
@@ -199,19 +200,37 @@ export function ModelDetail({
               status={vm.visibleActMsg.bad ? "error" : "info"}
               title={vm.visibleActMsg.text}
               endContent={
-                vm.visibleActMsg.bad && vm.visibleActMsg.logModel && onOpen ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => onOpen("logs", vm.visibleActMsg!.logModel!)}
-                    data-testid="model-detail-message-logs"
-                  >
-                    {vm.t("local-llm.models.title.logs")}
-                  </Button>
+                vm.visibleActMsg.bad && (vm.visibleActMsg.retryKind || (vm.visibleActMsg.logModel && onOpen)) ? (
+                  <HStack gap={1.5}>
+                    {vm.visibleActMsg.retryKind && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() =>
+                          vm.visibleActMsg!.retryKind === "test"
+                            ? void vm.runTest()
+                            : void vm.act(vm.visibleActMsg!.retryKind!)
+                        }
+                        data-testid="model-detail-message-retry"
+                      >
+                        {vm.t("local-llm.model-detail.retry")}
+                      </Button>
+                    )}
+                    {vm.visibleActMsg.logModel && onOpen && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onOpen("logs", vm.visibleActMsg!.logModel!)}
+                        data-testid="model-detail-message-logs"
+                      >
+                        {vm.t("local-llm.models.title.logs")}
+                      </Button>
+                    )}
+                  </HStack>
                 ) : undefined
               }
               isDismissable
-              onDismiss={() => vm.setActMsg(null)}
+              onDismiss={vm.dismissActMsg}
             />
           )}
 
@@ -271,6 +290,8 @@ export function ModelDetail({
             />
             <ModelDetailEventsCard histNotice={vm.histNotice} events={vm.events} t={vm.t} />
           </Stack>
+
+          <ModelDetailLaunchParamsCard detail={vm.detail} t={vm.t} />
 
           <Stack xstyle={s.lowerRow}>
             <ModelDetailAssetsCard detail={vm.detail} t={vm.t} />
