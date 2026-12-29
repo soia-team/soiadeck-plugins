@@ -423,6 +423,12 @@ class BrowserHostP14Tests(unittest.TestCase):
         default_profile = self.profiles_root / "default"
         (default_profile / "Local Storage" / "leveldb").mkdir(parents=True)
         (default_profile / "Cookies").write_text("cookie-db", encoding="utf-8")
+        (default_profile / "Default" / "Network").mkdir(parents=True)
+        (default_profile / "Default" / "Cookies").write_text("default-cookies", encoding="utf-8")
+        (default_profile / "Default" / "Network" / "Cookies").write_text("net-cookies", encoding="utf-8")
+        legacy_profile = self.profiles_root / "engine-default"
+        (legacy_profile / "Default").mkdir(parents=True)
+        (legacy_profile / "Default" / "Cookies").write_text("legacy-cookies", encoding="utf-8")
         other_profile = self.profiles_root / "other"
         other_profile.mkdir(parents=True)
         (other_profile / "Cookies").write_text("keep-me", encoding="utf-8")
@@ -433,6 +439,7 @@ class BrowserHostP14Tests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(err["code"], "request.confirmation_required")
         self.assertTrue((default_profile / "Cookies").exists())
+        self.assertTrue((default_profile / "Default" / "Cookies").exists())
 
         status, wiped = self._request(
             "POST",
@@ -441,7 +448,11 @@ class BrowserHostP14Tests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn("Cookies", wiped["removed_entries"])
+        self.assertIn("Default/Cookies", wiped["removed_entries"])
         self.assertFalse((default_profile / "Cookies").exists())
+        self.assertFalse((default_profile / "Default" / "Cookies").exists())
+        self.assertFalse((default_profile / "Default" / "Network" / "Cookies").exists())
+        self.assertFalse((legacy_profile / "Default" / "Cookies").exists())
         self.assertFalse((default_profile / "Local Storage").exists())
         self.assertTrue((other_profile / "Cookies").exists())
         self.assertGreaterEqual(len(self.peer.wait_for_call("Network.clearBrowserCookies", min_count=1)), 1)
@@ -835,6 +846,37 @@ class BrowserHostP14Tests(unittest.TestCase):
             srv.server_close()
             runtime.close()
             service.stop()
+
+    def test_screencast_frame_ack_uses_async_transport(self) -> None:
+        from backend.browser_host_p1_4.screencast_stream import ScreencastRelay
+
+        async_calls: list[tuple[str, dict | None, str | None]] = []
+        sync_calls: list[str] = []
+
+        class _AsyncAwareTransport:
+            def __init__(self) -> None:
+                self.cb = None
+
+            def call(self, method: str, params=None, *, cdp_session_id=None, timeout_s: float = 10.0):
+                sync_calls.append(method)
+                if method == "Page.screencastFrameAck":
+                    raise AssertionError("screencastFrameAck must not block synchronously when send_async is available")
+                return {}
+
+            def send_async(self, method: str, params=None, *, cdp_session_id=None) -> None:
+                async_calls.append((method, params, cdp_session_id))
+
+            def subscribe_event(self, method: str, callback):
+                if method == "Page.screencastFrame":
+                    self.cb = callback
+                return lambda: None
+
+        tr = _AsyncAwareTransport()
+        relay = ScreencastRelay(tr)
+        assert tr.cb is not None
+        tr.cb({"method": "Page.screencastFrame", "sessionId": "cdp-1", "params": {"sessionId": 42, "data": "ZmFrZQ=="}})
+        self.assertEqual(async_calls, [("Page.screencastFrameAck", {"sessionId": 42}, "cdp-1")])
+        self.assertNotIn("Page.screencastFrameAck", sync_calls)
 
 
 if __name__ == "__main__":

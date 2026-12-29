@@ -238,8 +238,23 @@ class TestManifestAndHygiene(unittest.TestCase):
         with self.assertRaises(SimulatorError):
             validate_log_query(predicate="bad\npredicate")
         self.assertEqual(validate_open_url("https://example.com"), "https://example.com")
-        with self.assertRaises(SimulatorError):
-            validate_open_url("https://example.com\r\ninjected")
+        for bad_url in (
+            "https://example.com\r\ninjected",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "http://127.0.0.1:8080/",
+            "http://localhost:3000/",
+            "http://sub.localhost:3000/",
+            "http://[::1]:8080/",
+            "http://[::ffff:127.0.0.1]:8080/",
+            "http://2130706433:8080/",
+            "http://10.0.0.1/",
+            "http://192.168.1.1/",
+            "https://example.com:21005/",
+            "http://example.com:5173/",
+        ):
+            with self.assertRaises(SimulatorError, msg=f"expected blocked URL: {bad_url}"):
+                validate_open_url(bad_url)
         self.assertEqual(validate_bundle_id("com.apple.Preferences"), "com.apple.Preferences")
         with self.assertRaises(SimulatorError):
             validate_bundle_id("bad;id")

@@ -228,6 +228,27 @@ class LocalNetworkPluginTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 GeoIpReader(str(symlink_file))
 
+    def test_command_runner_strips_proxy_token_from_child_env(self) -> None:
+        from backend.command_runner import _sanitized_child_env
+
+        old_proxy = os.environ.get("PLUGIN_PROXY_TOKEN")
+        old_soia = os.environ.get("SOIADECK_SECRET")
+        os.environ["PLUGIN_PROXY_TOKEN"] = "secret-proxy-token"
+        os.environ["SOIADECK_SECRET"] = "secret-host-val"
+        try:
+            env = _sanitized_child_env()
+            self.assertNotIn("PLUGIN_PROXY_TOKEN", env)
+            self.assertNotIn("SOIADECK_SECRET", env)
+        finally:
+            if old_proxy is None:
+                os.environ.pop("PLUGIN_PROXY_TOKEN", None)
+            else:
+                os.environ["PLUGIN_PROXY_TOKEN"] = old_proxy
+            if old_soia is None:
+                os.environ.pop("SOIADECK_SECRET", None)
+            else:
+                os.environ["SOIADECK_SECRET"] = old_soia
+
 
 if __name__ == "__main__":
     unittest.main()

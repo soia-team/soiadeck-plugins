@@ -425,7 +425,7 @@ def test_engine_pipe_runtime() -> None:
                 assert not any("--remote-debugging-port" in item for item in argv)
                 assert "--ignore-certificate-errors" not in argv
                 assert entry["soiadeck_vars"] == []
-            prefs_path = root / "d-main" / "profiles" / "engine-default" / "Default" / "Preferences"
+            prefs_path = root / "d-main" / "profiles" / "default" / "Default" / "Preferences"
             prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
             assert prefs["dns_prefetching"]["enabled"] is False
             assert prefs["net"]["network_prediction_options"] == 2
@@ -866,12 +866,45 @@ def test_localhost_single_port_exemption_and_proxy_guards() -> None:
         proxy = _MockRedirectDialProxy(policy=policy, dial_validated_ip=_dial_with_public_stub)
         proxy_port = proxy.start()
         try:
-            # Exempted 127.0.0.1:<dev_port> succeeds through proxy.
+            # Exempted 127.0.0.1:<dev_port> succeeds for sess-a via session-scoped credentials.
             c1 = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=3.0)
-            c1.request("GET", f"http://127.0.0.1:{dev_port}/app", headers={"Proxy-Authorization": proxy.auth_header_value()})
+            c1.request(
+                "GET",
+                f"http://127.0.0.1:{dev_port}/app",
+                headers={"Proxy-Authorization": proxy.auth_header_value(session_id="sess-a")},
+            )
             r1 = c1.getresponse()
             assert r1.status == 200 and r1.read() == b"hello-dev"
             c1.close()
+
+            # Other sessions and unscoped proxy credentials must not inherit sess-a's exemption.
+            for other_hdr in (proxy.auth_header_value(session_id="sess-b"), proxy.auth_header_value()):
+                c_iso = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=3.0)
+                c_iso.request(
+                    "GET",
+                    f"http://127.0.0.1:{dev_port}/app",
+                    headers={"Proxy-Authorization": other_hdr},
+                )
+                r_iso = c_iso.getresponse()
+                r_iso.read()
+                assert r_iso.status == 403 and r_iso.getheader("X-SoiaDeck-Blocked") == "1"
+                c_iso.close()
+
+            # Malformed, negative, and oversized chunk lengths must be rejected without looping or OOM.
+            for bad_chunk in (b"-1\r\n\r\n", b"+1\r\na\r\n0\r\n\r\n", b"ffffffff\r\n"):
+                raw_sock = socket.create_connection(("127.0.0.1", proxy_port), timeout=2.0)
+                try:
+                    req_bytes = (
+                        f"POST http://127.0.0.1:{dev_port}/app HTTP/1.1\r\n"
+                        f"Host: 127.0.0.1:{dev_port}\r\n"
+                        f"Proxy-Authorization: {proxy.auth_header_value(session_id='sess-a')}\r\n"
+                        "Transfer-Encoding: chunked\r\n\r\n"
+                    ).encode("ascii") + bad_chunk
+                    raw_sock.sendall(req_bytes)
+                    resp_head = raw_sock.recv(512)
+                    assert resp_head.startswith(b"HTTP/1.1 400") or resp_head.startswith(b"HTTP/1.1 502"), resp_head
+                finally:
+                    raw_sock.close()
 
             # Upstream public stub returning 302 Location: http://127.0.0.1:<pub_port>/target (even if exempt!) is blocked by proxy.
             policy.grant_localhost_exemption("sess-a", raw_url=f"http://127.0.0.1:{pub_port}/")
@@ -879,7 +912,7 @@ def test_localhost_single_port_exemption_and_proxy_guards() -> None:
             c2.request(
                 "GET",
                 f"http://public.example:{pub_port}/bounce",
-                headers={"Proxy-Authorization": proxy.auth_header_value()},
+                headers={"Proxy-Authorization": proxy.auth_header_value(session_id="sess-a")},
             )
             r2 = c2.getresponse()
             assert r2.status == 403 and r2.getheader("X-SoiaDeck-Blocked") == "1"

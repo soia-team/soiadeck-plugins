@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Sequence
+
+_STRIPPED_ENV_KEYS = frozenset({"PLUGIN_PROXY_TOKEN"})
+
+
+def _sanitized_child_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in _STRIPPED_ENV_KEYS and not key.startswith("SOIADECK_") and not key.endswith("_PROXY_TOKEN")
+    }
 
 ALLOWED_COMMANDS = frozenset({
     "route",
@@ -30,6 +41,7 @@ class CommandRunner:
             proc = subprocess.run(
                 args,
                 shell=False,
+                env=_sanitized_child_env(),
                 capture_output=True,
                 text=True,
                 errors="replace",

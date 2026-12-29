@@ -22,6 +22,9 @@ PAGE_TTL_MS = 30 * 24 * 3600 * 1000
 _PROFILE_DATA_TARGETS = (
     "Cookies",
     "Cookies-journal",
+    "Trust Tokens",
+    "Trust Tokens-journal",
+    "TransportSecurity",
     "Local Storage",
     "Session Storage",
     "IndexedDB",
@@ -31,7 +34,9 @@ _PROFILE_DATA_TARGETS = (
     "GPUCache",
     "SharedStorage",
     "Storage",
+    "Network",
 )
+_PROFILE_SUBDIRS = ("", "Default", "Default/Network")
 
 
 def strip_url_query_and_fragment(raw_url: str | None) -> str | None:
@@ -228,17 +233,22 @@ class BrowserDataCleaner:
         resolved_profile = profile_dir.resolve()
         if not resolved_profile.is_relative_to(resolved_root) or resolved_profile == resolved_root:
             raise ValueError("Refusing to wipe directory outside isolated profiles root")
-        for name in _PROFILE_DATA_TARGETS:
-            target = resolved_profile / name
-            if not target.exists() and not target.is_symlink():
+        for subdir in _PROFILE_SUBDIRS:
+            base = resolved_profile / subdir if subdir else resolved_profile
+            if not base.exists() or os.path.islink(base):
                 continue
-            if target.is_symlink():
-                target.unlink()
-            elif target.is_dir():
-                shutil.rmtree(target)
-            else:
-                target.unlink()
-            removed.append(name)
+            for name in _PROFILE_DATA_TARGETS:
+                target = base / name
+                if not target.exists() and not target.is_symlink():
+                    continue
+                if target.is_symlink():
+                    target.unlink()
+                elif target.is_dir():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+                rel = f"{subdir}/{name}" if subdir else name
+                removed.append(rel)
         return removed
 
     def clear_login_data(
@@ -253,7 +263,11 @@ class BrowserDataCleaner:
                 },
             }
         safe_profile = "".join(ch for ch in profile_id if ch.isalnum() or ch in ("-", "_")) or "default"
-        profile_dir = self._profiles_root / safe_profile
+        profile_dirs = [self._profiles_root / safe_profile]
+        if safe_profile == "default":
+            legacy_dir = self._profiles_root / "engine-default"
+            if legacy_dir.exists() and not os.path.islink(legacy_dir):
+                profile_dirs.append(legacy_dir)
         sessions = self._registry.all_sessions()
 
         for st in sessions:
@@ -262,6 +276,7 @@ class BrowserDataCleaner:
             except Exception as exc:  # noqa: BLE001
                 _LOG.debug("stop_loading_skipped session=%s error=%s", st.session_id, type(exc).__name__)
 
+        cdp_failures: list[str] = []
         for st in sessions:
             try:
                 self._cdp.call("Network.clearBrowserCookies", {}, cdp_session_id=st.cdp_session_id, timeout_s=5.0)
@@ -273,7 +288,8 @@ class BrowserDataCleaner:
                     timeout_s=5.0,
                 )
             except Exception as exc:  # noqa: BLE001
-                _LOG.debug("cdp_storage_clear_skipped session=%s error=%s", st.session_id, type(exc).__name__)
+                _LOG.warning("cdp_storage_clear_failed session=%s error=%s", st.session_id, type(exc).__name__)
+                cdp_failures.append(st.session_id)
 
         if not sessions:
             try:
@@ -287,7 +303,29 @@ class BrowserDataCleaner:
             except Exception as exc:  # noqa: BLE001
                 _LOG.debug("cdp_global_storage_clear_skipped error=%s", type(exc).__name__)
 
-        removed_entries = self._wipe_isolated_profile_dir(profile_dir)
+        removed_entries: list[str] = []
+        try:
+            for pdir in profile_dirs:
+                removed_entries.extend(self._wipe_isolated_profile_dir(pdir))
+        except OSError as exc:
+            _LOG.warning("profile_dir_wipe_failed profile=%s error=%s", safe_profile, type(exc).__name__)
+            return 500, {
+                "code": "browser.clear_login_data_failed",
+                "error": {
+                    "code": "browser.clear_login_data_failed",
+                    "message": "Failed to delete isolated profile login data from disk",
+                },
+            }
+
+        if cdp_failures:
+            return 502, {
+                "code": "browser.clear_login_data_failed",
+                "error": {
+                    "code": "browser.clear_login_data_failed",
+                    "message": "Failed to clear login data on active browser sessions",
+                },
+                "details": {"failed_sessions": cdp_failures, "removed_entries": removed_entries},
+            }
 
         reloaded = 0
         for st in sessions:

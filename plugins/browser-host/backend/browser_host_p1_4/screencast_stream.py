@@ -268,12 +268,20 @@ class ScreencastRelay:
         cdp_sid = event.get("sessionId")
         if frame_sid is not None:
             try:
-                self._cdp.call(
-                    "Page.screencastFrameAck",
-                    {"sessionId": frame_sid},
-                    cdp_session_id=cdp_sid,
-                    timeout_s=2.0,
-                )
+                send_async = getattr(self._cdp, "send_async", None)
+                if callable(send_async):
+                    send_async(
+                        "Page.screencastFrameAck",
+                        {"sessionId": frame_sid},
+                        cdp_session_id=cdp_sid,
+                    )
+                else:
+                    self._cdp.call(
+                        "Page.screencastFrameAck",
+                        {"sessionId": frame_sid},
+                        cdp_session_id=cdp_sid,
+                        timeout_s=2.0,
+                    )
             except Exception:  # noqa: BLE001 - target may have navigated/closed
                 pass
         if not isinstance(data_b64, str) or not data_b64:

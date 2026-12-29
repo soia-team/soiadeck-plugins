@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 import json
 import math
+import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -368,19 +370,65 @@ class _SessionTakeoverState:
     wait_outcome: str | None = None
     handback_note: str | None = None
     pending_submit_grant: tuple[str, str] | None = None
+    had_human_takeover: bool = False
     inflight: dict[int, InflightCallLease] = field(default_factory=dict)
 
 
 class TakeoverStateMachine:
     """Thread-safe takeover barrier enforcing fail-closed read/screenshot/write isolation."""
 
-    def __init__(self, *, settle_timeout_s: float = MAX_INFLIGHT_SETTLE_SECONDS) -> None:
+    def __init__(
+        self,
+        *,
+        settle_timeout_s: float = MAX_INFLIGHT_SETTLE_SECONDS,
+        profiles_root: Path | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._cond = threading.Condition(self._lock)
         self._settle_timeout_s = max(0.05, min(float(settle_timeout_s), MAX_INFLIGHT_SETTLE_SECONDS))
+        self._profiles_root = Path(profiles_root) if profiles_root is not None else None
         self._sessions: dict[str, _SessionTakeoverState] = {}
+        self._takeover_sessions: set[str] = set()
+        self._tainted_profiles: set[str] = set()
         self._next_call_id = 1
         self._logs: list[str] = []
+
+    def _taint_marker_path(self, profile_id: str = "default") -> Path | None:
+        if self._profiles_root is None:
+            return None
+        safe_profile = "".join(ch for ch in profile_id if ch.isalnum() or ch in ("-", "_")) or "default"
+        return self._profiles_root / safe_profile / ".human-takeover-taint"
+
+    def _mark_human_takeover_locked(self, session_id: str, *, profile_id: str = "default") -> None:
+        rec = self._get_or_create(session_id)
+        rec.had_human_takeover = True
+        self._takeover_sessions.add(session_id)
+        self._tainted_profiles.add(profile_id)
+        marker = self._taint_marker_path(profile_id)
+        if marker is not None:
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                try:
+                    os.write(fd, b"1\n")
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+
+    def is_evaluate_disabled(self, session_id: str, *, profile_id: str = "default") -> bool:
+        """Return True if this session or profile has ever undergone human takeover."""
+        with self._lock:
+            if session_id in self._takeover_sessions or profile_id in self._tainted_profiles:
+                return True
+            rec = self._sessions.get(session_id)
+            if rec is not None and rec.had_human_takeover:
+                return True
+            marker = self._taint_marker_path(profile_id)
+            if marker is not None and marker.exists():
+                self._tainted_profiles.add(profile_id)
+                return True
+            return False
 
     def _log(self, event: str, **fields: Any) -> None:
         pairs = " ".join(f"{k}={v}" for k, v in sorted(fields.items()) if v is not None)
@@ -533,6 +581,7 @@ class TakeoverStateMachine:
                 rec.active_page_id = page_id
             rec.state = ControlState.HUMAN_TAKEOVER
             rec.pending_submit_grant = None
+            self._mark_human_takeover_locked(session_id)
             if reason is not None:
                 rec.reason = reason
             elif rec.reason is None:
@@ -547,6 +596,8 @@ class TakeoverStateMachine:
         with self._lock:
             rec = self._get_or_create(session_id)
             prev = rec.state
+            if prev in (ControlState.HUMAN_TAKEOVER, ControlState.AWAITING_HUMAN):
+                self._mark_human_takeover_locked(session_id)
             rec.state = ControlState.AGENT_ACTIVE
             rec.reason = None
             rec.handback_note = note

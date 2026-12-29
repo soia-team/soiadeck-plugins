@@ -23,7 +23,7 @@ Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl
 ## Runtime & Security Model
 
 - Pure Python standard library backend (`backend/`), zero third-party runtime dependencies.
-- Local loopback HTTP/SSE ingress only (`ingress: "local"`), authenticated with `X-SoiaDeck-Plugin-Token` when `PLUGIN_PROXY_TOKEN` is set.
+- Local loopback HTTP/SSE ingress only (`ingress: "local"`), authenticated with `X-SoiaDeck-Proxy-Token` when `PLUGIN_PROXY_TOKEN` is set.
 - Every subprocess invocation uses `shell=False` with all `SOIADECK_*` environment variables stripped.
 - Single-device exclusivity: only one active session may hold a given simulator UDID at a time (`409 ios_simulator.device_busy`).
 - Takeover barrier:

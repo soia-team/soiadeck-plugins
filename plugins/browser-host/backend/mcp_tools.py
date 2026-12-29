@@ -1448,6 +1448,12 @@ class McpToolDispatcher:
             return {"content": [{"type": "text", "text": f"Pressed {key}."}], "structuredContent": res, "isError": False}
 
         if tool_name == "browser_evaluate":
+            if self._takeover.is_evaluate_disabled(session_id):
+                raise BrowserToolError(
+                    "evaluate_blocked",
+                    "JavaScript evaluation is permanently disabled for sessions or profiles after human takeover.",
+                    details={"reason": "human_takeover_disabled"},
+                )
             page_id = self._require_str(args, "page_id")
             expression = validate_evaluate_expression(args.get("expression"))
             raw_timeout = args.get("timeout_seconds", 5.0)

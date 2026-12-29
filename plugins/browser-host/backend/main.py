@@ -512,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         socket_path=mcp_socket_target,
         bridge_token=mcp_bridge_token,
         on_session_state_change=_sync_p14_from_mcp,
+        profiles_root=p1_4.profiles_root,
     )
     mcp_socket_path = service.start_uds()
     os.environ["SOIADECK_BROWSER_MCP_SOCKET"] = mcp_socket_path

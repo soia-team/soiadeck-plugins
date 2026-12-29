@@ -189,6 +189,15 @@ class BrowserEngineCdpTransport(CdpTransportPort):
         except BrowserEngineError as exc:
             raise self._map_error(method, exc) from exc
 
+    def send_async(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        cdp_session_id: str | None = None,
+    ) -> None:
+        self._engine.send_cdp_async(method, params, cdp_session_id=cdp_session_id)
+
     def subscribe_event(
         self, method: str, callback: Callable[[dict[str, Any]], None]
     ) -> Callable[[], None]:

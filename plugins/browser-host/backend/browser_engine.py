@@ -403,7 +403,7 @@ class BrowserEngine:
 
             proxy_port = self._proxy.start()
             self._policy.add_protected_ports([proxy_port])
-            profile_dir = self._data_root / "profiles" / "engine-default"
+            profile_dir = self._data_root / "profiles" / "default"
             _seed_isolated_profile_preferences(profile_dir)
             cmd = [runtime.executable_path] + build_chromium_launch_args(
                 profile_dir=profile_dir,
@@ -722,6 +722,20 @@ class BrowserEngine:
             raise BrowserEngineError("browser.runtime_incompatible", "CDP pipe client is not available.")
         return client.call(method, params, session_id=cdp_session_id, timeout=timeout)
 
+    def send_cdp_async(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        cdp_session_id: str | None = None,
+    ) -> None:
+        """Send a fire-and-forget CDP command without blocking the reader thread."""
+        with self._lock:
+            client = self._client
+        if client is None:
+            return
+        client.send_async(method, params, session_id=cdp_session_id)
+
     def validate_navigation_url(self, url: str, *, session_id: str | None = None) -> tuple[str, int, list[str]]:
         """Validate a document navigation URL against SSRF policy and session exemptions."""
         return self._policy.validate_url_target(
@@ -834,6 +848,7 @@ class BrowserEngine:
                 except BrowserEngineError:
                     pass
         self.revoke_session_exemptions(chat_session_id)
+        self._proxy.revoke_session_credentials(chat_session_id)
 
     def _handle_cdp_event(self, method: str, params: dict[str, Any], cdp_sid: str | None) -> None:
         with self._lock:
@@ -1162,7 +1177,7 @@ class BrowserEngine:
             and (f"127.0.0.1:{proxy_port}" in origin or f"localhost:{proxy_port}" in origin)
         )
         if matches_proxy:
-            username, password = self._proxy.credentials
+            username, password = self._proxy.credentials_for_session(tab.chat_session_id)
             auth_response = {
                 "response": "ProvideCredentials",
                 "username": username,

@@ -67,7 +67,7 @@ class TestSessionsAndHttp(unittest.TestCase):
         headers = {}
         eff_token = self.token if token is None else token
         if eff_token:
-            headers["X-SoiaDeck-Plugin-Token"] = eff_token
+            headers["X-SoiaDeck-Proxy-Token"] = eff_token
         payload = None
         if body is not None:
             payload = json.dumps(body).encode("utf-8")
@@ -82,6 +82,13 @@ class TestSessionsAndHttp(unittest.TestCase):
         status, payload = self._req("GET", "/api/plugins/ios-simulator/health", token="")
         self.assertEqual(status, 403)
         self.assertEqual(payload["code"], "auth.proxy_token_invalid")
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        conn.request("GET", "/api/plugins/ios-simulator/health", headers={"X-SoiaDeck-Plugin-Token": self.token})
+        wrong_hdr_resp = conn.getresponse()
+        wrong_hdr_resp.read()
+        conn.close()
+        self.assertEqual(wrong_hdr_resp.status, 403)
 
         status, health = self._req("GET", "/api/plugins/ios-simulator/health")
         self.assertEqual(status, 200)
@@ -243,7 +250,7 @@ class TestSessionsAndHttp(unittest.TestCase):
         conn.request(
             "GET",
             "/api/plugins/ios-simulator/sessions/s-sse/stream",
-            headers={"X-SoiaDeck-Plugin-Token": self.token},
+            headers={"X-SoiaDeck-Proxy-Token": self.token},
         )
         resp = conn.getresponse()
         self.assertEqual(resp.status, 200)

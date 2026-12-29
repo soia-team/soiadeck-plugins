@@ -374,6 +374,11 @@ class McpV2ToolsTests(unittest.TestCase):
         res_after = service.dispatcher.call_tool(sid, "browser_select_page", {"page_id": page_id})
         self.assertFalse(res_after["isError"])
 
+        eval_after = service.dispatcher.call_tool(sid, "browser_evaluate", {"page_id": page_id, "expression": "document.title"})
+        self.assertTrue(eval_after["isError"])
+        self.assertEqual(eval_after["structuredContent"]["error"]["code"], "evaluate_blocked")
+        self.assertEqual(eval_after["structuredContent"]["error"]["details"]["reason"], "human_takeover_disabled")
+
     def test_engine_cdp_ring_buffers_select_tab_press_key_and_evaluate(self) -> None:
         with tempfile.TemporaryDirectory(prefix="sd-bh-v2-") as tmp:
             engine = BrowserEngine(data_root=Path(tmp), search_paths=(), env_path="")

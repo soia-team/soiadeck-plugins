@@ -6,6 +6,7 @@ import base64
 from collections.abc import Callable
 import hmac
 import ipaddress
+import re
 import secrets
 import selectors
 import socket
@@ -22,7 +23,10 @@ from .security_policy import (
 )
 
 MAX_HEADER_BYTES = 65536
+MAX_CHUNK_HEADER_BYTES = 4096
+MAX_CHUNK_BYTES = 16 * 1024 * 1024
 RELAY_CHUNK_BYTES = 16384
+_HEX_DIGITS_RE = re.compile(rb"^[0-9A-Fa-f]+$")
 DialIpFn = Callable[[str, int], socket.socket]
 
 _RESP_400 = (
@@ -148,23 +152,65 @@ def _forward_request_body(
         while True:
             crlf = buf.find(b"\r\n")
             while crlf == -1:
+                if len(buf) > MAX_CHUNK_HEADER_BYTES:
+                    raise ValueError("chunk_header_too_large")
                 more = client_sock.recv(RELAY_CHUNK_BYTES)
                 if not more:
                     raise ValueError("truncated_chunked_body")
                 buf.extend(more)
                 crlf = buf.find(b"\r\n")
+            if crlf > MAX_CHUNK_HEADER_BYTES:
+                raise ValueError("chunk_header_too_large")
             size_tok = bytes(buf[:crlf]).split(b";", 1)[0].strip()
+            if not size_tok or not _HEX_DIGITS_RE.fullmatch(size_tok):
+                raise ValueError("invalid_chunk_size")
             size = int(size_tok, 16)
-            needed = crlf + 2 + size + 2
-            while len(buf) < needed:
+            if size < 0 or size > MAX_CHUNK_BYTES:
+                raise ValueError("chunk_too_large")
+            upstream_sock.sendall(bytes(buf[: crlf + 2]))
+            del buf[: crlf + 2]
+            if size == 0:
+                trailer_bytes = 0
+                while True:
+                    t_crlf = buf.find(b"\r\n")
+                    while t_crlf == -1:
+                        if trailer_bytes + len(buf) > MAX_HEADER_BYTES:
+                            raise ValueError("chunk_trailer_too_large")
+                        more = client_sock.recv(RELAY_CHUNK_BYTES)
+                        if not more:
+                            raise ValueError("truncated_chunked_body")
+                        buf.extend(more)
+                        t_crlf = buf.find(b"\r\n")
+                    line = bytes(buf[: t_crlf + 2])
+                    del buf[: t_crlf + 2]
+                    trailer_bytes += len(line)
+                    if trailer_bytes > MAX_HEADER_BYTES:
+                        raise ValueError("chunk_trailer_too_large")
+                    upstream_sock.sendall(line)
+                    if line == b"\r\n":
+                        return
+            remaining = size
+            while remaining > 0:
+                if buf:
+                    take = min(len(buf), remaining)
+                    upstream_sock.sendall(bytes(buf[:take]))
+                    del buf[:take]
+                    remaining -= take
+                else:
+                    more = client_sock.recv(min(RELAY_CHUNK_BYTES, remaining))
+                    if not more:
+                        raise ValueError("truncated_chunked_body")
+                    upstream_sock.sendall(more)
+                    remaining -= len(more)
+            while len(buf) < 2:
                 more = client_sock.recv(RELAY_CHUNK_BYTES)
                 if not more:
                     raise ValueError("truncated_chunked_body")
                 buf.extend(more)
-            upstream_sock.sendall(bytes(buf[:needed]))
-            del buf[:needed]
-            if size == 0:
-                return
+            if bytes(buf[:2]) != b"\r\n":
+                raise ValueError("invalid_chunk_terminator")
+            upstream_sock.sendall(b"\r\n")
+            del buf[:2]
 
 
 class LocalFilteringProxy:
@@ -184,6 +230,7 @@ class LocalFilteringProxy:
         self._password = secrets.token_urlsafe(24)
         expected_raw = f"{self._username}:{self._password}".encode("utf-8")
         self._expected_b64 = base64.b64encode(expected_raw).decode("ascii")
+        self._session_creds: dict[str, tuple[str, str, str]] = {}
 
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
@@ -207,11 +254,38 @@ class LocalFilteringProxy:
 
     @property
     def credentials(self) -> tuple[str, str]:
-        """Return per-session proxy credentials (for in-memory pipe auth replies only)."""
+        """Return default proxy credentials (no session localhost exemptions)."""
         return self._username, self._password
 
-    def auth_header_value(self) -> str:
-        """Return expected ``Proxy-Authorization`` header value."""
+    def credentials_for_session(self, session_id: str) -> tuple[str, str]:
+        """Return stable per-session proxy credentials isolating session exemptions."""
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return self.credentials
+        with self._lock:
+            entry = self._session_creds.get(clean_sid)
+            if entry is not None:
+                return entry[0], entry[1]
+            user = f"sd-s-{secrets.token_hex(8)}"
+            pwd = secrets.token_urlsafe(24)
+            b64 = base64.b64encode(f"{user}:{pwd}".encode("utf-8")).decode("ascii")
+            self._session_creds[clean_sid] = (user, pwd, b64)
+            return user, pwd
+
+    def revoke_session_credentials(self, session_id: str) -> None:
+        """Drop per-session proxy credentials when a browser session closes."""
+        clean_sid = session_id.strip() if isinstance(session_id, str) else ""
+        if not clean_sid:
+            return
+        with self._lock:
+            self._session_creds.pop(clean_sid, None)
+
+    def auth_header_value(self, session_id: str | None = None) -> str:
+        """Return expected ``Proxy-Authorization`` header value (optionally session-scoped)."""
+        if session_id is not None and session_id.strip():
+            user, pwd = self.credentials_for_session(session_id)
+            b64 = base64.b64encode(f"{user}:{pwd}".encode("utf-8")).decode("ascii")
+            return f"Basic {b64}"
         return f"Basic {self._expected_b64}"
 
     def _emit(self, event: str, **fields: Any) -> None:
@@ -296,27 +370,32 @@ class LocalFilteringProxy:
                 daemon=True,
             ).start()
 
-    def _check_proxy_auth(self, headers: dict[str, str]) -> bytes | None:
-        """Return an HTTP rejection response if ``Proxy-Authorization`` is absent or invalid."""
+    def _check_proxy_auth(self, headers: dict[str, str]) -> tuple[bytes | None, str | None]:
+        """Validate ``Proxy-Authorization`` and return ``(rejection_bytes, authenticated_session_id)``."""
         auth = headers.get("proxy-authorization")
         if not auth:
             with self._lock:
                 self.auth_rejected_count += 1
             self._emit("proxy_auth_missing")
-            return _RESP_407
+            return _RESP_407, None
         parts = auth.strip().split(None, 1)
         if len(parts) != 2 or parts[0].lower() != "basic":
             with self._lock:
                 self.auth_rejected_count += 1
             self._emit("proxy_auth_invalid")
-            return _RESP_403
-        token = parts[1].strip()
-        if not hmac.compare_digest(token.encode("ascii", "ignore"), self._expected_b64.encode("ascii")):
-            with self._lock:
-                self.auth_rejected_count += 1
-            self._emit("proxy_auth_invalid")
-            return _RESP_403
-        return None
+            return _RESP_403, None
+        token_bytes = parts[1].strip().encode("ascii", "ignore")
+        with self._lock:
+            session_entries = list(self._session_creds.items())
+        for sid, (_user, _pwd, b64) in session_entries:
+            if hmac.compare_digest(token_bytes, b64.encode("ascii")):
+                return None, sid
+        if hmac.compare_digest(token_bytes, self._expected_b64.encode("ascii")):
+            return None, None
+        with self._lock:
+            self.auth_rejected_count += 1
+        self._emit("proxy_auth_invalid")
+        return _RESP_403, None
 
     def _connect_pinned(
         self,
@@ -325,14 +404,16 @@ class LocalFilteringProxy:
         *,
         allow_tun_fake_ip: bool = False,
         exempt_loopback_host: str | None = None,
+        exempt_session_id: str | None = None,
     ) -> socket.socket:
         """Connect only to a validated numeric IP from ``resolved_ips`` without re-resolving."""
         self._policy.check_port(port)
         for addr in resolved_ips:
             if (
                 exempt_loopback_host is not None
+                and exempt_session_id is not None
                 and is_strict_loopback_ip(addr)
-                and self._policy.has_any_active_exemption(exempt_loopback_host, port)
+                and self._policy.is_session_exempted(exempt_session_id, exempt_loopback_host, port)
             ):
                 continue
             blocked, reason = is_blocked_ip(addr, allow_tun_fake_ip=allow_tun_fake_ip)
@@ -396,7 +477,7 @@ class LocalFilteringProxy:
             method, target, version = req_parts[0].upper(), req_parts[1], req_parts[2]
             ordered_headers, header_map = _parse_headers(lines[1:])
 
-            auth_err = self._check_proxy_auth(header_map)
+            auth_err, authed_session_id = self._check_proxy_auth(header_map)
             if auth_err is not None:
                 client_sock.sendall(auth_err)
                 return
@@ -405,7 +486,14 @@ class LocalFilteringProxy:
                 upstream = self._handle_connect(client_sock, target)
             else:
                 upstream = self._handle_http_forward(
-                    client_sock, method, target, version, ordered_headers, header_map, trailing
+                    client_sock,
+                    method,
+                    target,
+                    version,
+                    ordered_headers,
+                    header_map,
+                    trailing,
+                    session_id=authed_session_id,
                 )
         except BrowserEngineError as exc:
             with self._lock:
@@ -444,6 +532,8 @@ class LocalFilteringProxy:
         ordered_headers: list[tuple[str, str]],
         header_map: dict[str, str],
         trailing: bytes,
+        *,
+        session_id: str | None = None,
     ) -> socket.socket:
         is_upgrade = "upgrade" in header_map.get("connection", "").lower() and bool(header_map.get("upgrade"))
         full_url = target
@@ -465,16 +555,22 @@ class LocalFilteringProxy:
             full_url,
             resource_type=resource_type,
             method=method,
-            use_active_exemptions=True,
+            session_id=session_id,
+            use_active_exemptions=False,
             referer_url=header_map.get("referer"),
             origin_url=header_map.get("origin"),
         )
-        exempt_host = norm_host if self._policy.has_any_active_exemption(norm_host, port) else None
+        exempt_host = (
+            norm_host
+            if (session_id is not None and self._policy.is_session_exempted(session_id, norm_host, port))
+            else None
+        )
         upstream = self._connect_pinned(
             ips,
             port,
             allow_tun_fake_ip=is_tun_fake_ip_eligible_host(norm_host),
             exempt_loopback_host=exempt_host,
+            exempt_session_id=session_id,
         )
 
         origin_target = split.path or "/"
@@ -507,7 +603,8 @@ class LocalFilteringProxy:
                 resp_headers["location"],
                 resource_type=resource_type,
                 method=method,
-                use_active_exemptions=True,
+                session_id=session_id,
+                use_active_exemptions=False,
             )
         client_sock.sendall(resp_bytes + b"\r\n\r\n")
         if is_upgrade and status_code == 101:

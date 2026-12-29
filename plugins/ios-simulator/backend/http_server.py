@@ -110,8 +110,11 @@ class IosSimRequestHandler(BaseHTTPRequestHandler):
     def _authorized(self) -> bool:
         expected = self._rt.proxy_token
         if not expected:
-            return True
-        provided = (self.headers.get("X-SoiaDeck-Plugin-Token") or "").strip()
+            return False
+        values = self.headers.get_all("X-SoiaDeck-Proxy-Token")
+        if not values or len(values) != 1:
+            return False
+        provided = values[0].strip()
         return bool(provided) and hmac.compare_digest(provided, expected)
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:

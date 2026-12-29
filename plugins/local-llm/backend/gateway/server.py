@@ -218,8 +218,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _read(self, path: str) -> None:
         if self._route is None:
             raise GatewayError("request.route_not_registered", 404, "No such interface")
+        self._check_token()
         if self._route == _ROUTES["/health"]:
-            self._check_token()
             return self._json(200, self._health())
         rows = [
             {"id": target.wire, "object": "model", "owned_by": "local", "created": 0, "x_backend_port": target.port}

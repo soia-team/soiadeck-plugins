@@ -38,9 +38,13 @@ class P13BrowserService:
         bridge_token: str = "",
         on_session_state_change: Callable[[str, dict[str, Any]], None] | None = None,
         submit_confirmer: Callable[[str, str, str, str], bool] | None = None,
+        profiles_root: Path | None = None,
     ) -> None:
         self.engine: BrowserPageEngine = engine if engine is not None else InMemoryStubPageEngine()
-        self.takeover = TakeoverStateMachine(settle_timeout_s=settle_timeout_s)
+        self.takeover = TakeoverStateMachine(
+            settle_timeout_s=settle_timeout_s,
+            profiles_root=profiles_root,
+        )
         self.notifications = TakeoverNotificationBridge(
             sink=notification_sink,
             type_id=notification_type_id,

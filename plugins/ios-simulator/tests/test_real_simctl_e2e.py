@@ -103,7 +103,7 @@ class TestRealSimctlE2E(unittest.TestCase):
 
             def _http(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=180.0)
-                headers = {"X-SoiaDeck-Plugin-Token": proxy_token}
+                headers = {"X-SoiaDeck-Proxy-Token": proxy_token}
                 raw_body = None
                 if body is not None:
                     raw_body = json.dumps(body).encode("utf-8")
@@ -158,7 +158,7 @@ class TestRealSimctlE2E(unittest.TestCase):
             conn.request(
                 "GET",
                 "/api/plugins/ios-simulator/sessions/e2e-s1/stream",
-                headers={"X-SoiaDeck-Plugin-Token": proxy_token},
+                headers={"X-SoiaDeck-Proxy-Token": proxy_token},
             )
             sse_resp = conn.getresponse()
             self.assertEqual(sse_resp.status, 200)

@@ -127,7 +127,7 @@ class Models(GatewayCase):
         answer = self.ask("Beta")
         self.assertEqual((self.error(answer), answer[2]["error"]["details"]["reason"]), ((404, "provider.model_not_found"), "not_running"))
         self.assertEqual(len(self.requests("Alpha")), 3)
-        listed = self.call("GET", "/v1/models", token=None)[2]["data"]
+        listed = self.call("GET", "/v1/models")[2]["data"]
         self.assertEqual([row["id"] for row in listed], [str(alpha)])
 
     def test_the_plugins_own_chat_goes_the_same_way_and_without_a_gateway_checks_the_same(self):
@@ -219,7 +219,11 @@ class Access(GatewayCase):
     def test_only_the_gateway_token_opens_it(self):
         plugin = self.started("Alpha")
         for token in (None, "", "wrong", CONTROL_TOKEN, FAKE[:-1], FAKE + "x"):
-            for answer in (self.ask("Alpha", token=token), self.call("GET", "/health", token=token)):
+            for answer in (
+                self.ask("Alpha", token=token),
+                self.call("GET", "/health", token=token),
+                self.call("GET", "/v1/models", token=token),
+            ):
                 self.assertEqual(self.error(answer), (401, "auth.gateway_token_required"))
                 error = answer[2]["error"]
                 self.assertEqual(error["details"], {"token_source": "gateway"})

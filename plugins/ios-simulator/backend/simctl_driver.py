@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -127,13 +129,65 @@ def validate_log_query(
     return clean_last, clean_limit, clean_predicate
 
 
+_ALLOWED_OPEN_URL_SCHEMES = frozenset({"http", "https"})
+_BLOCKED_OPEN_URL_HOSTS = frozenset({"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"})
+_PROTECTED_HOST_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21998, 21999})
+
+
+def _is_blocked_open_url_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return bool(
+        addr.is_loopback
+        or addr.is_private
+        or addr.is_link_local
+        or addr.is_unspecified
+        or addr.is_multicast
+        or addr.is_reserved
+    )
+
+
+def _is_blocked_open_url_host(raw_host: str) -> bool:
+    host = raw_host.strip().lower().rstrip(".")
+    if not host:
+        return True
+    if host in _BLOCKED_OPEN_URL_HOSTS or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+        return _is_blocked_open_url_ip(ip)
+    except ValueError:
+        pass
+    try:
+        packed = socket.inet_aton(host)
+        ip = ipaddress.IPv4Address(packed)
+        return _is_blocked_open_url_ip(ip)
+    except OSError:
+        pass
+    return False
+
+
 def validate_open_url(url: str) -> str:
     cleaned = url.strip()
     if not cleaned or len(cleaned) > 2048 or any(ch in cleaned for ch in ("\x00", "\r", "\n")):
         raise SimulatorError("request.invalid_payload", "URL is invalid.", http_status=400)
     parsed = urlsplit(cleaned)
-    if not parsed.scheme or not re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*", parsed.scheme):
-        raise SimulatorError("request.invalid_payload", "URL must include a valid scheme.", http_status=400)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in _ALLOWED_OPEN_URL_SCHEMES:
+        raise SimulatorError("request.invalid_payload", "Only http and https URLs are allowed.", http_status=400)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise SimulatorError("request.invalid_payload", "URL port is invalid.", http_status=400) from exc
+    if port is not None and port in _PROTECTED_HOST_PORTS:
+        raise SimulatorError("request.invalid_payload", "URL targets a protected host port.", http_status=400)
+    hostname = parsed.hostname
+    if not hostname or _is_blocked_open_url_host(hostname):
+        raise SimulatorError(
+            "request.invalid_payload",
+            "URL host is blocked (loopback and private network targets are forbidden).",
+            http_status=400,
+        )
     return cleaned
 
 

@@ -182,7 +182,7 @@ def main() -> int:
     port = int(os.environ.get("PLUGIN_BIND_PORT", "0"))
     data_dir = Path(os.environ.get("PLUGIN_DATA_DIR", ".")).resolve()
     config_dir = Path(os.environ.get("PLUGIN_CONFIG_DIR", str(data_dir))).resolve()
-    proxy_token = os.environ.get("PLUGIN_PROXY_TOKEN", "")
+    proxy_token = os.environ.pop("PLUGIN_PROXY_TOKEN", "")
     plugin_version = os.environ.get("PLUGIN_VERSION", "0.1.0")
 
     service = NetworkRuntimeService(
