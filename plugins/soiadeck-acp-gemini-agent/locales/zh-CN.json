@@ -1,4 +1,4 @@
 {
   "plugins.agent_gemini.title": "Gemini CLI ACP 适配器",
-  "plugins.agent_gemini.description": "通过 ACP 清单与隔离 IPC Worker 接入 Gemini CLI，支持可用性探测与协议事件规范化。"
+  "plugins.agent_gemini.description": "通过声明式 ACP 清单接入 Gemini CLI，零第三方代码进入宿主主进程。"
 }

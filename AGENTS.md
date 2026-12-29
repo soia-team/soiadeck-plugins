@@ -10,7 +10,7 @@ This file and `.agents/rules/` are English. Reply to the user and write briefs, 
 
 - `plugins/`: official plugin source directories (`plugins/<plugin_id>/soiadeck-plugin.json`; directory name must equal `plugin_id`). Shipped official plugins: `browser-host`, `otlp-exporter`, `theme-pack-official`, `webhook-notify`. Planned migrations from the main repository: `local-network` first, then `local-llm`, plus optional plugins such as `soia-cleaner`.
 - `keys/official-publishers.json`: official publisher Ed25519 public keys and 26-character fingerprints (public keys only; never private keys).
-- `schemas/`: byte-for-byte mirrors of Manifest v2 and capability schemas from the SoiaDeck main repository, plus registry, revocations, publishers and signed-inventory schemas.
+- `schemas/`: byte-for-byte mirrors of Manifest v2 and capability schemas from the SoiaDeck main repository, plus registry, revocations and publishers schemas.
 - `registry.json` / `registry.json.sig`: derived official plugin catalog index and detached Ed25519 signature.
 - `revocations.json` / `revocations.json.sig`: emergency version revocation list and detached signature.
 - `tools/`: repository verification (`verify_repo.py`), registry generator (`generate_registry.py`), deterministic packager (`build_package.py`), offline signing helper (`sign_release.py`) and dev-only tool dependencies (`requirements-dev.txt`).

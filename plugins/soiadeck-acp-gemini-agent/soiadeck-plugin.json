@@ -13,8 +13,8 @@
     "en-US": "Gemini CLI ACP Adapter"
   },
   "summary": {
-    "zh-CN": "通过 ACP 清单与隔离 IPC Worker 接入 Gemini CLI，支持可用性探测与协议事件规范化。",
-    "en-US": "ACP adapter with an isolated IPC worker for Gemini CLI availability probing and event normalization."
+    "zh-CN": "通过声明式 ACP 清单接入 Gemini CLI，零第三方代码进入宿主主进程。",
+    "en-US": "Declarative ACP adapter connecting Gemini CLI with no third-party code in the host daemon."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -42,14 +42,7 @@
       "resource_id": "soiadeck-acp-gemini-agent.gemini",
       "agent_id": "gemini",
       "manifest_path": "agents/gemini/agent-manifest.json",
-      "manifest_sha256": "f0e054fcac80063e49d252df71bce2284b50a4c224492a6d8d719bd7a8d64519",
-      "extensions": [
-        {
-          "path": "ipc_worker.py",
-          "sha256": "f0a73c0b905326c08f179a61de6ad28ab501ccc33c2a3a6343a17686a7aa5322"
-        }
-      ],
-      "probe_handler": "soiadeck-acp-gemini-agent.ipc"
+      "manifest_sha256": "f0e054fcac80063e49d252df71bce2284b50a4c224492a6d8d719bd7a8d64519"
     }
   ],
   "storage": {
