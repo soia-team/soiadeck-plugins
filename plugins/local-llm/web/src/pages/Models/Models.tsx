@@ -17,6 +17,7 @@ import {
   Spinner,
   StackItem,
   Tabs,
+  Text,
   TextInput,
   VStack,
 } from "@soiadeck/ui-system-ts";
@@ -253,7 +254,8 @@ export function Models({
   const { q, setQ, filter, setFilter, pageRef, tok, list, runningCount, draftCount, engines, openPage, clearFilter } =
     useModelsListState({ all, restoreState, onOpen });
   const {
-    busy,
+    operations,
+    nowMs,
     confirming,
     setConfirming,
     askStop,
@@ -267,6 +269,7 @@ export function Models({
     rescan,
     test,
     act,
+    retryAction,
     doUninstall,
   } = useModelsActions(all);
 
@@ -289,7 +292,9 @@ export function Models({
         {pageTabs && <Tabs {...pageTabs} />}
       </StackItem>
 
-      {hasModels && <ModelsSummaryCards models={all} response={replies} machine={machine.data} />}
+      {hasModels && (
+        <ModelsSummaryCards models={all} operations={operations} response={replies} machine={machine.data} />
+      )}
 
       {listError !== null && !hasModels && (
         <ModelsListErrorBanner
@@ -318,10 +323,35 @@ export function Models({
         />
       )}
 
-      <ModelsActionMessage msg={msg} onClear={() => setMsg(null)} onOpenLogs={(name) => openPage("logs", name)} />
+      <ModelsActionMessage
+        msg={msg}
+        onClear={() => setMsg(null)}
+        onOpenLogs={(name) => openPage("logs", name)}
+        onRetry={retryAction}
+      />
 
       <ListLayout data-testid="list-layout-llm-installed">
         <VStack xstyle={modelsStyles.list} data-testid="models-list">
+          {!initialLoading && list.length > 0 && (
+            <Grid xstyle={modelsStyles.headerRow} role="row" data-testid="models-table-header">
+              <Text type="supporting" weight="medium" color="secondary" xstyle={modelsStyles.headerCol}>
+                {t("local-llm.models.col.model")}
+              </Text>
+              <Text type="supporting" weight="medium" color="secondary" xstyle={modelsStyles.headerCol}>
+                {t("local-llm.models.col.size")}
+              </Text>
+              <Text type="supporting" weight="medium" color="secondary" xstyle={modelsStyles.headerCol}>
+                {t("local-llm.models.col.format-engine")}
+              </Text>
+              <Text type="supporting" weight="medium" color="secondary" xstyle={modelsStyles.headerCol}>
+                {t("local-llm.models.col.throughput-usage")}
+              </Text>
+              <Text type="supporting" weight="medium" color="secondary" xstyle={modelsStyles.headerCol}>
+                {t("local-llm.models.col.state")}
+              </Text>
+              <StackItem />
+            </Grid>
+          )}
           {initialLoading ? (
             <ModelsSkeletonRows />
           ) : list.length === 0 ? (
@@ -336,8 +366,10 @@ export function Models({
               <ModelRow
                 key={m.name}
                 m={m}
+                op={m.config ? (operations[m.config] ?? null) : null}
+                nowMs={nowMs}
                 series={tok[m.name]}
-                busy={busy === m.name}
+                busy={false}
                 confirming={confirming?.name === m.name ? confirming : null}
                 onConfirm={() => askStop(m)}
                 onCancel={() => setConfirming(null)}

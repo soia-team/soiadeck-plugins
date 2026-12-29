@@ -2,6 +2,13 @@
   "schema_version": 1,
   "namespace": "local-llm",
   "args": {
+    "local-llm.models.act.loading-elapsed": [
+      "name",
+      "seconds"
+    ],
+    "local-llm.models.act.queued": [
+      "name"
+    ],
     "local-llm.models.act.started": [
       "name"
     ],
@@ -18,6 +25,10 @@
     ],
     "local-llm.models.act.stopping": [
       "name"
+    ],
+    "local-llm.models.act.stopping-elapsed": [
+      "name",
+      "seconds"
     ],
     "local-llm.models.confirm.question": [
       "name"
@@ -79,6 +90,9 @@
     ],
     "local-llm.models.summary-card.last-test.ttft": [
       "ms"
+    ],
+    "local-llm.models.summary-card.memory.loading-over": [
+      "size"
     ],
     "local-llm.models.summary-card.memory.pct": [
       "pct"

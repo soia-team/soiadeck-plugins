@@ -158,6 +158,7 @@ class Services:
             platform=self.platform,
             service_rows=service_rows,
             ledger=self.ledger,
+            operations=self.operations,
         )
         self.serving = ServingService(
             ledger=self.ledger,

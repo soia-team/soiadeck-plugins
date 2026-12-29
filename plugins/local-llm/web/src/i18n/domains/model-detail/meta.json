@@ -109,11 +109,21 @@
     "local-llm.model-detail.history.notice": [
       "reason"
     ],
+    "local-llm.model-detail.launch-params.layers-value": [
+      "count"
+    ],
     "local-llm.model-detail.machine-fit.pct": [
       "pct"
     ],
     "local-llm.model-detail.meta.refreshed-at": [
       "time"
+    ],
+    "local-llm.model-detail.msg.loading-elapsed": [
+      "name",
+      "seconds"
+    ],
+    "local-llm.model-detail.msg.queued": [
+      "name"
     ],
     "local-llm.model-detail.msg.rescan-done": [
       "name"
@@ -137,6 +147,10 @@
     ],
     "local-llm.model-detail.msg.stopping": [
       "name"
+    ],
+    "local-llm.model-detail.msg.stopping-elapsed": [
+      "name",
+      "seconds"
     ],
     "local-llm.model-detail.msg.test-failed": [
       "error"

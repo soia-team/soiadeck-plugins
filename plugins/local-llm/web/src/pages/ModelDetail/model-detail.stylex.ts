@@ -288,5 +288,14 @@ export const modelDetailStyles = stylex.create({
   stateReferenced: {
     backgroundColor: colorVars["--color-icon-purple"],
   },
+  launchParamsBody: {
+    display: "flex",
+    flexDirection: "column",
+    gap: spacingVars["--spacing-2"],
+    minWidth: 0,
+  },
+  launchParamsToggle: {
+    alignSelf: "flex-start",
+  },
   popAt: (offset: number) => ({ insetInlineStart: offset }),
 });

@@ -1,7 +1,7 @@
 import { generationBody } from "@soiadeck/client-sdk-ts/host-action";
 import { cacheInvalidate } from "../cache/host";
 import type { Model } from "../types/dto";
-import { runOperation, send } from "./plugin";
+import { runOperation, send, type OperationAccepted } from "./plugin";
 
 export interface ModelTestResult {
   ok?: boolean;
@@ -37,6 +37,29 @@ export const testModel = async (config: string, headers: Record<string, string>)
   await cacheInvalidate(["models"]);
   return result;
 };
+
+export const submitStartModel = async (
+  config: string,
+  acknowledged: readonly string[],
+  headers: Record<string, string>,
+  options?: { reassignPort?: boolean },
+): Promise<OperationAccepted> => {
+  const body: Record<string, unknown> = { config, acknowledged_models: acknowledged };
+  if (options?.reassignPort) body.reassign_port = true;
+  return send<OperationAccepted>("/models/start", body, headers);
+};
+
+export const submitStopModel = async (
+  config: string,
+  generation: string | null | undefined,
+  acknowledged: readonly string[],
+  headers: Record<string, string>,
+): Promise<OperationAccepted> =>
+  send<OperationAccepted>(
+    "/models/stop",
+    { config, ...generationBody(generation), acknowledged_models: acknowledged },
+    headers,
+  );
 
 /** `acknowledged` names the other models the user agreed to stop with this one. */
 export const startModel = async (

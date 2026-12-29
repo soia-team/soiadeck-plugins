@@ -3,10 +3,29 @@ import { StickyHostActionKey, freshKey } from "@soiadeck/client-sdk-ts/host-acti
 import { ApiError } from "@soiadeck/client-sdk-ts";
 import { rebindGateway } from "../../api/gateway";
 import type { RouterBindings } from "@soiadeck/client-sdk-ts/types";
-import { setModelTrustRemoteCode, startModel, stopModel, testModel } from "../../api/model-actions";
+import { setModelTrustRemoteCode, submitStartModel, submitStopModel, testModel, type ModelActionResult } from "../../api/model-actions";
 import { usePluginMessages, type PluginT } from "../../i18n";
+import {
+  beginOptimisticModelOp,
+  clearModelOperation,
+  hydrateActiveModelOperations,
+  markModelOpAccepted,
+  markModelOpFailed,
+  subscribeModelOperationSettled,
+  syncActiveOpsFromModels,
+  useActiveOpClock,
+  useModelOperation,
+  waitForModelOperation,
+} from "../../state/model-operations";
 import { refreshPlatformSlot, useLazyPlatformSlot } from "../../state/platform-slots";
-import { refreshModels } from "../../state/store";
+import { refreshModelsAfterAction } from "../../state/store";
+import {
+  formatElapsedSeconds,
+  isActiveOpPhase,
+  isAnyModelBusy,
+  isStartTransitionActive,
+  isStopTransitionActive,
+} from "../../lib/model-lifecycle";
 import type { Model } from "../../types/dto";
 import { fetchModelDetail, fetchModelHistory } from "./api";
 import { deriveModelDetailView } from "./model-detail-format";
@@ -21,7 +40,12 @@ import type { ModelHistoryResponse } from "./types";
 import { failureText, localizeSentences } from "../../lib/sentence";
 import { rejectedConflict, sharedNames, type ServiceConfirm } from "../../lib/shared-service";
 
-export type ModelDetailActionMsg = { text: string; bad?: boolean; logModel?: string } | null;
+export type ModelDetailActionMsg = {
+  text: string;
+  bad?: boolean;
+  logModel?: string;
+  retryKind?: "start" | "stop" | "test";
+} | null;
 
 function useModelDetailActions({
   name,
@@ -38,7 +62,6 @@ function useModelDetailActions({
   setActMsg: (msg: ModelDetailActionMsg) => void;
   t: PluginT;
 }) {
-  const [busy, setBusy] = useState<"test" | "start" | "stop" | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
   const [sharedConfirm, setSharedConfirm] = useState<ServiceConfirm | null>(null);
   const [trustBusy, setTrustBusy] = useState(false);
@@ -48,17 +71,83 @@ function useModelDetailActions({
   // Sticky key lets retries after a 240s post timeout replay the same start operation.
   const startKey = useRef(new StickyHostActionKey());
   const routerSlot = useLazyPlatformSlot("router");
+  const aliveRef = useRef(true);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
 
   const cfg = detail?.config;
+  const op = useModelOperation(cfg);
+  const starting = isStartTransitionActive(op, detail?.state ?? "", detail?.active_operation);
+  const stopping = isStopTransitionActive(op, detail?.active_operation);
+  const testing = Boolean(op && op.kind === "test" && isActiveOpPhase(op.phase));
+  const busy: "test" | "start" | "stop" | null = starting ? "start" : stopping ? "stop" : testing ? "test" : null;
+  const nowMs = useActiveOpClock(busy !== null);
   const effectiveBind = bind ?? routerSlot.data?.bindings ?? null;
   const gateway = lookupGatewayBinding(effectiveBind, { config: detail?.config, path: detail?.path });
 
+  const errorFormat = (error: unknown) => ({
+    message: failureText(error, tRef.current),
+    code: error instanceof ApiError ? (error.code ?? null) : null,
+  });
+
+  useEffect(() => {
+    aliveRef.current = true;
+    const unsub = subscribeModelOperationSettled((settledConfig, entry) => {
+      if (!aliveRef.current || !cfg || settledConfig !== cfg) return;
+      if (entry.phase === "succeeded") {
+        if (entry.kind === "start") {
+          setActMsg({
+            text:
+              entry.reassignedFromPort != null && entry.port != null
+                ? tRef.current("local-llm.model-detail.msg.started-reassigned", {
+                    name,
+                    old_port: entry.reassignedFromPort,
+                    port: entry.port,
+                  })
+                : entry.summaryText || tRef.current("local-llm.model-detail.msg.started", { name }),
+          });
+        } else if (entry.kind === "stop") {
+          setActMsg({
+            text: entry.summaryText || tRef.current("local-llm.model-detail.msg.stopped", { name }),
+          });
+        }
+      } else if (entry.phase === "failed" && entry.errorMessage) {
+        setActMsg({
+          text: entry.errorMessage,
+          bad: true,
+          logModel: entry.logModel ?? undefined,
+          retryKind: entry.kind,
+        });
+      }
+      reloadRef.current();
+      void refreshModelsAfterAction();
+      void refreshPlatformSlot("router");
+    });
+    return () => {
+      aliveRef.current = false;
+      unsub();
+    };
+  }, [cfg, name, setActMsg]);
+
+  useEffect(() => {
+    if (!detail) return;
+    if (detail.config && detail.active_operation) {
+      syncActiveOpsFromModels([detail], errorFormat);
+    } else if (detail.config) {
+      void hydrateActiveModelOperations((subject) => (subject === detail.config ? detail.name : subject), errorFormat);
+    }
+  }, [detail]);
+
   async function runTest() {
-    if (!cfg) return;
-    setBusy("test");
+    if (!cfg || isAnyModelBusy(op, detail?.state ?? "", detail?.active_operation)) return;
+    beginOptimisticModelOp(cfg, name, "test");
     setActMsg({ text: t("local-llm.model-detail.msg.testing", { name }) });
     try {
       const r = localizeSentences(await testModel(cfg, freshKey()), t);
+      clearModelOperation(cfg);
+      if (!aliveRef.current) return;
       setActMsg(
         r.ok
           ? {
@@ -71,12 +160,13 @@ function useModelDetailActions({
                 error: r.error ?? t("local-llm.model-detail.msg.unknown-reason"),
               }),
               bad: true,
+              retryKind: "test",
             },
       );
     } catch (e) {
-      setActMsg({ text: failureText(e, t), bad: true });
+      clearModelOperation(cfg);
+      if (aliveRef.current) setActMsg({ text: failureText(e, t), bad: true, retryKind: "test" });
     } finally {
-      setBusy(null);
       reload();
     }
   }
@@ -116,7 +206,7 @@ function useModelDetailActions({
   }
 
   async function act(kind: "start" | "stop", acknowledged?: string[], options?: { reassignPort?: boolean }) {
-    if (!cfg) return;
+    if (!cfg || isAnyModelBusy(op, detail?.state ?? "", detail?.active_operation)) return;
     const atRisk = sharedNames(detail?.service);
     // A stop whose effect is unclear is explained first, like one that takes other models with it.
     const unclear = kind === "stop" && (detail?.service?.shared === null || detail?.service?.unknown_process === true);
@@ -134,7 +224,7 @@ function useModelDetailActions({
       return;
     }
     const agreed = acknowledged ?? [];
-    setBusy(kind);
+    beginOptimisticModelOp(cfg, name, kind);
     setConfirmStop(false);
     setSharedConfirm(null);
     setActMsg({
@@ -144,35 +234,51 @@ function useModelDetailActions({
           : t("local-llm.model-detail.msg.stopping", { name }),
     });
     try {
-      const r =
+      const accepted =
         kind === "start"
-          ? await startModel(
+          ? await submitStartModel(
               cfg,
               agreed,
               startKey.current.headers(`${cfg}:${agreed.join()}:${options?.reassignPort ? "rp" : ""}`),
               options,
             )
-          : await stopModel(cfg, detail?.runtime_generation, agreed, freshKey());
-      if (kind === "start") startKey.current.release();
-      if (kind === "start") {
-        if (r.reassigned_from_port != null && r.port != null) {
-          setActMsg({
-            text: t("local-llm.model-detail.msg.started-reassigned", {
-              name,
-              old_port: r.reassigned_from_port,
-              port: r.port,
-            }),
-          });
-        } else {
-          setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.started", { name }) });
+          : await submitStopModel(cfg, detail?.runtime_generation, agreed, freshKey());
+      markModelOpAccepted(cfg, accepted.operation_id, accepted.state);
+      if (aliveRef.current && kind === "start" && accepted.state === "queued") {
+        setActMsg({ text: t("local-llm.model-detail.msg.queued", { name }) });
+      }
+      const outcome = await waitForModelOperation<ModelActionResult>(cfg, accepted.operation_id, {
+        onErrorFormat: errorFormat,
+      });
+      if (outcome.status === "succeeded") {
+        if (kind === "start") startKey.current.release();
+        const r = outcome.operation.result;
+        if (aliveRef.current) {
+          if (kind === "start") {
+            setActMsg({
+              text:
+                r?.reassigned_from_port != null && r?.port != null
+                  ? t("local-llm.model-detail.msg.started-reassigned", {
+                      name,
+                      old_port: r.reassigned_from_port,
+                      port: r.port,
+                    })
+                  : r?.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.started", { name }),
+            });
+          } else {
+            setActMsg({
+              text: r?.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.stopped", { name }),
+            });
+          }
         }
-      } else {
-        setActMsg({ text: r.output?.trim().split("\n").pop() || t("local-llm.model-detail.msg.stopped", { name }) });
+      } else if (outcome.status === "failed") {
+        if (kind === "start") startKey.current.fail(outcome.error);
       }
     } catch (e) {
       if (kind === "start") startKey.current.fail(e);
       const conflict = rejectedConflict(e);
       if (conflict) {
+        clearModelOperation(cfg);
         setSharedConfirm({
           name,
           kind,
@@ -183,14 +289,17 @@ function useModelDetailActions({
         });
         setActMsg(null);
       } else {
-        setActMsg({ text: failureText(e, t), bad: true, logModel: kind === "start" ? name : undefined });
+        const message = failureText(e, t);
+        markModelOpFailed(cfg, message, e instanceof ApiError ? (e.code ?? null) : null);
+        if (aliveRef.current) {
+          setActMsg({
+            text: message,
+            bad: true,
+            logModel: kind === "start" ? name : undefined,
+            retryKind: kind,
+          });
+        }
       }
-    } finally {
-      setBusy(null);
-      // Reload on both success and failure because runtime_generation may have rotated.
-      reload();
-      void refreshModels();
-      void refreshPlatformSlot("router");
     }
   }
 
@@ -236,7 +345,16 @@ function useModelDetailActions({
     if (!trustBusy) setTrustConfirmOpen(false);
   }
 
+  const elapsedSec =
+    op && isActiveOpPhase(op.phase)
+      ? formatElapsedSeconds(op.startedAt, nowMs)
+      : detail?.active_operation?.started_at
+        ? formatElapsedSeconds(detail.active_operation.started_at * 1000, nowMs)
+        : null;
+
   return {
+    op,
+    elapsedSec,
     busy,
     confirmStop,
     setConfirmStop,
@@ -356,6 +474,32 @@ export function useModelDetail(name: string) {
   const actions = useModelDetailActions({ name, detail, setDetail, reload, setActMsg, t });
   const said = localizeSentences(detail, t);
   const view = deriveModelDetailView(said, histData, hours, t, locale);
+  const effectiveActMsg: ModelDetailActionMsg =
+    visibleActMsg ??
+    (actions.busy === "start" && actions.elapsedSec !== null
+      ? {
+          text:
+            actions.op?.phase === "queued"
+              ? t("local-llm.model-detail.msg.queued", { name })
+              : t("local-llm.model-detail.msg.loading-elapsed", { name, seconds: actions.elapsedSec }),
+        }
+      : actions.busy === "stop" && actions.elapsedSec !== null
+        ? { text: t("local-llm.model-detail.msg.stopping-elapsed", { name, seconds: actions.elapsedSec }) }
+        : actions.op?.phase === "failed" && actions.op.errorMessage
+          ? {
+              text: actions.op.errorMessage,
+              bad: true,
+              logModel: actions.op.logModel ?? undefined,
+              retryKind: actions.op.kind,
+            }
+          : null);
+
+  const dismissActMsg = () => {
+    setActMsg(null);
+    if (actions.op?.phase === "failed" && detail?.config) {
+      clearModelOperation(detail.config);
+    }
+  };
 
   return {
     t,
@@ -372,8 +516,9 @@ export function useModelDetail(name: string) {
     histNotice,
     hours,
     setHours,
-    visibleActMsg,
+    visibleActMsg: effectiveActMsg,
     setActMsg,
+    dismissActMsg,
     reload,
     ...actions,
     ...view,
