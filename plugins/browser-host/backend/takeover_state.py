@@ -23,6 +23,10 @@ from ._vendor.takeover_state_core import (
 )
 from .mcp_errors import BrowserToolError
 
+DEFAULT_TAKEOVER_WAIT_SECONDS = 0.0
+# Keep synchronous waits below typical 30s MCP client timeouts.
+MAX_TAKEOVER_WAIT_SECONDS = 20.0
+
 # Fail-closed takeover allowlist: during HUMAN_TAKEOVER and AWAITING_HUMAN, only
 # handback requests and pure status queries (no screenshots or DOM reads) are allowed.
 TAKEOVER_ALLOWED_TOOLS = frozenset(
@@ -651,12 +655,17 @@ class TakeoverStateMachine:
         self,
         session_id: str,
         *,
-        timeout_seconds: float = 300.0,
+        timeout_seconds: float = DEFAULT_TAKEOVER_WAIT_SECONDS,
         waiter: PendingWaiter | None = None,
     ) -> tuple[str, str | None]:
-        """Block on explicit browser_request_human_takeover counted barrier until handback, cancel, or timeout."""
+        """Wait up to a capped interval on the counted barrier, or return awaiting_human without blocking when timeout_seconds <= 0."""
         with self._lock:
             rec = self._get_or_create(session_id)
+            clamped = max(0.0, min(float(timeout_seconds), MAX_TAKEOVER_WAIT_SECONDS))
+            if clamped <= 0.0:
+                if waiter is not None:
+                    rec.barrier.remove(waiter)
+                return "awaiting_human", None
 
             def _on_timeout() -> None:
                 if rec.state == ControlState.AWAITING_HUMAN:
@@ -667,7 +676,7 @@ class TakeoverStateMachine:
             return await_barrier_locked(
                 self._cond,
                 rec.barrier,
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=clamped,
                 on_timeout=_on_timeout,
                 waiter=waiter,
             )
