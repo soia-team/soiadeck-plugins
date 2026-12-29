@@ -10,11 +10,17 @@
   "category": "agents",
   "display_name": {
     "zh-CN": "OpenCode ACP 适配器",
-    "en-US": "OpenCode ACP Adapter"
+    "zh-TW": "OpenCode ACP 轉接器",
+    "en-US": "OpenCode ACP Adapter",
+    "ja-JP": "OpenCode ACP アダプター",
+    "de-DE": "OpenCode ACP-Adapter"
   },
   "summary": {
     "zh-CN": "通过声明式 ACP 清单接入 OpenCode CLI，零第三方代码进入宿主主进程。",
-    "en-US": "Declarative ACP adapter connecting OpenCode CLI with no third-party code in the host daemon."
+    "zh-TW": "透過宣告式 ACP 清單接入 OpenCode CLI，零第三方程式碼進入宿主主程序。",
+    "en-US": "Declarative ACP adapter connecting OpenCode CLI with no third-party code in the host daemon.",
+    "ja-JP": "宣言型 ACP マニフェストで OpenCode CLI に接続し、ホストプロセスを清潔に保ちます。",
+    "de-DE": "Deklarativer ACP-Adapter für OpenCode CLI ohne Drittanbietercode im Host-Daemon."
   },
   "trust_tier": "verified-market",
   "runtime": "none",
@@ -55,11 +61,17 @@
     "default_locale": "zh-CN",
     "supported_locales": [
       "zh-CN",
-      "en-US"
+      "zh-TW",
+      "en-US",
+      "ja-JP",
+      "de-DE"
     ],
     "resources": {
       "zh-CN": "locales/zh-CN.json",
-      "en-US": "locales/en-US.json"
+      "zh-TW": "locales/zh-TW.json",
+      "en-US": "locales/en-US.json",
+      "ja-JP": "locales/ja-JP.json",
+      "de-DE": "locales/de-DE.json"
     }
   },
   "lifecycle": {
