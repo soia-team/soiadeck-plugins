@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-qwen-agent.qwen",
       "agent_id": "qwen",
       "manifest_path": "agents/qwen/agent-manifest.json",
-      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f"
+      "manifest_sha256": "fa364b8a7f88c1a8afb123a9014053cea619480b0d92ccf91a122c6ea083968f",
+      "icon_path": "assets/qwen-icon.svg",
+      "icon_sha256": "d6ca690eef87e1ebfcbbb361ff0b19b8302f5bbe04ff44a6754b3c9f698d9b38"
     }
   ],
   "storage": {

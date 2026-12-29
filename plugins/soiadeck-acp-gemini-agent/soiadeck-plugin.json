@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-gemini-agent.gemini",
       "agent_id": "gemini",
       "manifest_path": "agents/gemini/agent-manifest.json",
-      "manifest_sha256": "f0e054fcac80063e49d252df71bce2284b50a4c224492a6d8d719bd7a8d64519"
+      "manifest_sha256": "f0e054fcac80063e49d252df71bce2284b50a4c224492a6d8d719bd7a8d64519",
+      "icon_path": "assets/gemini-icon.svg",
+      "icon_sha256": "bd31357a233424e2056e9c634df3cbb24e7cede0a37bcc9d72bc7278cd4c1054"
     }
   ],
   "storage": {

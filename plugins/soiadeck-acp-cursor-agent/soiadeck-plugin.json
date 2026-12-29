@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-cursor-agent.cursor",
       "agent_id": "cursor",
       "manifest_path": "agents/cursor/agent-manifest.json",
-      "manifest_sha256": "169d3d77cc3f549615bcffce33f1c00846c0c32e05ae1701b48b97480197928c"
+      "manifest_sha256": "169d3d77cc3f549615bcffce33f1c00846c0c32e05ae1701b48b97480197928c",
+      "icon_path": "assets/cursor-icon.svg",
+      "icon_sha256": "f48748b645f7f2a9b9bee01eb3827c451f531dd49be1b741c1e15fa2e03aa48a"
     }
   ],
   "storage": {

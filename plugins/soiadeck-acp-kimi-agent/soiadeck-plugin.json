@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-kimi-agent.kimi",
       "agent_id": "kimi",
       "manifest_path": "agents/kimi/agent-manifest.json",
-      "manifest_sha256": "4719df3f6c507ba92800e5f3884f181095b9eafdfb0c60b27ae7fbe4cbfbc43d"
+      "manifest_sha256": "4719df3f6c507ba92800e5f3884f181095b9eafdfb0c60b27ae7fbe4cbfbc43d",
+      "icon_path": "assets/kimi-icon.svg",
+      "icon_sha256": "b70f0ce9b1e2333f95eb5311da5199fa907ca3ff7ba019918af6e8fc5c66d459"
     }
   ],
   "storage": {

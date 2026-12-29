@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-copilot-agent.copilot",
       "agent_id": "copilot",
       "manifest_path": "agents/copilot/agent-manifest.json",
-      "manifest_sha256": "331342736c2889771a900e2077688d65e512edd28fe3a5a743096d2878f56894"
+      "manifest_sha256": "331342736c2889771a900e2077688d65e512edd28fe3a5a743096d2878f56894",
+      "icon_path": "assets/copilot-icon.svg",
+      "icon_sha256": "3537468ea9defa26466865ddd93d289b96b52315224f88e792a43fc3299c8f63"
     }
   ],
   "storage": {

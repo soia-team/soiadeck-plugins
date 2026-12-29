@@ -48,7 +48,9 @@
       "resource_id": "soiadeck-acp-hermes-agent.hermes",
       "agent_id": "hermes",
       "manifest_path": "agents/hermes/agent-manifest.json",
-      "manifest_sha256": "79b9f49d7b12b2db8ca273df4fd87cd7f80d68c72eaee9b3b057fe82b237cd7b"
+      "manifest_sha256": "79b9f49d7b12b2db8ca273df4fd87cd7f80d68c72eaee9b3b057fe82b237cd7b",
+      "icon_path": "assets/hermes-icon.svg",
+      "icon_sha256": "b2e6c0f0be175aec2c8bfee501b82ab22ce3fe2bd492b39b738defcbf9eecf17"
     }
   ],
   "storage": {
