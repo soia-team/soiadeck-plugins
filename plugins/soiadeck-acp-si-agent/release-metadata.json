@@ -5,13 +5,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-29T14:06:00Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 8204,
       "archive_sha256": "1e00fee52f3e005a7ece8a2b5602cb3587078a289bdda9db4e765e1e6e5515c5",
       "package_digest": "sha256:d5cb0cb19d7129eb1d28d0350a70744e9dfa5a53690a686d37ec4295f553c950",
       "manifest_digest": "sha256:861d6341ba3e3500c99d2881c6bfc4b61d0590081abbda09098dd3ebcbe6f19b",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     }
   ]

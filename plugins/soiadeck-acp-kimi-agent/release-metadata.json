@@ -5,13 +5,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-29T14:14:00Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 8231,
       "archive_sha256": "9ab96c595cb24aa51e4cbf78d38b6cbad8ea995d17146fb3ebb917fc53222a28",
       "package_digest": "sha256:cea73ac1477023f131643e2735ef653317711e4cd84d33bbfbc8144dc2706d00",
       "manifest_digest": "sha256:c7c25803d15a1f43d1794036fbdcfcbc7d4bac618c3d1443d31569ae671f92f7",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     }
   ]

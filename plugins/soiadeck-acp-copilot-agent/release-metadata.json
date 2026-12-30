@@ -5,13 +5,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-29T14:14:00Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 8062,
       "archive_sha256": "e649e02212810d41e30497cdfc984c7e71591322a1afcf307366bc5933f9a4f3",
       "package_digest": "sha256:738f43ea56420c404961630d2e87c7f88e8894c986c10e2bb94998d443e6bafb",
       "manifest_digest": "sha256:847f2e49d95aa1685dda2f9836d5c28054be2a30cd1c9977ccb19216bfab2e7b",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     }
   ]

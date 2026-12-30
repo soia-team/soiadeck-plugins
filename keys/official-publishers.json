@@ -1,7 +1,29 @@
 {
   "schema": "soiadeck.official-publishers/v1",
-  "updated_at": "2026-12-24T00:00:00Z",
+  "updated_at": "2026-12-30T06:40:00Z",
   "publishers": [
+    {
+      "publisher_id": "soia-team",
+      "display_name": "SoiaDeck Official",
+      "key_id": "soia-official-2026-stable-ed25519",
+      "algorithm": "ed25519",
+      "public_key_b64": "GC++0sg+HNqNUT/9qlhDS5bHHca3X6TBjcNPnczNVU0=",
+      "fingerprint": "OTDOXH44F62ZOEZRXE2IGC7322",
+      "status": "active",
+      "added_at": "2026-12-30T06:40:00Z",
+      "notes": "Primary production SoiaDeck official plugin market signing key, stored offline outside every repository."
+    },
+    {
+      "publisher_id": "soia-team",
+      "display_name": "SoiaDeck Official",
+      "key_id": "soia-official-2026-backup-ed25519",
+      "algorithm": "ed25519",
+      "public_key_b64": "GAsQvR2fMup1FwAZ0seBmUL4SQEmAyj3tayEnRY2Yc8=",
+      "fingerprint": "ZLWWQJJTVMGPHQ3FQ2HSR4ETQE",
+      "status": "active",
+      "added_at": "2026-12-30T06:40:00Z",
+      "notes": "Standby backup production SoiaDeck official plugin market signing key, stored offline for key rotation."
+    },
     {
       "publisher_id": "soia-team",
       "display_name": "SoiaDeck Official",
@@ -9,9 +31,9 @@
       "algorithm": "ed25519",
       "public_key_b64": "zh5UiTuSAXv7G623DQJzXGLJc1EDDWsAp2gLSTL/vAg=",
       "fingerprint": "DGG7PLOPQY7T4QVVKLUBWC63J2",
-      "status": "active",
+      "status": "rotated",
       "added_at": "2026-12-24T00:00:00Z",
-      "notes": "Interim SoiaDeck release signing key, kept offline outside every repository until the Owner replaces it."
+      "notes": "Rotated out on 2026-12-30 in favor of soia-official-2026-stable-ed25519."
     },
     {
       "publisher_id": "soia-team",

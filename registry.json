@@ -1,7 +1,7 @@
 {
   "schema": "soiadeck.plugin-registry/v1",
   "registry_version": 1,
-  "generated_at": "2026-12-29T17:32:04Z",
+  "generated_at": "2026-12-30T06:40:00Z",
   "publisher_keys_ref": "keys/official-publishers.json",
   "plugins": [
     {
@@ -27,13 +27,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T15:33:25Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.6/browser-host-0.1.6.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.6/browser-host-0.1.6.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.6/browser-host-0.1.6.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1092451,
           "archive_sha256": "dccd4ae650963634a9a880df626487d2eaa4a1a15531bf3e66021b208d738f50",
           "package_digest": "sha256:4a1a0a8ac18e34cbde8268fdd4039c78e4fc808ff77e5240fcb7336dc66f136b",
           "manifest_digest": "sha256:75e8b73e5075218cfa59b7a59d85dbd005a91718d62e0f05955f22e50ba42812",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -41,13 +41,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-27T16:13:36Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.5/browser-host-0.1.5.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.5/browser-host-0.1.5.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.5/browser-host-0.1.5.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 109847,
           "archive_sha256": "68fc0827d5523584ec05c3c151f8091342fee9667122f397651ef30d960b9f3f",
           "package_digest": "sha256:361b980daa73d163943ee1817c74c3c7b6b16bdebee76e009a54f1df995e251f",
           "manifest_digest": "sha256:d60a168cebde7fbdd15be1ec8be6d8879e477208f3894bba5d74495ff864da9c",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -55,13 +55,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-25T04:31:33Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.4/browser-host-0.1.4.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.4/browser-host-0.1.4.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.4/browser-host-0.1.4.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 100546,
           "archive_sha256": "fb62cb13862e5cff2044de43103a3a5cbe8ec2284087a88bf2455a5f20d26678",
           "package_digest": "sha256:3f29a741b628aa2448919b5c6d88c1eff9ce8dbe9b977ccc9ed29f03caf64da5",
           "manifest_digest": "sha256:713bfb023924dc5bf91596f8aacd11e55b69fba67bb97306ff029f24540c604c",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -69,13 +69,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-08T05:15:19Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.3/browser-host-0.1.3.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 92571,
           "archive_sha256": "d77c30eafbc26b2fe284c8736269dfac8debef1d67451818fbb541d4bc4080d2",
           "package_digest": "sha256:b3f670b3ed1c8805de7db32cf20246929f53e6173651c451cc9a2d071d799b79",
           "manifest_digest": "sha256:7f358489d8fe3622b41f5d2f721d59a8689a16cf8270ea6d635d97614c9836d6",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -83,13 +83,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-08T03:10:04Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.2/browser-host-0.1.2.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 86215,
           "archive_sha256": "e632e62b5fc79a080ffd1cf07fb1ec768e0944e448a299df9783e24a7ebf115c",
           "package_digest": "sha256:4c1d4d82e1736b0f07b7784493907207d15500b95ee53f248e022b8c298466ce",
           "manifest_digest": "sha256:eb0eedce226e9f62afd8f6ad7324ac1a7c7c60a05dc44a2d8f5ca9846af2a785",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -97,13 +97,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-07T18:23:45Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.1/browser-host-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 84249,
           "archive_sha256": "8cb818a53ed3854f1449188e58f3743ba5318c6534291377823029927aec7331",
           "package_digest": "sha256:bd408f311fba06ee02801b4ec416aab2eb376202cc1d0a125334803dc033ae07",
           "manifest_digest": "sha256:d98099b51a21e9576b7e7466f161c923871ca0cea1afa5db602028bf486bffd2",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -111,13 +111,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-07T16:21:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/browser-host-v0.1.0/browser-host-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 83810,
           "archive_sha256": "7117d37f29bfa7b30487edf0b84fbd92a6958a2b678da3d91123d6e1fddc9fd6",
           "package_digest": "sha256:92a7657ff06e4f4424006d29e30d672c6fc49b6e6a1b264604d382b85f7474b9",
           "manifest_digest": "sha256:807a1d42e8bb2e0c7397625075a7af99bc2f5cf465ad8ea9ca1661e129daac25",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -146,13 +146,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T17:31:57Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1040579,
           "archive_sha256": "50c584506acc13c028bb609ae943c7556300fe24a08712ce50b55509af9fe8f8",
           "package_digest": "sha256:7ec286017b39ad4de043b5934972ff940e6bdb86e951ec51c798e9ee5d8e90a6",
           "manifest_digest": "sha256:a869f66ba7fa8a82bbfc4378c6754eb5e8ea77b7818793321b5305f4d725cf3e",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -160,13 +160,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T15:33:31Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1030220,
           "archive_sha256": "1bcf524bd441b99d4d2396b28a94bb2e54c95fae9c54936d551dc517171c9073",
           "package_digest": "sha256:af671d26cf9cc9d30d85f5c0ab6306997dc6eeb2296c8c416162dc3fd47365ff",
           "manifest_digest": "sha256:5d00ebe3a3008299deb9eb7d983588aff46f7abe9be43306242e8be833033510",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -174,13 +174,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-27T16:13:36Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1012009,
           "archive_sha256": "2c62f9f51b12cfbb256268675e015d84980c2f4f9782171ef6c8503e61c9b482",
           "package_digest": "sha256:f97923b4c713305d26ed3b02583a026765d0d16a5462eaf80e033908d53d2048",
           "manifest_digest": "sha256:bc027aa68e2f29feabb3daa626702d6b372e102a0bcb0039e135cc977ac8692d",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -209,13 +209,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T15:33:37Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.3/local-llm-0.1.3.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.3/local-llm-0.1.3.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.3/local-llm-0.1.3.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1834995,
           "archive_sha256": "7ba7db65e8977ef9d8c2bc3dc945ff852583e40897db02c6284975c977619f5d",
           "package_digest": "sha256:ae67662729ecd488fbb79f7fb45968b5b6e7d26a00eec0b8d888f2396cbba14f",
           "manifest_digest": "sha256:e20bb627ba5629283c4a0eba49b2fe2dc805332e967cb2e9cb9cf18711ca6955",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -223,13 +223,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-25T10:34:51Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.2/local-llm-0.1.2.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.2/local-llm-0.1.2.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.2/local-llm-0.1.2.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1807222,
           "archive_sha256": "8a900e036e6471834bd6a40c8a147d812193826ebd300929bed99b97fc8433a5",
           "package_digest": "sha256:141db2a621fbb928a0f40a9948a8790134a25d24931841591215f6216c4182e2",
           "manifest_digest": "sha256:ea1de2454c709d61a0965fd8fc56945408b020ad697ff80e297b2a2cb648f2b6",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -237,13 +237,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-25T07:29:40Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.1/local-llm-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.1/local-llm-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.1/local-llm-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1791532,
           "archive_sha256": "86587bc8458ddeee52dd9af9cfbf61f4157ec0c814d2403424b696885cb44405",
           "package_digest": "sha256:ca936bb1b14f5aadfdedf445c2c4236bdbd665aeb3464724064721360ae66b8d",
           "manifest_digest": "sha256:8db9bab8867a7dbf3327e227cde23fe9a5b0d19c755de3c8c1d6f745e92201e8",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -251,13 +251,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-25T04:54:26Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.0/local-llm-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.0/local-llm-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-llm-v0.1.0/local-llm-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1791447,
           "archive_sha256": "37de9cc3f9d1558b1e00e41853abee9bbdce73b07e4e755be4f33270d721c2d8",
           "package_digest": "sha256:2a1c7ec9a0732bec1a0b57904b57c5726a0890340f4969536cf42e66c2e5aad5",
           "manifest_digest": "sha256:a1dff47e5b5c56e3bc3d7d4dce735546a7e962dd6f90862f8b2dabb69bda1791",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -286,13 +286,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T17:32:04Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.2/local-network-0.2.2.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.2/local-network-0.2.2.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.2/local-network-0.2.2.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1200050,
           "archive_sha256": "cc2a32cfdf268c948b3ac3507a74f2492b9cdc822c880f5672a4f4959e79df41",
           "package_digest": "sha256:fc1f793f677d54534054a93112e71a51f5522811f80eff8c8bfce0c9aaec3aae",
           "manifest_digest": "sha256:2c3bb3be77d6d01c6721bfe55e08427d993ee24e427beb10bb8206b0b935ba47",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -300,13 +300,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-29T15:33:43Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.1/local-network-0.2.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.1/local-network-0.2.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.1/local-network-0.2.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1196686,
           "archive_sha256": "20ff076b8a73601349285f3b00c9dd1858173468322528b5c3aee731ee5a804a",
           "package_digest": "sha256:215f5de1c7e616d44d527546575ed7923b21047d6e7d6d72573d3e519a89a23e",
           "manifest_digest": "sha256:e112a6861e4b43ce51fd6bc0fe7f5070d20a797b61239f73e912eaba7508325e",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -314,13 +314,13 @@
           "host_api": ">=0.20.0 <1.0.0",
           "released_at": "2026-12-25T04:39:49Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.0/local-network-0.2.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.0/local-network-0.2.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/local-network-v0.2.0/local-network-0.2.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 1189916,
           "archive_sha256": "533916d2b111260a49b2719cd86833c9378b8d04f559d4971dd41848b2408f29",
           "package_digest": "sha256:fe63260afdefbf9f2fbf073a8181ea899b8cd220c8ee71b3d78cf0cef40d7062",
           "manifest_digest": "sha256:14d04243169682b0435834d0e9d2789c06c91caab65a56932d2b93d80c4474b7",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -355,13 +355,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-copilot-agent-v0.1.0/soiadeck-acp-copilot-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8062,
           "archive_sha256": "e649e02212810d41e30497cdfc984c7e71591322a1afcf307366bc5933f9a4f3",
           "package_digest": "sha256:738f43ea56420c404961630d2e87c7f88e8894c986c10e2bb94998d443e6bafb",
           "manifest_digest": "sha256:847f2e49d95aa1685dda2f9836d5c28054be2a30cd1c9977ccb19216bfab2e7b",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -395,13 +395,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-cursor-agent-v0.1.0/soiadeck-acp-cursor-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8006,
           "archive_sha256": "c1f526286820f49eece0986a6133158812e2915062d8d279e98ba5cee0129c4b",
           "package_digest": "sha256:b372f6e872fb6c27f807d533688c3be0e349387adea73960c74d7fd22e1d5c26",
           "manifest_digest": "sha256:c825bec047ef63a812d136eaeeb479c78bf8f3496870aaed86cfcb30bd7b73b8",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -435,13 +435,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-gemini-agent-v0.1.0/soiadeck-acp-gemini-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-gemini-agent-v0.1.0/soiadeck-acp-gemini-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-gemini-agent-v0.1.0/soiadeck-acp-gemini-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 7606,
           "archive_sha256": "4e417a7bdb1d1118b6b270bb2dcb6485a3f2ce92fe2867034df8f627aae05f10",
           "package_digest": "sha256:1561109c683131a6a5683960f97aa2fc9343d81a22ecfd3b24b8b2f2090b85fb",
           "manifest_digest": "sha256:6417e067e2b68c860b74eb80713122918087500e6a6f795995a64c06040eb51c",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -475,13 +475,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-grok-agent-v0.1.0/soiadeck-acp-grok-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8311,
           "archive_sha256": "887461c36ee70acb67eca86c5fb278be43d958ed71e52ed89f884492bde6dc37",
           "package_digest": "sha256:7d9097f810ea644e77ba25a64b279eab82bdd961fb6e29e871f4407cb629c7df",
           "manifest_digest": "sha256:99b2d9b5ce53524ca4a29585e7489a7045d7b25e3138c1a7e2ecafe744d3e15d",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -515,13 +515,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8233,
           "archive_sha256": "087af24f581777ea5456adbac3ff1e937c97add4f871aacde8eed53fa99f7f4f",
           "package_digest": "sha256:e07a8365b3c20c2ccd5cc2a7b52fd9a93bd17b72a76f257fd2f29dda5a78e3ac",
           "manifest_digest": "sha256:e009b2c937fde723bac02270eb2981d54c7a57d448f1c58d44ac3a709901439c",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -555,13 +555,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-kimi-agent-v0.1.0/soiadeck-acp-kimi-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8231,
           "archive_sha256": "9ab96c595cb24aa51e4cbf78d38b6cbad8ea995d17146fb3ebb917fc53222a28",
           "package_digest": "sha256:cea73ac1477023f131643e2735ef653317711e4cd84d33bbfbc8144dc2706d00",
           "manifest_digest": "sha256:c7c25803d15a1f43d1794036fbdcfcbc7d4bac618c3d1443d31569ae671f92f7",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -595,13 +595,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-opencode-agent-v0.1.0/soiadeck-acp-opencode-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8727,
           "archive_sha256": "8f9d044c384f3faed1c8dd9e5ede0936bf89fd9ef572005b875e59f6e151a941",
           "package_digest": "sha256:aee0f4971cb5d6eee9483d1578d87ca69eec082cb08483ef8b38917d83b56e35",
           "manifest_digest": "sha256:c75684b298aead00f974c264f050a33fe5465a355b4ebbcbb186f9fe30f79c7f",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -635,13 +635,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qoder-agent-v0.1.0/soiadeck-acp-qoder-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qoder-agent-v0.1.0/soiadeck-acp-qoder-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qoder-agent-v0.1.0/soiadeck-acp-qoder-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8104,
           "archive_sha256": "da0d69f1b697b0504310544f92a3f4b3adabe0e62960b1502144f1b6564d18f1",
           "package_digest": "sha256:069b915c84d7b4eb2d35ebd246e980601259c0e2e81e685d48ad28f5935570c5",
           "manifest_digest": "sha256:62b8824bdfbb7b55deec95f15e694ab196b6c8f8c69f1bc6232fa5985a2ecf2e",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -675,13 +675,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qwen-agent-v0.1.0/soiadeck-acp-qwen-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qwen-agent-v0.1.0/soiadeck-acp-qwen-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-qwen-agent-v0.1.0/soiadeck-acp-qwen-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8282,
           "archive_sha256": "bcc8480e99c8aac63783ad6d7bbd36442926855e30afb5893dfb2a1187e8ee50",
           "package_digest": "sha256:d2d58376c22b6cb102d7949007ad53cf3f9167a1274c8e67d92c318a6bfbee86",
           "manifest_digest": "sha256:bef07a9ee01fcb1583da418e4dc177100398162b278be52e038b9bb84f82f705",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -715,13 +715,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:06:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-si-agent-v0.1.0/soiadeck-acp-si-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 8204,
           "archive_sha256": "1e00fee52f3e005a7ece8a2b5602cb3587078a289bdda9db4e765e1e6e5515c5",
           "package_digest": "sha256:d5cb0cb19d7129eb1d28d0350a70744e9dfa5a53690a686d37ec4295f553c950",
           "manifest_digest": "sha256:861d6341ba3e3500c99d2881c6bfc4b61d0590081abbda09098dd3ebcbe6f19b",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]
@@ -755,13 +755,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T15:33:50Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.1/soiadeck-notify-webhook-plugin-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.1/soiadeck-notify-webhook-plugin-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.1/soiadeck-notify-webhook-plugin-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 20614,
           "archive_sha256": "7eed4a0bf0787cc393891a72811bb1e813957317320d9805d62760c8d1289545",
           "package_digest": "sha256:c1f1fef9da7fcadadd28a9d42f0a3430cb0eea9a1d76a61bad11a71e6347862e",
           "manifest_digest": "sha256:380feb4669be0561b3984b335e5193353cfa91515b96c546b2a0f181ae06354d",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -769,13 +769,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.0/soiadeck-notify-webhook-plugin-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.0/soiadeck-notify-webhook-plugin-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-notify-webhook-plugin-v0.1.0/soiadeck-notify-webhook-plugin-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 20096,
           "archive_sha256": "699c97655162a28dd26d1388053597e6a3c049c73d54e45c0473f61561b91918",
           "package_digest": "sha256:f2a01b55c6f27c03ee12f85c8dd5c9b025e5177838039185a43b70c81bfd4453",
           "manifest_digest": "sha256:1edd5720b629138e89c5e1b1207bd4a293f320751eaefd7d22a283ac0d41b0ec",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -810,13 +810,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T15:33:55Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.1/soiadeck-ops-otlp-plugin-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.1/soiadeck-ops-otlp-plugin-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.1/soiadeck-ops-otlp-plugin-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 19616,
           "archive_sha256": "b86c25eeeafef3cb3f8629b2a89470235b44b19fae18c970435b4d76c01255d7",
           "package_digest": "sha256:b0a77cd5e48d2fd9ce7da5eeaf3b695c84e054398d9d80eb0c49a1d1e9a4fece",
           "manifest_digest": "sha256:839994ddeda59870521a82941e9912da246d44612862eb4bda7d4cbdfd716481",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -824,13 +824,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-ops-otlp-plugin-v0.1.0/soiadeck-ops-otlp-plugin-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 19158,
           "archive_sha256": "480abfcab8bd8c6173ebaff79dc0efdb1c1ad58cc25eecfe534f292b5d0da61d",
           "package_digest": "sha256:0d0fc5406ed32f7d5dea66c82d494c10c29d1064d96af9f17c7494123c986249",
           "manifest_digest": "sha256:3e3d282cc66278894befc13524e6f1f2d0e5b740640f176e196111f6af226629",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ],
@@ -865,13 +865,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T15:34:02Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.1/soiadeck-theme-official-pack-0.1.1.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.1/soiadeck-theme-official-pack-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.1/soiadeck-theme-official-pack-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 9575,
           "archive_sha256": "54a20f8c294b8c66706e120762585ec18c34a38bc32fff93c80b3858613ce6e2",
           "package_digest": "sha256:43cb35a68f3c5dcfc58be8a6d50f990873455ae90329cc693b4c98d0fe90c424",
           "manifest_digest": "sha256:fcccebb2c747303bd4078e48ce086cd3cf6df9d6756c1ad79f19cacb207ccbd9",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         },
         {
@@ -879,13 +879,13 @@
           "host_api": ">=0.18.0 <1.0.0",
           "released_at": "2026-12-29T14:14:00Z",
           "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.0/soiadeck-theme-official-pack-0.1.0.zip",
-          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.0/soiadeck-theme-official-pack-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+          "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-theme-official-pack-v0.1.0/soiadeck-theme-official-pack-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
           "size_bytes": 9226,
           "archive_sha256": "4ba0933824cbd0cdead7091a9190858c41d9668ed35daf36afbe2d0415cc4e93",
           "package_digest": "sha256:b9ebabd711b677672ed5a513e1a4c1e2b40dc8e8f1f9433067f9974c48daf060",
           "manifest_digest": "sha256:f78a4384584d5eb091feb9566a817531c86d62beb0021be8f12cfa069a767883",
           "publisher_id": "soia-team",
-          "key_id": "soia-official-2026-interim-ed25519",
+          "key_id": "soia-official-2026-stable-ed25519",
           "channel": "official"
         }
       ]

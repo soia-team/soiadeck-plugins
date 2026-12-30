@@ -5,13 +5,13 @@
       "host_api": ">=0.18.0 <1.0.0",
       "released_at": "2026-12-29T14:14:00Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/soiadeck-acp-hermes-agent-v0.1.0/soiadeck-acp-hermes-agent-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 8233,
       "archive_sha256": "087af24f581777ea5456adbac3ff1e937c97add4f871aacde8eed53fa99f7f4f",
       "package_digest": "sha256:e07a8365b3c20c2ccd5cc2a7b52fd9a93bd17b72a76f257fd2f29dda5a78e3ac",
       "manifest_digest": "sha256:e009b2c937fde723bac02270eb2981d54c7a57d448f1c58d44ac3a709901439c",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     }
   ]

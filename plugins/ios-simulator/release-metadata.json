@@ -5,13 +5,13 @@
       "host_api": ">=0.20.0 <1.0.0",
       "released_at": "2026-12-29T17:31:57Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.2/ios-simulator-0.1.2.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 1040579,
       "archive_sha256": "50c584506acc13c028bb609ae943c7556300fe24a08712ce50b55509af9fe8f8",
       "package_digest": "sha256:7ec286017b39ad4de043b5934972ff940e6bdb86e951ec51c798e9ee5d8e90a6",
       "manifest_digest": "sha256:a869f66ba7fa8a82bbfc4378c6754eb5e8ea77b7818793321b5305f4d725cf3e",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     },
     {
@@ -19,13 +19,13 @@
       "host_api": ">=0.20.0 <1.0.0",
       "released_at": "2026-12-29T15:33:31Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.1/ios-simulator-0.1.1.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 1030220,
       "archive_sha256": "1bcf524bd441b99d4d2396b28a94bb2e54c95fae9c54936d551dc517171c9073",
       "package_digest": "sha256:af671d26cf9cc9d30d85f5c0ab6306997dc6eeb2296c8c416162dc3fd47365ff",
       "manifest_digest": "sha256:5d00ebe3a3008299deb9eb7d983588aff46f7abe9be43306242e8be833033510",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     },
     {
@@ -33,13 +33,13 @@
       "host_api": ">=0.20.0 <1.0.0",
       "released_at": "2026-12-27T16:13:36Z",
       "download_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip",
-      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip.soia-official-2026-interim-ed25519.sig",
+      "signature_url": "https://github.com/soia-team/soiadeck-plugins/releases/download/ios-simulator-v0.1.0/ios-simulator-0.1.0.zip.soia-official-2026-stable-ed25519.sig",
       "size_bytes": 1012009,
       "archive_sha256": "2c62f9f51b12cfbb256268675e015d84980c2f4f9782171ef6c8503e61c9b482",
       "package_digest": "sha256:f97923b4c713305d26ed3b02583a026765d0d16a5462eaf80e033908d53d2048",
       "manifest_digest": "sha256:bc027aa68e2f29feabb3daa626702d6b372e102a0bcb0039e135cc977ac8692d",
       "publisher_id": "soia-team",
-      "key_id": "soia-official-2026-interim-ed25519",
+      "key_id": "soia-official-2026-stable-ed25519",
       "channel": "official"
     }
   ]
