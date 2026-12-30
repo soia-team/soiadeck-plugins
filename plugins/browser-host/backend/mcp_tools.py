@@ -1562,7 +1562,7 @@ class McpToolDispatcher:
         finally:
             if not awaited:
                 self._takeover.release_handback_waiter(session_id, waiter)
-        if self._notifications is not None:
+        if self._notifications is not None and outcome in ("handed_back", "cancelled"):
             self._notifications.resolve_takeover_required(session_id, resolution=outcome)
         if outcome == "timeout":
             self._emit_session_state(session_id, page_id=page_id)

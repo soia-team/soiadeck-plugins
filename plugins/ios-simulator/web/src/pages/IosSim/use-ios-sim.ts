@@ -113,7 +113,8 @@ function pickPreferredDevice(
 
 export type PanelBridgeMessage =
   | {
-      readonly t: "composer-attach";
+      readonly t: "composer.attach";
+      readonly id: number;
       readonly sessionId: string;
       readonly fileName: string;
       readonly mimeType: string;
@@ -122,6 +123,24 @@ export type PanelBridgeMessage =
     }
   | { readonly t: "open-session"; readonly sessionId: string };
 
+export type PanelBridgeHostReply =
+  | {
+      readonly t: "result";
+      readonly id: number;
+      readonly value?: { readonly ok?: boolean };
+    }
+  | {
+      readonly t: "error";
+      readonly id: number;
+      readonly error?: {
+        readonly code?: string;
+        readonly message?: string;
+        readonly status?: number;
+      };
+    };
+
+export type PanelBridgeSenderResult = PanelBridgeHostReply | { readonly ok: boolean } | boolean | void;
+
 export type PanelBridgeDeliveryResult =
   | { readonly ok: true }
   | {
@@ -129,7 +148,9 @@ export type PanelBridgeDeliveryResult =
       readonly reason: "no_host_bridge" | "invalid_payload" | "unconfirmed" | "rejected" | "send_failed" | "timeout";
     };
 
-export type PanelBridgeSender = (message: PanelBridgeMessage) => boolean | void | Promise<boolean | void>;
+export type PanelBridgeSender = (
+  message: PanelBridgeMessage,
+) => PanelBridgeSenderResult | Promise<PanelBridgeSenderResult>;
 export type ComposerAttachCallback = (
   attachment: ComposerAttachmentPayload,
 ) => boolean | void | Promise<boolean | void>;
@@ -151,6 +172,16 @@ const MAX_PANEL_ATTACH_BASE64_CHARS = 950_000;
 const MAX_PANEL_ATTACH_TEXT_CHARS = 4_000;
 
 let activePanelBridgeSender: PanelBridgeSender | null = null;
+let nextComposerAttachId = 1;
+
+function allocateComposerAttachId(explicitId?: number): number {
+  if (typeof explicitId === "number" && Number.isSafeInteger(explicitId) && explicitId > 0) {
+    return explicitId;
+  }
+  const id = nextComposerAttachId;
+  nextComposerAttachId = id >= Number.MAX_SAFE_INTEGER ? 1 : id + 1;
+  return id;
+}
 
 /** Register the host-managed private MessageChannel sender for PluginFrame panel events. */
 export function setPanelBridgeSender(sender: PanelBridgeSender | null): void {
@@ -174,10 +205,12 @@ function stripDisallowedControlChars(value: string): string {
   return out;
 }
 
-function toBase64Body(dataUrl?: string): string | null {
+function toBase64Body(dataUrl: string | undefined, expectedMimeType: string): string | null {
   if (!dataUrl) return null;
   const commaIdx = dataUrl.indexOf(",");
   if (commaIdx <= 0) return null;
+  const header = dataUrl.slice(0, commaIdx).trim().toLowerCase();
+  if (header !== `data:${expectedMimeType.toLowerCase()};base64`) return null;
   const body = dataUrl.slice(commaIdx + 1).replace(/\s+/g, "");
   if (
     !body ||
@@ -209,36 +242,122 @@ function buildComposerAttachFileName(payload: ComposerAttachmentPayload): string
     : "ios-sim-capture.png";
 }
 
-/** Build a validated PluginFrame `composer-attach` message matching host frame constraints. */
+/** Build a validated PluginFrame `composer.attach` request with numeric ID matching host frame constraints. */
 export function createPanelComposerAttachMessage(
   payload: ComposerAttachmentPayload,
-): Extract<PanelBridgeMessage, { t: "composer-attach" }> | null {
+  id?: number,
+): Extract<PanelBridgeMessage, { t: "composer.attach" }> | null {
   const sessionId = parseSafePanelSessionId(payload.sessionId);
-  if (!sessionId || !ALLOWED_PANEL_ATTACH_MIME_TYPES.has(payload.mimeType)) return null;
-  const dataBase64 = toBase64Body(payload.dataUrl);
+  const mimeType = String(payload.mimeType ?? "").trim().toLowerCase();
+  if (!sessionId || !ALLOWED_PANEL_ATTACH_MIME_TYPES.has(mimeType)) return null;
+  const dataBase64 = toBase64Body(payload.dataUrl, mimeType);
   if (!dataBase64) return null;
-  const fileName = buildComposerAttachFileName(payload);
+  const fileName = buildComposerAttachFileName({ ...payload, mimeType });
   const sanitizedText = payload.note
     ? stripDisallowedControlChars(payload.note).slice(0, MAX_PANEL_ATTACH_TEXT_CHARS)
     : undefined;
   return {
-    t: "composer-attach",
+    t: "composer.attach",
+    id: allocateComposerAttachId(id),
     sessionId,
     fileName,
-    mimeType: payload.mimeType,
+    mimeType,
     dataBase64,
     ...(sanitizedText ? { text: sanitizedText } : {}),
   };
 }
 
+function interpretAttachReply(
+  value: PanelBridgeSenderResult,
+  expectedId?: number,
+): PanelBridgeDeliveryResult {
+  if (value === true) return { ok: true };
+  if (value === false) return { ok: false, reason: "rejected" };
+  if (!value || typeof value !== "object") return { ok: false, reason: "unconfirmed" };
+  const record = value as Record<string, unknown>;
+  if (record.t === "result") {
+    if (typeof expectedId === "number" && record.id !== expectedId) {
+      return { ok: false, reason: "unconfirmed" };
+    }
+    const inner = record.value;
+    if (inner && typeof inner === "object" && (inner as Record<string, unknown>).ok === true) {
+      return { ok: true };
+    }
+    return { ok: false, reason: "rejected" };
+  }
+  if (record.t === "error") {
+    if (typeof expectedId === "number" && record.id !== expectedId) {
+      return { ok: false, reason: "unconfirmed" };
+    }
+    return { ok: false, reason: "rejected" };
+  }
+  if (typeof record.ok === "boolean") {
+    return record.ok ? { ok: true } : { ok: false, reason: "rejected" };
+  }
+  return { ok: false, reason: "unconfirmed" };
+}
+
+/** Create a PanelBridgeSender over a PluginFrame MessagePort matching numeric composer.attach reply IDs. */
+export function createMessagePortPanelBridgeSender(
+  port: Pick<MessagePort, "postMessage" | "addEventListener" | "removeEventListener">,
+  timeoutMs = DEFAULT_ATTACH_ACK_TIMEOUT_MS,
+): PanelBridgeSender {
+  return (message: PanelBridgeMessage) => {
+    if (message.t !== "composer.attach") {
+      port.postMessage(JSON.stringify(message));
+      return undefined;
+    }
+    const expectedId = message.id;
+    return new Promise<PanelBridgeSenderResult>((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        port.removeEventListener("message", onMessage);
+        clearTimeout(timer);
+      };
+      const onMessage = (event: MessageEvent) => {
+        if (settled) return;
+        let parsed: unknown;
+        try {
+          parsed = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        } catch {
+          return;
+        }
+        if (!parsed || typeof parsed !== "object") return;
+        const rec = parsed as Record<string, unknown>;
+        if ((rec.t !== "result" && rec.t !== "error") || rec.id !== expectedId) return;
+        settled = true;
+        cleanup();
+        resolve(parsed as PanelBridgeHostReply);
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(undefined);
+      }, Math.max(50, timeoutMs));
+      port.addEventListener("message", onMessage);
+      try {
+        port.postMessage(JSON.stringify(message));
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      }
+    });
+  };
+}
+
 async function awaitAttachConfirmation(
-  invoke: () => boolean | void | Promise<boolean | void>,
+  invoke: () => PanelBridgeSenderResult | Promise<PanelBridgeSenderResult>,
   timeoutMs: number,
+  expectedId?: number,
 ): Promise<PanelBridgeDeliveryResult> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const outcome = await Promise.race<
-      { readonly kind: "settled"; readonly value: boolean | void } | { readonly kind: "timeout" }
+      { readonly kind: "settled"; readonly value: PanelBridgeSenderResult } | { readonly kind: "timeout" }
     >([
       Promise.resolve()
         .then(() => invoke())
@@ -248,9 +367,7 @@ async function awaitAttachConfirmation(
       }),
     ]);
     if (outcome.kind === "timeout") return { ok: false, reason: "timeout" };
-    if (outcome.value === true) return { ok: true };
-    if (outcome.value === false) return { ok: false, reason: "rejected" };
-    return { ok: false, reason: "unconfirmed" };
+    return interpretAttachReply(outcome.value, expectedId);
   } catch {
     return { ok: false, reason: "send_failed" };
   } finally {
@@ -271,17 +388,20 @@ export async function deliverComposerAttachment(
   if (!callback && !sender) {
     return { ok: false, reason: "no_host_bridge" };
   }
+  const message = createPanelComposerAttachMessage(payload);
+  if (!message) return { ok: false, reason: "invalid_payload" };
   const timeoutMs = options?.timeoutMs ?? DEFAULT_ATTACH_ACK_TIMEOUT_MS;
   if (sender) {
-    const message = createPanelComposerAttachMessage(payload);
-    if (!message) return { ok: false, reason: "invalid_payload" };
     if (callback) {
       const cbResult = await awaitAttachConfirmation(() => callback(payload), timeoutMs);
-      if (!cbResult.ok && (cbResult.reason === "rejected" || cbResult.reason === "send_failed" || cbResult.reason === "timeout")) {
+      if (
+        !cbResult.ok &&
+        (cbResult.reason === "rejected" || cbResult.reason === "send_failed" || cbResult.reason === "timeout")
+      ) {
         return cbResult;
       }
     }
-    return awaitAttachConfirmation(() => sender(message), timeoutMs);
+    return awaitAttachConfirmation(() => sender(message), timeoutMs, message.id);
   }
   return awaitAttachConfirmation(() => callback!(payload), timeoutMs);
 }
@@ -1113,6 +1233,8 @@ export function useIosSim({
       }));
       if (wasRecording) {
         const current = sessionStateRef.current;
+        const mimeType = result.mime_type || "video/mp4";
+        const dataUrl = result.data_b64 ? `data:${mimeType};base64,${result.data_b64}` : undefined;
         const delivery = await deliverComposerAttachment(
           {
             kind: "recording",
@@ -1120,7 +1242,8 @@ export function useIosSim({
             sessionId,
             deviceUdid: current.device_udid,
             deviceName: current.device_name,
-            mimeType: result.mime_type || "video/mp4",
+            mimeType,
+            ...(dataUrl ? { dataUrl } : {}),
             path: result.path ?? null,
             durationMs: result.duration_ms ?? null,
           },

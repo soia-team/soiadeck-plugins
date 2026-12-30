@@ -346,7 +346,7 @@ class P13McpTakeoverTests(unittest.TestCase):
             self.assertEqual(wait_res["structuredContent"]["error"]["code"], "user_takeover")
             service.control(sid, action="handback")
 
-            # Explicit timeout returns structured retryable timeout error and clears active notification.
+            # Explicit timeout returns structured retryable timeout error while preserving the awaiting_human barrier.
             to_res = service.dispatcher.call_tool(
                 sid,
                 "browser_request_human_takeover",
@@ -354,6 +354,15 @@ class P13McpTakeoverTests(unittest.TestCase):
             )
             self.assertTrue(to_res["isError"])
             self.assertEqual(to_res["structuredContent"]["error"]["code"], "timeout")
+            self.assertEqual(service.takeover.snapshot_state(sid)["state"], "awaiting_human")
+            self.assertEqual(service.takeover.snapshot_state(sid)["reason"], "payment")
+            self.assertEqual(len(sink.active), 1)
+            blocked_after_to = service.dispatcher.call_tool(sid, "browser_screenshot", {"page_id": page_id})
+            self.assertTrue(blocked_after_to["isError"])
+            self.assertEqual(blocked_after_to["structuredContent"]["error"]["code"], "user_takeover")
+            # Only explicit cancel_wait or handback may release the barrier and clear the notification.
+            service.control(sid, action="cancel_wait")
+            self.assertEqual(service.takeover.snapshot_state(sid)["state"], "agent_active")
             self.assertEqual(len(sink.active), 0)
 
             # Cancel wait path returns cancelled error and clears active notification.

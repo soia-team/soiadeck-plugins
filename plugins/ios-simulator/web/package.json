@@ -1,7 +1,7 @@
 {
   "name": "@soiadeck/plugin-ios-simulator-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.3",
   "type": "module",
   "description": "Web panel for the ios-simulator plugin: live simulator canvas, annotations and control handoff",
   "peerDependencies": {

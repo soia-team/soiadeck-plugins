@@ -128,7 +128,7 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertEqual(manifest["schema"], "soiadeck.plugin-manifest/v2")
         self.assertEqual(manifest["plugin_id"], "ios-simulator")
         self.assertEqual(manifest["kind"], "product")
-        self.assertEqual(manifest["version"], "0.1.2")
+        self.assertEqual(manifest["version"], "0.1.3")
         self.assertEqual(manifest["api_version"], "soiadeck.plugin/v2")
         self.assertEqual(manifest["host_api"], ">=0.20.0 <1.0.0")
         self.assertEqual(manifest["web_protocol"], 1)
@@ -232,6 +232,11 @@ class TestManifestAndHygiene(unittest.TestCase):
         self.assertLess(guard_idx, clear_idx)
         self.assertIn("showToast(toastMessages.attachFailed, \"warn\");", use_ios_sim[guard_idx:clear_idx])
         self.assertIn("return;", use_ios_sim[guard_idx:clear_idx])
+        # Recording stop must attach dataUrl derived from backend data_b64 for host validation.
+        rec_idx = use_ios_sim.index('kind: "recording"')
+        rec_window = use_ios_sim[max(0, rec_idx - 260) : rec_idx + 320]
+        self.assertIn("result.data_b64", rec_window)
+        self.assertIn("dataUrl", rec_window)
 
     def test_composer_attach_delivery_confirmation_contract(self) -> None:
         import shutil
@@ -253,6 +258,21 @@ class TestManifestAndHygiene(unittest.TestCase):
             "const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));\n"
             "const validPayload = { kind: 'annotation', source: 'ios-simulator', sessionId: 'sess-1', "
             "deviceUdid: 'u1', deviceName: 'iPhone', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAAA' };\n"
+            "const recordingPayload = { kind: 'recording', source: 'ios-simulator', sessionId: 'sess-1', "
+            "deviceUdid: 'u1', deviceName: 'iPhone', mimeType: 'video/mp4', dataUrl: 'data:video/mp4;base64,AAAA', durationMs: 1200 };\n"
+            "const msg1 = mod.createPanelComposerAttachMessage(validPayload);\n"
+            "const msg2 = mod.createPanelComposerAttachMessage(recordingPayload);\n"
+            "assert.ok(msg1 && msg2);\n"
+            "assert.equal(msg1.t, 'composer.attach');\n"
+            "assert.equal(typeof msg1.id, 'number');\n"
+            "assert.ok(Number.isSafeInteger(msg1.id) && msg1.id > 0);\n"
+            "assert.equal(msg2.t, 'composer.attach');\n"
+            "assert.equal(msg2.fileName, 'ios-sim-recording.mp4');\n"
+            "assert.equal(msg2.mimeType, 'video/mp4');\n"
+            "assert.equal(msg2.dataBase64, 'AAAA');\n"
+            "assert.ok(msg2.id > msg1.id);\n"
+            "assert.equal(mod.createPanelComposerAttachMessage({ ...recordingPayload, dataUrl: undefined }), null);\n"
+            "assert.equal(mod.createPanelComposerAttachMessage({ ...recordingPayload, dataUrl: 'data:image/png;base64,AAAA' }), null);\n"
             "mod.setPanelBridgeSender(null);\n"
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'no_host_bridge' });\n"
             "mod.setPanelBridgeSender(() => undefined);\n"
@@ -263,11 +283,33 @@ class TestManifestAndHygiene(unittest.TestCase):
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'send_failed' });\n"
             "mod.setPanelBridgeSender(() => new Promise(() => {}));\n"
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 60 }), { ok: false, reason: 'timeout' });\n"
-            "mod.setPanelBridgeSender(() => true);\n"
+            "mod.setPanelBridgeSender((msg) => ({ t: 'result', id: msg.id, value: { ok: true } }));\n"
             "assert.deepEqual(await mod.deliverComposerAttachment({ ...validPayload, dataUrl: undefined }), { ok: false, reason: 'invalid_payload' });\n"
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: true });\n"
-            "mod.setPanelBridgeSender(async () => true);\n"
-            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: true });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(recordingPayload), { ok: true });\n"
+            "mod.setPanelBridgeSender((msg) => ({ t: 'result', id: msg.id + 77, value: { ok: true } }));\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'unconfirmed' });\n"
+            "mod.setPanelBridgeSender((msg) => ({ t: 'error', id: msg.id, error: { code: 'permission.capability_denied', message: 'denied', status: 403 } }));\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'rejected' });\n"
+            "const ch = new MessageChannel();\n"
+            "ch.port1.start();\n"
+            "ch.port2.start();\n"
+            "ch.port1.addEventListener('message', (ev) => {\n"
+            "  const req = JSON.parse(String(ev.data));\n"
+            "  assert.equal(req.t, 'composer.attach');\n"
+            "  assert.equal(typeof req.id, 'number');\n"
+            "  ch.port1.postMessage(JSON.stringify({ t: 'result', id: req.id + 999, value: { ok: true } }));\n"
+            "  if (req.fileName === 'ios-sim-recording.mp4') {\n"
+            "    ch.port1.postMessage(JSON.stringify({ t: 'result', id: req.id, value: { ok: true } }));\n"
+            "  } else {\n"
+            "    ch.port1.postMessage(JSON.stringify({ t: 'error', id: req.id, error: { code: 'request.invalid_body', message: 'bad', status: 400 } }));\n"
+            "  }\n"
+            "});\n"
+            "mod.setPanelBridgeSender(mod.createMessagePortPanelBridgeSender(ch.port2, 500));\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(recordingPayload), { ok: true });\n"
+            "assert.deepEqual(await mod.deliverComposerAttachment(validPayload), { ok: false, reason: 'rejected' });\n"
+            "ch.port1.close();\n"
+            "ch.port2.close();\n"
             "mod.setPanelBridgeSender(null);\n"
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, () => true), { ok: true });\n"
             "assert.deepEqual(await mod.deliverComposerAttachment(validPayload, () => false), { ok: false, reason: 'rejected' });\n"

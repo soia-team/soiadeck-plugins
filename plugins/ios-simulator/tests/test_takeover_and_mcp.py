@@ -195,6 +195,50 @@ class TestTakeoverAndMcp(unittest.TestCase):
         self.assertNotIn("secret999", res["structuredContent"]["summary"]["human_note"])
         self.assertEqual(sink.resolved, ["handed_back"])
 
+    def test_wait_timeout_preserves_awaiting_human_barrier_until_handback_or_cancel(self) -> None:
+        sid = "sess-timeout-barrier"
+        self.manager.device_operation(sid, action="boot", udid=UDID_A)
+
+        timeout_res = self.dispatcher.call_tool(
+            sid,
+            "ios_sim_request_human_takeover",
+            {"reason": "login", "timeout_seconds": 0.06},
+        )
+        self.assertTrue(timeout_res["isError"])
+        self.assertEqual(timeout_res["structuredContent"]["error"]["code"], "ios_simulator.timeout")
+        snap = self.takeover.snapshot_state(sid)
+        self.assertEqual(snap["control_state"], "awaiting_human")
+        self.assertEqual(snap["control_reason"], "login")
+        self.assertEqual(snap["waiting_count"], 0)
+        self.assertTrue(self.sink.active)
+
+        # Agent tools must remain blocked after a short wait timeout.
+        for tool_name, args in (
+            ("ios_sim_screenshot", {}),
+            ("ios_sim_tap", {"x": 0.5, "y": 0.5}),
+            ("ios_sim_type", {"text": "bypass"}),
+        ):
+            blocked = self.dispatcher.call_tool(sid, tool_name, args)
+            self.assertTrue(blocked["isError"], tool_name)
+            self.assertEqual(blocked["structuredContent"]["error"]["code"], "ios_simulator.takeover_required")
+
+        # Explicit handback releases the barrier.
+        self.takeover.handback(sid, note="done")
+        self.notifications.resolve_takeover_required(sid, resolution="handed_back")
+        self.assertEqual(self.takeover.snapshot_state(sid)["control_state"], "agent_active")
+        self.assertFalse(self.dispatcher.call_tool(sid, "ios_sim_screenshot", {})["isError"])
+
+        # Explicit cancel_wait also releases a timed-out awaiting_human barrier.
+        timeout_res2 = self.dispatcher.call_tool(
+            sid,
+            "ios_sim_request_human_takeover",
+            {"reason": "2fa", "timeout_seconds": 0.06},
+        )
+        self.assertTrue(timeout_res2["isError"])
+        self.assertEqual(self.takeover.snapshot_state(sid)["control_state"], "awaiting_human")
+        self.takeover.cancel_wait(sid)
+        self.assertEqual(self.takeover.snapshot_state(sid)["control_state"], "agent_active")
+
     def test_uds_server_permissions_and_auth(self) -> None:
         store = InMemoryTokenStore()
         token = store.issue("s1", "agent-1", "prof-1")

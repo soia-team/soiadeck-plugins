@@ -32,6 +32,8 @@ DEFAULT_FRAME_FPS = 2
 DEFAULT_IDLE_TIMEOUT_S = 600
 DEFAULT_MAX_RECORDING_DURATION_S = 600.0
 DEFAULT_MAX_RECORDINGS_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+# Keep inline base64 recordings within the host PluginFrame 950,000-char limit.
+MAX_ATTACH_RECORDING_BYTES = 712_500
 _LOST_FAILURE_THRESHOLD = 3
 _MAX_BACKOFF_S = 5.0
 _MAX_SSE_QUEUE = 16
@@ -261,16 +263,29 @@ class SimulatorSessionManager:
             "error_code": None if enriched else "ios_simulator.no_devices",
         }
 
-    def _get_or_create_locked(self, session_id: str) -> _SessionRecord:
+    def _get_or_create_locked(
+        self,
+        session_id: str,
+        *,
+        initial_runtime: dict[str, Any] | None = None,
+    ) -> _SessionRecord:
         rec = self._sessions.get(session_id)
         if rec is None:
             rec = _SessionRecord(session_id=session_id)
-            runtime = self._backend.probe_runtime()
-            if runtime["state"] in ("noxcode", "nosim", "fail"):
-                rec.pane_state = runtime["state"]
-                rec.error_code = runtime.get("error_code")
+            if initial_runtime is not None and initial_runtime.get("state") in ("noxcode", "nosim", "fail"):
+                rec.pane_state = str(initial_runtime["state"])
+                rec.error_code = initial_runtime.get("error_code")
             self._sessions[session_id] = rec
         return rec
+
+    def _ensure_session_initialized(self, session_id: str) -> None:
+        """Probe simulator runtime outside self._lock before initializing a new session record."""
+        with self._lock:
+            if session_id in self._sessions:
+                return
+        runtime = self._backend.probe_runtime()
+        with self._lock:
+            self._get_or_create_locked(session_id, initial_runtime=runtime)
 
     def _snapshot_locked(self, rec: _SessionRecord) -> dict[str, Any]:
         ctrl = self._takeover.snapshot_state(rec.session_id)
@@ -298,11 +313,13 @@ class SimulatorSessionManager:
         }
 
     def get_session_state(self, session_id: str) -> dict[str, Any]:
+        self._ensure_session_initialized(session_id)
         with self._lock:
             rec = self._get_or_create_locked(session_id)
             return self._snapshot_locked(rec)
 
     def publish_session_state(self, session_id: str) -> dict[str, Any]:
+        self._ensure_session_initialized(session_id)
         with self._lock:
             rec = self._get_or_create_locked(session_id)
             rec.updated_at = int(time.time())
@@ -798,12 +815,12 @@ class SimulatorSessionManager:
                 raise SimulatorError("ios_simulator.recording_active", "Recording is already active.", http_status=409)
             rec.starting_recording = True
             recording_id = uuid.uuid4().hex[:12]
-            self._recordings_dir.mkdir(parents=True, exist_ok=True)
             output_path = self._recordings_dir / f"ios-sim-{udid[:8]}-{recording_id}.mp4"
         proc: subprocess.Popen[bytes] | None = None
         ledger_name = f"recording-{session_id}-{recording_id}"
         duration_timer: threading.Timer | None = None
         try:
+            self._recordings_dir.mkdir(parents=True, exist_ok=True)
             proc, argv = self._backend.start_recording(udid, output_path)
             started_at_ms = int(time.time() * 1000)
             self._ledger.record_recording_process(
@@ -882,6 +899,12 @@ class SimulatorSessionManager:
         self._finalize_recording_stop(session_id, active)
         duration_ms = max(0, int(time.time() * 1000) - active.started_at_ms)
         size_bytes = active.output_path.stat().st_size if active.output_path.exists() else 0
+        data_b64: str | None = None
+        if 0 < size_bytes <= MAX_ATTACH_RECORDING_BYTES and active.output_path.is_file():
+            try:
+                data_b64 = base64.b64encode(active.output_path.read_bytes()).decode("ascii")
+            except OSError:
+                data_b64 = None
         self.reconcile_recordings_quota(protect_paths={active.output_path})
         self.publish_session_state(session_id)
         return {
@@ -893,6 +916,7 @@ class SimulatorSessionManager:
             "filename": active.output_path.name,
             "size_bytes": int(size_bytes),
             "duration_ms": duration_ms,
+            "data_b64": data_b64,
         }
 
     def _stop_recording_if_active(self, session_id: str) -> None:
@@ -929,6 +953,7 @@ class SimulatorSessionManager:
         return self._backend.read_logs(udid, last=clean_last, limit=clean_limit, predicate=clean_pred)
 
     def subscribe_stream(self, session_id: str) -> tuple[int, LatestFrameSlot, list[dict[str, Any]]]:
+        self._ensure_session_initialized(session_id)
         slot = LatestFrameSlot()
         queue: list[dict[str, Any]] = []
         with self._lock:

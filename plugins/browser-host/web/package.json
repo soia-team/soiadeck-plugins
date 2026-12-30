@@ -1,7 +1,7 @@
 {
   "name": "@soiadeck/plugin-browser-host-web",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "description": "Web panel for the browser-host plugin: managed tabs, live screenshot preview, composer attach and takeover control",
   "peerDependencies": {

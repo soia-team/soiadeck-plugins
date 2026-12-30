@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -15,9 +16,12 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 from backend.errors import SimulatorError
 from backend.mcp_token_uds import pop_bridge_token
+from backend.process_ledger import SimulatorProcessLedger
+from backend.session_manager import MAX_ATTACH_RECORDING_BYTES, SimulatorSessionManager
 from backend.simctl_driver import MacosSimulatorInputDriver, select_simulator_window_index
 from backend.takeover_notifications import TakeoverNotificationBridge
 from backend.takeover_state import TakeoverStateMachine
+from tests.fakes import FakeInputDriver, FakeSimulatorBackend, UDID_A
 
 
 class _FakeWindowBackend:
@@ -78,6 +82,35 @@ class TestIosSimConcurrencyAndWindowMatch(unittest.TestCase):
                 device_name="iPhone 16",
                 os_version=None,
             )
+
+        # Qualified build suffix with exact name + OS boundaries matches cleanly.
+        self.assertEqual(
+            select_simulator_window_index(
+                ["iPhone 16 Pro — iOS 18.2", "iPhone 16 — iOS 18.2 (22C150)"],
+                udid="QUAL",
+                device_name="iPhone 16",
+                os_version="iOS 18.2",
+            ),
+            2,
+        )
+
+        # Substring cross-window collisions and wrong-OS windows must fail closed.
+        for bad_titles, udid, dev_name, os_ver in (
+            (["iPhone 16 Pro — iOS 18.2"], "U1", "iPhone 16", "iOS 18.2"),
+            (["My iPhone 16 — iOS 18.2"], "U1", "iPhone 16", "iOS 18.2"),
+            (["iPhone 16 — iOS 18.2.1"], "U1", "iPhone 16", "iOS 18.2"),
+            (["iPhone 16 — iOS 18.4"], "U1", "iPhone 16", "iOS 18.2"),
+            (["Device (11111111-2222-3333-4444-555555555555-extra)"], "11111111-2222-3333-4444-555555555555", None, None),
+            (["Device 11112222"], "1111", None, None),
+        ):
+            with self.subTest(bad_titles=bad_titles, udid=udid, dev_name=dev_name, os_ver=os_ver):
+                with self.assertRaisesRegex(ValueError, "simulator_window_missing"):
+                    select_simulator_window_index(
+                        bad_titles,
+                        udid=udid,
+                        device_name=dev_name,
+                        os_version=os_ver,
+                    )
 
     def test_input_driver_targets_matching_window_not_window_one(self) -> None:
         backend = _FakeWindowBackend(
@@ -169,6 +202,91 @@ class TestIosSimConcurrencyAndWindowMatch(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(old_env)
+
+    def test_session_init_probe_runtime_runs_outside_manager_lock(self) -> None:
+        entered = threading.Event()
+        release = threading.Event()
+        block_next = threading.Event()
+
+        class _SlowProbeBackend(FakeSimulatorBackend):
+            def probe_runtime(self) -> dict:
+                if block_next.is_set():
+                    entered.set()
+                    release.wait(timeout=5.0)
+                return super().probe_runtime()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp)
+            backend = _SlowProbeBackend()
+            manager = SimulatorSessionManager(
+                backend=backend,
+                input_driver=FakeInputDriver(),
+                takeover=TakeoverStateMachine(),
+                ledger=SimulatorProcessLedger(data_root),
+                data_root=data_root,
+                stream_format="png",
+            )
+            try:
+                # Warm one existing session first.
+                existing_state = manager.get_session_state("s-existing")
+                self.assertEqual(existing_state["session_id"], "s-existing")
+
+                block_next.set()
+                new_state_box: list[dict] = []
+                t_new = threading.Thread(target=lambda: new_state_box.append(manager.get_session_state("s-new")))
+                t_new.start()
+                self.assertTrue(entered.wait(timeout=2.0))
+
+                # Concurrent read for an already-known session must not block on slow simctl probe.
+                read_done = threading.Event()
+                read_box: list[dict] = []
+
+                def _read_existing() -> None:
+                    read_box.append(manager.get_session_state("s-existing"))
+                    read_done.set()
+
+                t_read = threading.Thread(target=_read_existing)
+                t_read.start()
+                self.assertTrue(read_done.wait(timeout=1.0), "get_session_state blocked while probe_runtime ran")
+                t_read.join(timeout=1.0)
+                self.assertEqual(read_box[0]["session_id"], "s-existing")
+
+                release.set()
+                t_new.join(timeout=2.0)
+                self.assertEqual(new_state_box[0]["session_id"], "s-new")
+            finally:
+                release.set()
+                manager.shutdown_all(shutdown_managed_devices=False)
+
+    def test_stop_recording_includes_data_b64_within_limit_and_omits_when_oversize(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp)
+            backend = FakeSimulatorBackend()
+            manager = SimulatorSessionManager(
+                backend=backend,
+                input_driver=FakeInputDriver(),
+                takeover=TakeoverStateMachine(),
+                ledger=SimulatorProcessLedger(data_root),
+                data_root=data_root,
+                stream_format="png",
+            )
+            try:
+                manager.device_operation("s-rec", action="boot", udid=UDID_A)
+                manager.start_recording("s-rec")
+                stopped = manager.stop_recording("s-rec")
+                self.assertEqual(stopped["mime_type"], "video/mp4")
+                self.assertIsInstance(stopped["data_b64"], str)
+                self.assertTrue(stopped["data_b64"])
+
+                # Oversized recordings must omit inline data_b64 rather than exceeding the host bridge limit.
+                manager.start_recording("s-rec")
+                active = manager._sessions["s-rec"].active_recording
+                assert active is not None
+                active.output_path.write_bytes(b"\x00" * (MAX_ATTACH_RECORDING_BYTES + 16))
+                stopped_big = manager.stop_recording("s-rec")
+                self.assertIsNone(stopped_big["data_b64"])
+            finally:
+                manager.shutdown_all(shutdown_managed_devices=False)
 
 
 if __name__ == "__main__":

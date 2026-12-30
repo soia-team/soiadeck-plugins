@@ -8,7 +8,7 @@ Official SoiaDeck external subprocess plugin for the models on this computer. It
 |---|---|
 | `plugin_id` | `local-llm` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
 | `kind` / `category` | `product` / `tools` |
-| `version` (source / latest released) | `0.1.3` / `0.1.2` (`registry.json` ships `0.1.0`–`0.1.2`) |
+| `version` (source / latest released) | `0.1.4` / `0.1.3` (`registry.json` ships `0.1.0`–`0.1.3`) |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `256` |
 | `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
 | `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |

@@ -60,12 +60,22 @@ class GatewayService:
         self._current: GatewayProcess | None = None
         self._finishing: list[GatewayProcess] = []
         self._occupied: dict | None = None
+        self._epoch = 0
+        self._starting_event: threading.Event | None = None
 
     # process
 
-    def _running(self) -> GatewayProcess | None:
+    def _running_locked(self) -> GatewayProcess | None:
         process = self._current
         return process if process is not None and process.alive else None
+
+    def _running(self) -> GatewayProcess | None:
+        with self._lock:
+            return self._running_locked()
+
+    def _occupied_snapshot(self) -> dict | None:
+        with self._lock:
+            return dict(self._occupied) if self._occupied is not None else None
 
     def access(self) -> tuple[int, str] | None:
         """Port and token for the plugin's own requests, or None while there is no gateway."""
@@ -90,43 +100,79 @@ class GatewayService:
             _LOG.error("gateway did not start: %s", code)
 
     def _start(self) -> GatewayProcess:
-        with self._lock:
-            running = self._running()
-            if running is not None:
-                return running
-            wanted = self._context.gateway_port
-            if wanted is None:
-                raise OperationFailed("provider.gateway.port_unknown")
+        # Run port probes, health checks, and process spawn outside self._lock with epoch protection.
+        while True:
+            with self._lock:
+                running = self._running_locked()
+                if running is not None:
+                    return running
+                wait_ev = self._starting_event
+                if wait_ev is None:
+                    wanted = self._context.gateway_port
+                    if wanted is None:
+                        raise OperationFailed("provider.gateway.port_unknown")
+                    start_ev = threading.Event()
+                    self._starting_event = start_ev
+                    start_epoch = self._epoch
+                    break
+            wait_ev.wait()
+
+        listener = None
+        process: GatewayProcess | None = None
+        try:
             self._credential.ensure()
-            listener = self._listen(wanted)
+            listener, occupied = self._listen(wanted)
+            with self._lock:
+                if self._epoch != start_epoch:
+                    raise OperationFailed("provider.gateway.start_failed", detail="cancelled")
             try:
-                self._current = GatewayProcess(self._ledger, listener, self._platform.handover())
+                process = GatewayProcess(self._ledger, listener, self._platform.handover())
             finally:
                 listener.close()
-            _LOG.info("gateway started: port=%d pid=%d", self._current.port, self._current.pid)
-            return self._current
+                listener = None
+            with self._lock:
+                if self._epoch == start_epoch and self._running_locked() is None:
+                    self._current = process
+                    self._occupied = occupied
+                    _LOG.info("gateway started: port=%d pid=%d", process.port, process.pid)
+                    committed = process
+                    process = None
+                    return committed
+            raise OperationFailed("provider.gateway.start_failed", detail="cancelled")
+        finally:
+            if listener is not None:
+                listener.close()
+            if process is not None:
+                process.end()
+            with self._lock:
+                if self._starting_event is start_ev:
+                    self._starting_event = None
+                start_ev.set()
 
     def _listen(self, wanted: int):
         """Take the configured port, or the next free one when someone else holds it."""
-        self._occupied = None
+        with self._lock:
+            self._occupied = None
         try:
-            return bind(wanted)
+            return bind(wanted), None
         except PortTakenError:
             pass
         if self._clear_previous(wanted):
             try:
-                return bind(wanted)
+                return bind(wanted), None
             except PortTakenError:
                 pass
-        self._occupied = {"port": wanted, "pids": TCP.read(force=True)["listen"].get(str(wanted), [])}
-        _LOG.warning("gateway port is taken by another program: port=%d pids=%s", wanted, self._occupied["pids"])
+        occupied = {"port": wanted, "pids": TCP.read(force=True)["listen"].get(str(wanted), [])}
+        with self._lock:
+            self._occupied = occupied
+        _LOG.warning("gateway port is taken by another program: port=%d pids=%s", wanted, occupied["pids"])
         avoid = set(self._context.protected_ports) | {target.port for target in self._upstream.targets()}
         for port in [item for item in range(wanted + 1, min(wanted + 40, 65536)) if item not in avoid][:_PORT_CHOICES]:
             try:
-                return bind(port)
+                return bind(port), occupied
             except PortTakenError:
                 continue
-        raise OperationFailed("provider.gateway.port_occupied", port=wanted, pids=self._occupied["pids"])
+        raise OperationFailed("provider.gateway.port_occupied", port=wanted, pids=occupied["pids"])
 
     def _clear_previous(self, port: int) -> bool:
         """End a gateway of ours that was left on the port.
@@ -158,18 +204,22 @@ class GatewayService:
     def release(self) -> None:
         """Give up the port; answers on their way go on until the host ends this process."""
         with self._lock:
-            process, self._current = self._running(), None
-            if process is None:
-                return
-            if process.release(wait_s=_RELEASE_WAIT_S):
+            self._epoch += 1
+            process, self._current = self._running_locked(), None
+        if process is None:
+            return
+        if process.release(wait_s=_RELEASE_WAIT_S):
+            with self._lock:
                 self._finishing.append(process)
-            else:
-                _LOG.warning("gateway did not release its port and is ended: pid=%d", process.pid)
-                process.end()
+        else:
+            _LOG.warning("gateway did not release its port and is ended: pid=%d", process.pid)
+            process.end()
 
     def streams(self) -> int:
-        self._finishing = [item for item in self._finishing if item.alive]
-        return sum(item.streams for item in (*self._finishing, *filter(None, [self._running()])))
+        with self._lock:
+            self._finishing = [item for item in self._finishing if item.alive]
+            active = (*self._finishing, *filter(None, [self._running_locked()]))
+        return sum(item.streams for item in active)
 
     def context_changed(self, document: dict) -> None:
         process = self._running()
@@ -178,8 +228,9 @@ class GatewayService:
 
     def close(self) -> bool:
         with self._lock:
-            process, self._current = self._running(), None
-            return process.end() if process is not None else True
+            self._epoch += 1
+            process, self._current = self._running_locked(), None
+        return process.end() if process is not None else True
 
     # commands
 
@@ -229,7 +280,7 @@ class GatewayService:
                 )
         if already:
             return self._outcome(action, "already_running")
-        moved = self._occupied
+        moved = self._occupied_snapshot()
         if moved is not None:
             return self._outcome(action, "gateway_port_changed", wanted=moved["port"], port=process.port)
         return self._outcome(action, None)
@@ -276,7 +327,7 @@ class GatewayService:
         return {
             "port": self.port(),
             "wanted_port": self._context.gateway_port,
-            "occupied_by": self._occupied,
+            "occupied_by": self._occupied_snapshot(),
             "pid": process.pid if process is not None else None,
             "running": process is not None,
             "healthy": found is not None if process is not None else None,

@@ -273,36 +273,45 @@ def select_simulator_window_index(
 
     candidate_sets: list[list[int]] = []
     if clean_udid:
+        udid_re = re.compile(rf"(?<![0-9a-f-]){re.escape(clean_udid)}(?![0-9a-f-])")
         candidate_sets.append(
-            [i + 1 for i, title in enumerate(window_titles) if clean_udid in title.lower()]
+            [i + 1 for i, title in enumerate(window_titles) if udid_re.search(title.lower()) is not None]
         )
     if clean_name and clean_os:
-        full_em = f"{clean_name} — {clean_os}"
-        full_hyphen = f"{clean_name} - {clean_os}"
+        exact_re = re.compile(rf"^{re.escape(clean_name)}\s+[—–-]\s+{re.escape(clean_os)}$")
+        qualified_re = re.compile(rf"^{re.escape(clean_name)}\s+[—–-]\s+{re.escape(clean_os)}\s+[\(\[].*$")
         candidate_sets.append(
             [
                 i + 1
                 for i, title in enumerate(window_titles)
-                if title.strip().lower() in (full_em, full_hyphen)
+                if exact_re.fullmatch(title.strip().lower()) is not None
             ]
         )
         candidate_sets.append(
             [
                 i + 1
                 for i, title in enumerate(window_titles)
-                if clean_name in title.lower() and clean_os in title.lower()
+                if qualified_re.fullmatch(title.strip().lower()) is not None
             ]
         )
     if clean_name:
-        candidate_sets.append(
-            [
-                i + 1
-                for i, title in enumerate(window_titles)
-                if title.strip().lower() == clean_name
-                or title.strip().lower().startswith(f"{clean_name} — ")
-                or title.strip().lower().startswith(f"{clean_name} - ")
-            ]
-        )
+        if clean_os:
+            candidate_sets.append(
+                [
+                    i + 1
+                    for i, title in enumerate(window_titles)
+                    if title.strip().lower() == clean_name
+                ]
+            )
+        else:
+            name_with_suffix_re = re.compile(rf"^{re.escape(clean_name)}(?:\s+[—–-]\s+.+)?$")
+            candidate_sets.append(
+                [
+                    i + 1
+                    for i, title in enumerate(window_titles)
+                    if name_with_suffix_re.fullmatch(title.strip().lower()) is not None
+                ]
+            )
 
     for matches in candidate_sets:
         if len(matches) == 1:

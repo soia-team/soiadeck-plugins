@@ -8,7 +8,7 @@ SoiaDeck 官方作业台受管浏览器插件核心（`runtime: "subprocess"`）
 |---|---|
 | `plugin_id` | `browser-host`（受控历史短 ID 白名单 `LEGACY_PLUGIN_ID_ALLOWLIST`） |
 | `category` | `tools` |
-| `version`（源码 / 已发版最新） | `0.1.6` / `0.1.5`（`registry.json` 已上架 `0.1.0`–`0.1.5`） |
+| `version`（源码 / 已发版最新） | `0.1.7` / `0.1.6`（`registry.json` 已上架 `0.1.0`–`0.1.6`） |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
 | `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
 | `entrypoints` | `backend`: `backend/main.py`；`web`: `web/dist/index.js`（独立 `PluginFrame` Web 面板） |
