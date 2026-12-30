@@ -372,7 +372,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             # Archive bytes depend on the local zlib, so a rebuild is compared by content.
             content = {"package_digest": result["package_digest"]}
-            check_publishable(published, str(result["plugin_id"]), str(result["version"]), content)
+            check_publishable(
+                published, str(result["plugin_id"]), str(result["version"]), content, required=("package_digest",)
+            )
         except ValueError as exc:
             Path(str(result["zip_path"])).unlink()
             Path(str(result["to_sign_path"])).unlink()
