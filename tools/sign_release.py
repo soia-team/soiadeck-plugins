@@ -49,7 +49,10 @@ def _signable_bytes(name: str, data: bytes, repo_root: Path) -> bytes:
     """
     if zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            names = set(archive.namelist())
+            entries = archive.namelist()
+            names = set(entries)
+            if len(names) != len(entries):
+                raise ValueError(f"Cannot sign {name}: archive has duplicate entry names")
             if "soiadeck-plugin.json" not in names:
                 raise ValueError(f"Cannot sign {name}: archive has no soiadeck-plugin.json")
             manifest = json.loads(archive.read("soiadeck-plugin.json"))

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import warnings
 import zipfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -159,10 +160,10 @@ class PublishedVersionGateTests(unittest.TestCase):
             return exc, output, source
         return None, output, source
 
-    def _assert_gate_refused(self, name: str, payload: bytes) -> None:
+    def _assert_gate_refused(self, name: str, payload: bytes, reason: str) -> None:
         error, output, _ = self._signing_attempt(name, payload)
         self.assertIsInstance(error, ValueError, f"{name}: {error!r}")
-        self.assertRegex(str(error), "already published|Cannot sign")
+        self.assertRegex(str(error), reason)
         self.assertFalse(output.exists())
 
     def test_a_rewritten_index_is_refused_whatever_its_name_or_encoding(self) -> None:
@@ -178,7 +179,7 @@ class PublishedVersionGateTests(unittest.TestCase):
         }
         for name, payload in variants.items():
             with self.subTest(name=name):
-                self._assert_gate_refused(name, payload)
+                self._assert_gate_refused(name, payload, "already published")
 
     def test_unrecognised_documents_are_refused(self) -> None:
         cases = {
@@ -191,7 +192,7 @@ class PublishedVersionGateTests(unittest.TestCase):
         }
         for label, text in cases.items():
             with self.subTest(label=label):
-                self._assert_gate_refused(f"{label}.json", text.encode())
+                self._assert_gate_refused(f"{label}.json", text.encode(), "Cannot sign")
 
     def test_recognised_documents_pass_the_gate(self) -> None:
         self._commit(_index("0.1.0", DIGESTS), signed=True)
@@ -227,20 +228,75 @@ class PublishedVersionGateTests(unittest.TestCase):
             self._signing_attempt("revocations.json", payload)
         self.assertEqual(reads.count("revocations.json"), 1)
 
-    def test_the_earlier_publication_wins_across_refs(self) -> None:
-        def dated(day: str) -> dict[str, str]:
-            return {"GIT_COMMITTER_DATE": f"{day}T00:00:00Z", "GIT_AUTHOR_DATE": f"{day}T00:00:00Z"}
-
-        with mock.patch.dict(os.environ, dated("2020-01-01")):
-            self._commit(_index("0.1.0", DIGESTS), signed=True)
-        first = subprocess.run(
+    def _head(self) -> str:
+        return subprocess.run(
             ["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
         ).stdout.strip()
-        self._git("update-ref", "refs/remotes/origin/main", first)
-        self._git("checkout", "--quiet", "--orphan", "later")
-        with mock.patch.dict(os.environ, dated("2021-01-01")):
-            self._commit(_index("0.1.0", OTHER), signed=True)
-        self.assertEqual(published_versions(self.root)[("sample", "0.1.0")]["archive_sha256"], DIGESTS["archive_sha256"])
+
+    def _publish_then_forge(self, branch: str, day: str) -> str:
+        """Publish on main, then fork from before it with other content and the same signature bytes."""
+        start = self._head()
+        self._commit(_index("0.1.0", DIGESTS), signed=True)
+        main = self._head()
+        self._git("update-ref", "refs/remotes/origin/main", main)
+        signature = (self.root / "registry.json.sig").read_bytes()
+        self._git("checkout", "--quiet", "-b", branch, start)
+        (self.root / "registry.json.sig").write_bytes(signature)
+        dates = {"GIT_COMMITTER_DATE": f"{day}T00:00:00Z", "GIT_AUTHOR_DATE": f"{day}T00:00:00Z"}
+        with mock.patch.dict(os.environ, dates):
+            self._commit(_index("0.1.0", OTHER), signed=False)
+        return main
+
+    def _assert_conflict(self) -> None:
+        for digests in (DIGESTS, OTHER):
+            with self.assertRaisesRegex(ValueError, "conflicting history.*raise the plugin version"):
+                check_index(self.root, _index("0.1.0", digests))
+        check_index(self.root, _index("0.1.1", OTHER))
+
+    def test_conflicting_publications_are_refused_whatever_their_dates(self) -> None:
+        for day in ("1999-01-01", "2099-01-01"):
+            with self.subTest(day=day):
+                self.setUp()
+                self._publish_then_forge("forged", day)
+                self._assert_conflict()
+
+    def test_merging_cannot_hide_a_publication(self) -> None:
+        for resolution in ("ours", "theirs"):
+            with self.subTest(resolution=resolution):
+                self.setUp()
+                main = self._publish_then_forge("forged", "1999-01-01")
+                if resolution == "ours":
+                    self._git("checkout", "--quiet", "-b", "merged", main)
+                    self._git("merge", "--quiet", "-s", "ours", "forged")
+                else:
+                    self._git("merge", "--quiet", "-s", "ours", main)
+                self._git("update-ref", "refs/remotes/origin/main", self._head())
+                self._assert_conflict()
+
+    def test_merging_an_unsigned_draft_publishes_nothing(self) -> None:
+        self._commit(_index("0.1.0", DIGESTS), signed=True)
+        published = self._head()
+        self._commit(_index("0.1.0", OTHER), signed=False)
+        draft = self._head()
+        self._git("checkout", "--quiet", "-b", "side", published)
+        self._commit(_index("0.1.0", DIGESTS), signed=True)
+        self._git("checkout", "--quiet", "-b", "merged", draft)
+        self._git("merge", "--quiet", "--no-commit", "-s", "ours", "side")
+        self._git("checkout", "side", "--", "registry.json.sig")
+        self._git("commit", "--quiet", "-m", "merge")
+        check_index(self.root, _index("0.1.0", DIGESTS))
+
+    def test_archives_with_duplicate_entries_are_refused(self) -> None:
+        manifest = json.dumps({"plugin_id": "sample", "version": "0.1.0"})
+        for duplicate in ("backend/main.py", "soiadeck-plugin.json"):
+            with self.subTest(duplicate=duplicate):
+                buffer = __import__("io").BytesIO()
+                with zipfile.ZipFile(buffer, "w") as zf, warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    zf.writestr("soiadeck-plugin.json", manifest)
+                    zf.writestr("backend/main.py", "pass\n")
+                    zf.writestr(duplicate, manifest)
+                self._assert_gate_refused("sample-0.1.0.zip", buffer.getvalue(), "duplicate entry names")
 
     def test_market_signing_refuses_before_reading_the_key(self) -> None:
         key_id = "test-key"
