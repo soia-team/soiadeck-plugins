@@ -1,0 +1,9 @@
+{
+  "schema": "soiadeck.code-comment-provenance-baseline/v1",
+  "note": "Code comment provenance ratchet baseline (counts may only decrease).",
+  "total_files": 1,
+  "total_hits": 1,
+  "files": {
+    "plugins/local-llm/backend/service/model_runtime_helpers.py": 1
+  }
+}
