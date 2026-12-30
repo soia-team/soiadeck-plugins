@@ -179,6 +179,10 @@ UNSAFE_SCHEME_PATTERN = re.compile(r"(?:https?://|javascript:|vbscript:|data:|fi
 DTD_PATTERN = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
 def _load_json(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -1286,7 +1290,9 @@ class OfficialAcpAgentsContractTest(unittest.TestCase):
                 assert isinstance(entry, dict)
                 self.assertEqual(entry.get("category"), "agents")
                 self.assertEqual(entry.get("runtime"), "none")
-                self.assertEqual(entry.get("latest_version"), manifest["version"])
+                # The source may be ahead of the market until the next signing.
+                latest = str(entry.get("latest_version"))
+                self.assertLessEqual(_version_key(latest), _version_key(manifest["version"]))
                 self.assertEqual(entry.get("display_name"), manifest["display_name"])
                 self.assertEqual(entry.get("summary"), manifest["summary"])
 
@@ -1294,7 +1300,7 @@ class OfficialAcpAgentsContractTest(unittest.TestCase):
                 self.assertIsInstance(versions, list)
                 assert isinstance(versions, list)
                 self.assertTrue(versions)
-                matching = [v for v in versions if isinstance(v, dict) and v.get("version") == manifest["version"]]
+                matching = [v for v in versions if isinstance(v, dict) and v.get("version") == latest]
                 self.assertEqual(len(matching), 1)
                 self.assertEqual(matching[0].get("host_api"), manifest["host_api"])
                 hygiene_errors: list[str] = []

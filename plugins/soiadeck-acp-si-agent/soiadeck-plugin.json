@@ -2,7 +2,7 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "soiadeck-acp-si-agent",
   "kind": "product",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.18.0 <1.0.0",
   "display_name_key": "plugins.agent_si.title",
@@ -48,7 +48,7 @@
       "resource_id": "soiadeck-acp-si-agent.si",
       "agent_id": "si",
       "manifest_path": "agents/si/agent-manifest.json",
-      "manifest_sha256": "eedaee63242e82b52be74288adfab8a7ff82fc83ebf448fe43c8949c478e27bd",
+      "manifest_sha256": "c93cad56e10990188971f0d2a36d73a7aa6e4769d4d59c543d4b83b1f3c79832",
       "icon_path": "assets/si-icon.svg",
       "icon_sha256": "a4705b43a6e2251f126e0ac6bb810e623779bf5bb45c35bf7fea8c5b2586db14"
     }

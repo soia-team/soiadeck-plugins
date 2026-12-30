@@ -7,7 +7,7 @@
 | 字段 | 当前值（与 `soiadeck-plugin.json` 对齐） |
 |---|---|
 | `plugin_id` | `soiadeck-acp-opencode-agent` |
-| `version` | `0.1.0` |
+| `version` | `0.1.1` |
 | `kind` | `product` |
 | `category` | `agents` |
 | `trust_tier` | `verified-market` |
