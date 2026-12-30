@@ -38,19 +38,20 @@ def normalize_digest(digest: object) -> str:
 
 
 def _signing_commits(repo_root: Path) -> list[str]:
-    """Commits that touched the signature, across the local head and the remote main when present."""
-    commits: dict[str, None] = {}
-    seen_signature = False
-    for ref in SIGNED_REFS:
-        if not _ref_exists(repo_root, ref):
-            continue
-        if _git(repo_root, "ls-tree", "-r", "--name-only", ref, "--", "registry.json.sig").strip():
-            seen_signature = True
-        for commit in _git(repo_root, "log", "--reverse", "--format=%H", ref, "--", "registry.json.sig").split():
-            commits.setdefault(commit)
-    if seen_signature and not commits:
+    """Commits that touched the signature on every known ref, oldest first by commit date."""
+    refs = [ref for ref in SIGNED_REFS if _ref_exists(repo_root, ref)]
+    if not refs:
+        return []
+    signed = any(
+        _git(repo_root, "ls-tree", "-r", "--name-only", ref, "--", "registry.json.sig").strip() for ref in refs
+    )
+    # One walk over all refs, so the first publication wins by history order rather than by ref order.
+    commits = _git(
+        repo_root, "log", "--reverse", "--date-order", "--format=%H", *refs, "--", "registry.json.sig"
+    ).split()
+    if signed and not commits:
         raise ValueError("Published history is unavailable: registry.json.sig exists but no signing commit was found")
-    return list(commits)
+    return commits
 
 
 def published_versions(repo_root: Path) -> dict[tuple[str, str], dict[str, str]]:

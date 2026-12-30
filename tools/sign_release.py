@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -37,20 +38,25 @@ def _ensure_key_outside_repo(key_file: Path, repo_root: Path) -> Path:
 
 _ARCHIVE_METADATA = frozenset({"checksums.txt", "signed-inventory.json"})
 _REGISTRY_SCHEMA = "soiadeck.plugin-registry/v1"
+_REVOCATIONS_SCHEMA = "soiadeck.plugin-revocations/v1"
 
 
-def _check_signable(input_path: Path, repo_root: Path) -> None:
-    """Refuse to sign an index or a plugin package that rewrites an already published version."""
-    if zipfile.is_zipfile(input_path):
-        with zipfile.ZipFile(input_path) as archive:
+def _signable_bytes(name: str, data: bytes, repo_root: Path) -> bytes:
+    """Return the exact bytes to sign, or refuse anything that is not a recognised release file.
+
+    Judged by content, never by file name or suffix. The caller must sign the returned bytes
+    so the checked content and the signed content cannot differ.
+    """
+    if zipfile.is_zipfile(io.BytesIO(data)):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
             names = set(archive.namelist())
             if "soiadeck-plugin.json" not in names:
-                raise ValueError(f"{input_path.name}: archive has no soiadeck-plugin.json")
-            manifest = json.loads(archive.read("soiadeck-plugin.json").decode("utf-8"))
+                raise ValueError(f"Cannot sign {name}: archive has no soiadeck-plugin.json")
+            manifest = json.loads(archive.read("soiadeck-plugin.json"))
             digests = {
-                name: hashlib.sha256(archive.read(name)).hexdigest()
-                for name in sorted(names)
-                if name not in _ARCHIVE_METADATA and not name.endswith("/")
+                entry: hashlib.sha256(archive.read(entry)).hexdigest()
+                for entry in sorted(names)
+                if entry not in _ARCHIVE_METADATA and not entry.endswith("/")
             }
         check_publishable(
             published_versions(repo_root),
@@ -59,12 +65,23 @@ def _check_signable(input_path: Path, repo_root: Path) -> None:
             {"package_digest": compute_package_digest(digests)},
             required=("package_digest",),
         )
-        return
-    if input_path.suffix.lower() != ".json":
-        return
-    document = json.loads(input_path.read_text(encoding="utf-8"))
-    if isinstance(document, dict) and document.get("schema") == _REGISTRY_SCHEMA:
-        check_index(repo_root, document["plugins"])
+        return data
+    try:
+        document = json.loads(data)
+    except ValueError as exc:
+        raise ValueError(f"Cannot sign {name}: not a plugin archive and not a JSON release document") from exc
+    schema = document.get("schema") if isinstance(document, dict) else None
+    if schema == _REGISTRY_SCHEMA:
+        plugins = document.get("plugins")
+        if not isinstance(plugins, list):
+            raise ValueError(f"Cannot sign {name}: registry plugins must be a list")
+        try:
+            check_index(repo_root, plugins)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError(f"Cannot sign {name}: malformed registry entry ({exc!r})") from exc
+    elif schema != _REVOCATIONS_SCHEMA:
+        raise ValueError(f"Cannot sign {name}: unrecognised or missing schema")
+    return _canonical_json_bytes(document)
 
 
 def prepare_to_sign_manifest(
@@ -155,7 +172,7 @@ def sign_file_offline(
 ) -> None:
     """Sign an input file using an external offline Ed25519 key (PyNaCl restricted to tools/)."""
     safe_key_path = _ensure_key_outside_repo(key_file, repo_root)
-    _check_signable(input_path, repo_root)
+    target_bytes = _signable_bytes(input_path.name, input_path.read_bytes(), repo_root)
     if not safe_key_path.is_file():
         raise ValueError(f"Private key file does not exist: {safe_key_path}")
     try:
@@ -172,9 +189,6 @@ def sign_file_offline(
 
     seed = _load_signing_key_bytes(safe_key_path.read_text(encoding="utf-8"))
     signing_key = SigningKey(seed)
-    target_bytes = input_path.read_bytes()
-    if input_path.suffix.lower() == ".json":
-        target_bytes = _canonical_json_bytes(json.loads(target_bytes.decode("utf-8")))
     sig_b64 = base64.b64encode(signing_key.sign(target_bytes).signature).decode("ascii")
     # Always emit JSON {key_id, signature} so hosts can distinguish unknown keys from bad signatures.
     text = json.dumps({"key_id": resolved_key_id, "signature": sig_b64})
