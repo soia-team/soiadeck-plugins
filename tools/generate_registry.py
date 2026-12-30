@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import sys
 
+from published_versions import check_index
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = REPO_ROOT / "registry.json"
 DEFAULT_TIMESTAMP = "2026-12-07T00:00:00Z"
@@ -60,14 +62,44 @@ def build_plugins_catalog(repo_root: Path) -> list[dict[str, object]]:
         }
         if "memory_limit_mb" in manifest:
             entry["memory_limit_mb"] = manifest["memory_limit_mb"]
+        # Declared in the signed index only: hosts reject unknown fields in a package manifest.
+        if "replaces" in release_meta:
+            entry["replaces"] = release_meta["replaces"]
         entries.append(entry)
+    _check_replaces(entries)
     return entries
 
 
-def build_registry(repo_root: Path) -> dict[str, object]:
+def _check_replaces(entries: list[dict[str, object]]) -> None:
+    """A former ID must be retired and claimed by exactly one entry."""
+    taken = {entry["plugin_id"] for entry in entries}
+    for entry in entries:
+        former = entry.get("replaces", [])
+        if not isinstance(former, list):
+            raise ValueError(f"Plugin '{entry['plugin_id']}': replaces must be a list")
+        for plugin_id in former:
+            if plugin_id in taken:
+                raise ValueError(f"Plugin '{entry['plugin_id']}': replaces '{plugin_id}', which is listed or claimed")
+            taken.add(plugin_id)
+
+
+def withhold_unpublished_replaces(
+    plugins: list[dict[str, object]], signed: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """Ignore declarations the signed index does not carry yet; they ship with the next signing."""
+    carrying = {entry["plugin_id"] for entry in signed if "replaces" in entry}
+    return [
+        entry if entry["plugin_id"] in carrying else {k: v for k, v in entry.items() if k != "replaces"}
+        for entry in plugins
+    ]
+
+
+def build_registry(repo_root: Path, *, check_only: bool = False) -> dict[str, object]:
     """Construct canonical registry payload preserving generated_at when catalog is unchanged."""
     existing = _load_existing_registry(repo_root / "registry.json")
     plugins = build_plugins_catalog(repo_root)
+    if check_only and existing:
+        plugins = withhold_unpublished_replaces(plugins, existing.get("plugins", []))
     generated_at = DEFAULT_TIMESTAMP if not plugins else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if existing and existing.get("plugins") == plugins and isinstance(existing.get("generated_at"), str):
         generated_at = existing["generated_at"]
@@ -87,7 +119,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="Check registry.json matches derived output")
     args = parser.parse_args(argv)
 
-    payload = build_registry(REPO_ROOT)
+    payload = build_registry(REPO_ROOT, check_only=args.check)
+    try:
+        check_index(REPO_ROOT, payload["plugins"])
+    except ValueError as exc:
+        print(f"REGISTRY_PUBLISH_REFUSED: {exc}", file=sys.stderr)
+        return 1
     rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
     if args.write:

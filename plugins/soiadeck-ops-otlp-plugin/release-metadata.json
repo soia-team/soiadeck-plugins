@@ -1,4 +1,5 @@
 {
+  "replaces": ["otlp-exporter"],
   "versions": [
     {
       "version": "0.1.1",

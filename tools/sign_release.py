@@ -12,6 +12,8 @@ import shutil
 import sys
 import tempfile
 
+from published_versions import check_index
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -246,9 +248,10 @@ def sign_market(repo_root: Path, zip_dir: Path, key_file: Path, output_dir: Path
     safe_key_path = _ensure_key_outside_repo(key_file, repo_root)
     if not safe_key_path.is_file():
         raise ValueError(f"Private key file does not exist: {safe_key_path}")
+    registry = json.loads((repo_root / "registry.json").read_text(encoding="utf-8"))
+    check_index(repo_root, registry["plugins"])
     publishers_path = repo_root / "keys" / "official-publishers.json"
     key_id = _active_key_id_for(safe_key_path, publishers_path)
-    registry = json.loads((repo_root / "registry.json").read_text(encoding="utf-8"))
     listed = _listed_packages(registry, key_id)
 
     archives: dict[str, Path] = {}
@@ -388,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.sign:
         if not args.input or not args.key_file or not args.output:
             parser.error("--sign requires --input, --key-file, and --output")
+        if args.input.name == "registry.json":
+            check_index(REPO_ROOT, json.loads(args.input.read_text(encoding="utf-8"))["plugins"])
         sign_file_offline(args.input, args.key_file, args.output, repo_root=REPO_ROOT, key_id=args.key_id)
         print(f"SIGNED_OFFLINE: {args.output}")
         return 0

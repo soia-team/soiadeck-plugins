@@ -1,4 +1,5 @@
 {
+  "replaces": ["agent-grok"],
   "versions": [
     {
       "version": "0.1.0",
