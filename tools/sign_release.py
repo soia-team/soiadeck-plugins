@@ -11,8 +11,10 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import zipfile
 
-from published_versions import check_index
+from build_package import compute_package_digest
+from published_versions import check_index, check_publishable, published_versions
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,6 +33,38 @@ def _ensure_key_outside_repo(key_file: Path, repo_root: Path) -> Path:
     if resolved_key == resolved_repo or resolved_key.is_relative_to(resolved_repo):
         raise ValueError("Refusing private key file located inside the repository tree")
     return resolved_key
+
+
+_ARCHIVE_METADATA = frozenset({"checksums.txt", "signed-inventory.json"})
+_REGISTRY_SCHEMA = "soiadeck.plugin-registry/v1"
+
+
+def _check_signable(input_path: Path, repo_root: Path) -> None:
+    """Refuse to sign an index or a plugin package that rewrites an already published version."""
+    if zipfile.is_zipfile(input_path):
+        with zipfile.ZipFile(input_path) as archive:
+            names = set(archive.namelist())
+            if "soiadeck-plugin.json" not in names:
+                raise ValueError(f"{input_path.name}: archive has no soiadeck-plugin.json")
+            manifest = json.loads(archive.read("soiadeck-plugin.json").decode("utf-8"))
+            digests = {
+                name: hashlib.sha256(archive.read(name)).hexdigest()
+                for name in sorted(names)
+                if name not in _ARCHIVE_METADATA and not name.endswith("/")
+            }
+        check_publishable(
+            published_versions(repo_root),
+            str(manifest.get("plugin_id", "")),
+            str(manifest.get("version", "")),
+            {"package_digest": compute_package_digest(digests)},
+            required=("package_digest",),
+        )
+        return
+    if input_path.suffix.lower() != ".json":
+        return
+    document = json.loads(input_path.read_text(encoding="utf-8"))
+    if isinstance(document, dict) and document.get("schema") == _REGISTRY_SCHEMA:
+        check_index(repo_root, document["plugins"])
 
 
 def prepare_to_sign_manifest(
@@ -121,6 +155,7 @@ def sign_file_offline(
 ) -> None:
     """Sign an input file using an external offline Ed25519 key (PyNaCl restricted to tools/)."""
     safe_key_path = _ensure_key_outside_repo(key_file, repo_root)
+    _check_signable(input_path, repo_root)
     if not safe_key_path.is_file():
         raise ValueError(f"Private key file does not exist: {safe_key_path}")
     try:
@@ -391,8 +426,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.sign:
         if not args.input or not args.key_file or not args.output:
             parser.error("--sign requires --input, --key-file, and --output")
-        if args.input.name == "registry.json":
-            check_index(REPO_ROOT, json.loads(args.input.read_text(encoding="utf-8"))["plugins"])
         sign_file_offline(args.input, args.key_file, args.output, repo_root=REPO_ROOT, key_id=args.key_id)
         print(f"SIGNED_OFFLINE: {args.output}")
         return 0

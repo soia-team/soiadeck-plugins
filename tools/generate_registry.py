@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import re
 from pathlib import Path
 import sys
 
 from published_versions import check_index
 
+_PLUGIN_ID = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*")
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = REPO_ROOT / "registry.json"
 DEFAULT_TIMESTAMP = "2026-12-07T00:00:00Z"
@@ -74,9 +76,15 @@ def _check_replaces(entries: list[dict[str, object]]) -> None:
     """A former ID must be retired and claimed by exactly one entry."""
     taken = {entry["plugin_id"] for entry in entries}
     for entry in entries:
-        former = entry.get("replaces", [])
-        if not isinstance(former, list):
-            raise ValueError(f"Plugin '{entry['plugin_id']}': replaces must be a list")
+        if "replaces" not in entry:
+            continue
+        former = entry["replaces"]
+        if not isinstance(former, list) or not former:
+            raise ValueError(f"Plugin '{entry['plugin_id']}': replaces must be a non-empty list")
+        if any(not isinstance(item, str) or not _PLUGIN_ID.fullmatch(item) for item in former):
+            raise ValueError(f"Plugin '{entry['plugin_id']}': replaces must hold plugin IDs")
+        if len(set(former)) != len(former):
+            raise ValueError(f"Plugin '{entry['plugin_id']}': replaces lists a plugin ID twice")
         for plugin_id in former:
             if plugin_id in taken:
                 raise ValueError(f"Plugin '{entry['plugin_id']}': replaces '{plugin_id}', which is listed or claimed")

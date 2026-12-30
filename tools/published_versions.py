@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 
 DIGEST_FIELDS = ("archive_sha256", "package_digest")
+SIGNED_REFS = ("HEAD", "refs/remotes/origin/main")
 
 
 def _git(repo_root: Path, *args: str) -> str:
@@ -17,17 +18,54 @@ def _git(repo_root: Path, *args: str) -> str:
     return result.stdout
 
 
+def _ref_exists(repo_root: Path, ref: str) -> bool:
+    probe = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", ref], capture_output=True, check=False
+    )
+    return probe.returncode == 0
+
+
+def normalize_id(plugin_id: object) -> str:
+    return str(plugin_id).strip().lower()
+
+
+def normalize_version(version: object) -> str:
+    return str(version).strip()
+
+
+def normalize_digest(digest: object) -> str:
+    return str(digest).strip().lower()
+
+
+def _signing_commits(repo_root: Path) -> list[str]:
+    """Commits that touched the signature, across the local head and the remote main when present."""
+    commits: dict[str, None] = {}
+    seen_signature = False
+    for ref in SIGNED_REFS:
+        if not _ref_exists(repo_root, ref):
+            continue
+        if _git(repo_root, "ls-tree", "-r", "--name-only", ref, "--", "registry.json.sig").strip():
+            seen_signature = True
+        for commit in _git(repo_root, "log", "--reverse", "--format=%H", ref, "--", "registry.json.sig").split():
+            commits.setdefault(commit)
+    if seen_signature and not commits:
+        raise ValueError("Published history is unavailable: registry.json.sig exists but no signing commit was found")
+    return list(commits)
+
+
 def published_versions(repo_root: Path) -> dict[tuple[str, str], dict[str, str]]:
     """Map (plugin_id, version) to the digests it first carried in a signed index."""
     if _git(repo_root, "rev-parse", "--is-shallow-repository").strip() != "false":
         raise ValueError("Published history is unavailable: a full (non-shallow) clone is required")
     published: dict[tuple[str, str], dict[str, str]] = {}
     # Only a commit that touches the signature published something; unsigned drafts do not count.
-    for commit in _git(repo_root, "log", "--reverse", "--format=%H", "--", "registry.json.sig").split():
+    for commit in _signing_commits(repo_root):
         for plugin in json.loads(_git(repo_root, "show", f"{commit}:registry.json"))["plugins"]:
             for release in plugin["versions"]:
-                key = (plugin["plugin_id"], release["version"])
-                published.setdefault(key, {name: release[name] for name in DIGEST_FIELDS if name in release})
+                key = (normalize_id(plugin["plugin_id"]), normalize_version(release["version"]))
+                published.setdefault(
+                    key, {name: normalize_digest(release[name]) for name in DIGEST_FIELDS if name in release}
+                )
     return published
 
 
@@ -36,10 +74,24 @@ def check_publishable(
     plugin_id: str,
     version: str,
     digests: dict[str, object],
+    *,
+    required: tuple[str, ...] = DIGEST_FIELDS,
 ) -> None:
     """Raise when a published version would change content; new versions and re-signing pass."""
-    before = published.get((plugin_id, version), {})
-    changed = [name for name in DIGEST_FIELDS if name in before and name in digests and digests[name] != before[name]]
+    before = published.get((normalize_id(plugin_id), normalize_version(version)))
+    if before is None:
+        return
+    for name in required:
+        if not str(digests.get(name) or "").strip():
+            raise ValueError(
+                f"{plugin_id} {version} is already published but the candidate has no {name} to compare; "
+                "refusing to publish"
+            )
+    changed = [
+        name
+        for name in DIGEST_FIELDS
+        if name in before and name in digests and normalize_digest(digests[name]) != before[name]
+    ]
     if changed:
         raise ValueError(
             f"{plugin_id} {version} is already published with different content ({', '.join(changed)}); "
