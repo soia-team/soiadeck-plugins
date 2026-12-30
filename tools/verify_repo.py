@@ -1109,6 +1109,18 @@ def main(argv: list[str] | None = None) -> int:
     if reg_proc.returncode != 0:
         errors.append(reg_proc.stderr.strip() or reg_proc.stdout.strip() or "generate_registry.py --check failed")
 
+    prov_proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "tools" / "check_code_comment_provenance.py")],
+        capture_output=True,
+        text=True,
+    )
+    if prov_proc.returncode != 0:
+        errors.append(
+            prov_proc.stderr.strip()
+            or prov_proc.stdout.strip()
+            or "check_code_comment_provenance.py failed"
+        )
+
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)

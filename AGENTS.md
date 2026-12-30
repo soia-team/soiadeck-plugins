@@ -13,7 +13,7 @@ This file and `.agents/rules/` are English. Reply to the user and write briefs, 
 - `schemas/`: byte-for-byte mirrors of Manifest v2 and capability schemas from the SoiaDeck main repository, plus registry, revocations and publishers schemas.
 - `registry.json` / `registry.json.sig`: derived official plugin catalog index and detached Ed25519 signature.
 - `revocations.json` / `revocations.json.sig`: emergency version revocation list and detached signature.
-- `tools/`: repository verification (`verify_repo.py`), registry generator (`generate_registry.py`), deterministic packager (`build_package.py`), offline signing helper (`sign_release.py`) and dev-only tool dependencies (`requirements-dev.txt`).
+- `tools/`: repository verification (`verify_repo.py`), code comment provenance gate (`check_code_comment_provenance.py`, `code-comment-provenance-baseline.json`), registry generator (`generate_registry.py`), deterministic packager (`build_package.py`), offline signing helper (`sign_release.py`) and dev-only tool dependencies (`requirements-dev.txt`).
 - `.agents/rules/`, `.claude/rules/`: exported project rules (source of truth is `projects/soiadeck-plugins/` in the rules repository; never hand-edit).
 
 ## Run and verify
@@ -21,6 +21,8 @@ This file and `.agents/rules/` are English. Reply to the user and write briefs, 
 Run every command standalone and read its raw exit code (never mask failures with pipes):
 
 ```bash
+python3 tools/check_code_comment_provenance.py --self-test
+python3 tools/check_code_comment_provenance.py
 python3 tools/verify_repo.py
 python3 tools/generate_registry.py --check
 python3 tools/build_package.py --self-test
@@ -36,11 +38,12 @@ python3 tools/build_package.py --plugin plugins/<plugin_id> --output-dir dist
 - **Import third-party Python packages under `plugins/*/backend/`**. Plugin backends must use the Python standard library only. `PyNaCl` and `jsonschema` are permitted only in `tools/` (`tools/requirements-dev.txt`).
 - **Commit `.zip` archives or `.sig` release binaries to Git history**. Packaged `.zip` and `.sig` files belong exclusively on GitHub Releases (`releases/download/...`).
 - **Push directly to `main`, self-merge, or change GitHub repository / branch protection settings**. `main` is protected (PR + approving review required, no force-push, no deletion). Never use `git add -A`, `git commit -a`, `git stash`, `git clean -fdx` or `git reset --hard`; commit exact scoped files with `git commit --only <files>`.
+- **Touch protected host ports (`5173, 9333, 21005, 21010, 21011, 21997, 21998, 21999`)**. Never start, stop, kill processes on, or reconfigure these 8 ports (including `21997`, the default direct-remote listener port) during development, testing or verification.
 - **Expose remote access or host secrets**. Keep `ingress: "local"` (or omitted), never set `remote_access: true`, keep `memory_limit_mb <= 512`, declare no custom SQL migration hooks (`ADR-0021`), invoke subprocesses only with `shell=False`, and never read host `SOIADECK_*` secrets outside `/_internal/config`.
 - **Ship unsafe static assets or unbundled CDN web deps**. SVG files under `plugins/*/assets/` must not contain `<script>`, `javascript:` or inline `on*=` handlers.
 - **Commit local machine paths, personal usernames, partner real names, internal private repo paths, private task-board IDs or reference-project names**. This repository is public.
 - **Drift `schemas/` from the SoiaDeck main repository or hand-edit `.agents/rules/` / `.claude/rules/`**. Sync schemas byte-for-byte from the main repository and re-export rules from the rules repository.
-- **Write provenance comments in code**. Keep comments short, English and why-only (rule `71`).
+- **Write provenance comments in code**. Keep comments short, English and why-only (rule `71`): never include internal ticket/task/goal node IDs, batch numbers, plan section references, ruling IDs, dates, change history, or `fixes #xxx` in code comments, docstrings, test names or error messages. Enforce with `tools/check_code_comment_provenance.py` and its ratchet-only baseline `tools/code-comment-provenance-baseline.json`.
 
 ## Read before you change
 
