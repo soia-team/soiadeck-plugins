@@ -4,6 +4,7 @@ export { PluginBrowserHostPanel, WorkspacePanel } from "./contributions";
 export type { WorkspacePanelProps } from "./contributions";
 export {
   buildFrameDataUrl,
+  createMessagePortPanelBridgeSender,
   createPanelComposerAttachMessage,
   deliverComposerAttachment,
   emitOpenSession,
@@ -15,8 +16,10 @@ export type {
   ComposerAttachCallback,
   PanelBridgeDeliveryResult,
   PanelBridgeFailureReason,
+  PanelBridgeHostReply,
   PanelBridgeMessage,
   PanelBridgeSender,
+  PanelBridgeSenderResult,
 } from "./pages/BrowserHost/bridge";
 export type {
   BrowserControlMode,

@@ -24,7 +24,7 @@ from ._vendor.mcp_token_uds_core import (
 )
 from .mcp_tools import McpToolDispatcher
 
-SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.6"}
+SERVER_INFO = {"name": "soiadeck-browser-host", "version": "0.1.7"}
 
 
 def _is_posix() -> bool:

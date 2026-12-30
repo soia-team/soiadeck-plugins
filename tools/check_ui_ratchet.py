@@ -131,6 +131,10 @@ def run_self_test() -> None:
             measured, {"demo": {"raw_controls": 2, "inline_styles": 1, "hex_colors": 1}}
         )
         assert not errs_ok and len(notes) == 1, (errs_ok, notes)
+        exact_errs, exact_notes = evaluate_ratchet(
+            measured, {"demo": {"raw_controls": 1, "inline_styles": 1, "hex_colors": 1}}
+        )
+        assert not exact_errs and not exact_notes, (exact_errs, exact_notes)
     print("UI_RATCHET_SELF_TEST: OK")
 
 
@@ -138,6 +142,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check hand-drawn UI ratchet baseline for plugin web UIs.")
     parser.add_argument("--baseline", type=Path, default=BASELINE_PATH, help="Baseline JSON path")
     parser.add_argument("--update-baseline", action="store_true", help="Write or tighten baseline JSON")
+    parser.add_argument(
+        "--fail-on-loose",
+        action="store_true",
+        help="Fail when measured counts are strictly below the committed baseline",
+    )
     parser.add_argument("--self-test", action="store_true", help="Run built-in self-tests")
     args = parser.parse_args(argv)
 
@@ -161,6 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     errors, notes = evaluate_ratchet(actual, baseline)
     for note in notes:
         print(f"NOTE: {note}")
+    if args.fail_on_loose and notes:
+        errors.extend(notes)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)

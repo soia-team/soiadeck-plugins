@@ -12,6 +12,7 @@ import stat
 import sys
 import tempfile
 import threading
+import unittest
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT))
@@ -983,16 +984,33 @@ def test_download_cleanup_and_reconciliation() -> None:
         assert res["remaining_bytes"] == 100
 
 
+class TestBrowserEngineCore(unittest.TestCase):
+    """Unittest suite exposing all synthetic-pipe browser engine self-tests."""
+
+    def test_url_and_ssrf_policy(self) -> None:
+        test_url_and_ssrf_policy()
+
+    def test_keychain_isolation_and_tun_fake_ip_policy(self) -> None:
+        test_keychain_isolation_and_tun_fake_ip_policy()
+
+    def test_engine_pipe_runtime(self) -> None:
+        test_engine_pipe_runtime()
+
+    def test_filtering_proxy_rebinding_ws_and_auth(self) -> None:
+        test_filtering_proxy_rebinding_ws_and_auth()
+
+    def test_localhost_single_port_exemption_and_proxy_guards(self) -> None:
+        test_localhost_single_port_exemption_and_proxy_guards()
+
+    def test_download_cleanup_and_reconciliation(self) -> None:
+        test_download_cleanup_and_reconciliation()
+
+
 def main() -> int:
-    test_url_and_ssrf_policy()
-    test_keychain_isolation_and_tun_fake_ip_policy()
-    test_engine_pipe_runtime()
-    test_filtering_proxy_rebinding_ws_and_auth()
-    test_localhost_single_port_exemption_and_proxy_guards()
-    test_download_cleanup_and_reconciliation()
-    print("BROWSER_HOST_ENGINE_SELF_TEST: OK")
-    return 0
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(TestBrowserEngineCore)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    unittest.main()

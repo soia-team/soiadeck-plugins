@@ -668,10 +668,8 @@ class TakeoverStateMachine:
                 return "awaiting_human", None
 
             def _on_timeout() -> None:
-                if rec.state == ControlState.AWAITING_HUMAN:
-                    rec.state = ControlState.AGENT_ACTIVE
-                    rec.reason = None
-                self._log("takeover_wait_timeout", sid=session_id)
+                # Preserve awaiting_human on wait timeout so short polling cannot bypass the takeover barrier.
+                self._log("takeover_wait_timeout", sid=session_id, state=rec.state.value)
 
             return await_barrier_locked(
                 self._cond,

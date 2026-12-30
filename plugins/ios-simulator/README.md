@@ -8,7 +8,7 @@ Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl
 |---|---|
 | `plugin_id` | `ios-simulator` (legacy short-ID allowlist `LEGACY_PLUGIN_ID_ALLOWLIST`) |
 | `category` | `tools` |
-| `version` (source / latest released) | `0.1.2` / `0.1.1` |
+| `version` (source / latest released) | `0.1.3` / `0.1.2` |
 | `trust_tier` / `runtime` / `memory_limit_mb` | `verified-market` / `subprocess` / `384` |
 | `host_api` / `api_version` / `web_protocol` | `>=0.20.0 <1.0.0` / `soiadeck.plugin/v2` / `1` |
 | `entrypoints` | `backend`: `backend/main.py`; `web`: `web/dist/index.js` |
@@ -35,7 +35,7 @@ Official SoiaDeck plugin providing macOS iOS Simulator hosting via `xcrun simctl
 ## Host & Sandbox Panel Boundaries
 
 - **Manifest `workspace_panel` declaration**: `schemas/plugin-manifest-v2.schema.json` is mirrored byte-for-byte from the SoiaDeck main repository and defines `workspace_panel_contribution` with a strict 7-field read-only `payload` allowlist (`panel_id`, `icon`, `shortcut`, `label`, `label_key`, `hint`, `platforms`, `additionalProperties: false`). `ios-simulator.panel` declares `panel_id: "ios-simulator.panel"`, `icon: "phone"`, `shortcut: "I"`, `label_key: "plugins.ios_simulator.title"`, and `platforms: ["darwin"]`.
-- **Sandbox exports & channel contract**: `web/src/index.ts` exports `WorkspacePanel` (reading `props.view.sub` with `props.view.arg` fallback) to match `WorkspacePanelFrame`'s `componentExport: "WorkspacePanel"`, while keeping `PluginIosSimulatorPanel` as a backward-compatible alias. Wildcard `window.parent.postMessage(..., "*")` broadcasts and legacy `CustomEvent` window dispatches are removed; panel events (`t: "open-session"` / `t: "composer-attach"`) go strictly through explicit callbacks or the validated `PluginFrame` private `MessageChannel` sender (`setPanelBridgeSender` / `createPanelComposerAttachMessage`).
+- **Sandbox exports & channel contract**: `web/src/index.ts` exports `WorkspacePanel` (reading `props.view.sub` with `props.view.arg` fallback) to match `WorkspacePanelFrame`'s `componentExport: "WorkspacePanel"`, while keeping `PluginIosSimulatorPanel` as a backward-compatible alias. Wildcard `window.parent.postMessage(..., "*")` broadcasts and legacy `CustomEvent` window dispatches are removed; panel events (`t: "open-session"` / `t: "composer.attach"`) go strictly through explicit callbacks or the validated `PluginFrame` private `MessageChannel` sender (`setPanelBridgeSender` / `createPanelComposerAttachMessage`).
 - **Native host view vs fallback web panel**: In the main desktop app, `AuxIosSimPane` renders the native workbench surface using the host UI system. This repository's `web/` package is a standalone sandbox fallback panel built via `tools/build_web.py --host-repo <soiadeck>` (no standalone `@soiadeck/ui-system-ts` install exists in this repo). UI controls keep StyleX token imports from `@soiadeck/ui-system-ts/tokens.stylex`, `SimIcons.tsx` holds shared `currentColor` `<svg>` glyphs with zero inline handlers/scripts, and `SimAnnotationOverlay.tsx` uses `<svg>` only for live vector annotation overlays.
 - **English wording consistency**: `web/src/i18n/messages.en-US.json` uses `"Agent active"` for `ios-simulator.ctl.agent` to match host terminology across all 5 web locale files (`zh-CN`, `en-US`, `ja-JP`, `zh-TW`, `de-DE`).
 

@@ -2,7 +2,7 @@
   "schema": "soiadeck.plugin-manifest/v2",
   "plugin_id": "browser-host",
   "kind": "product",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "api_version": "soiadeck.plugin/v2",
   "host_api": ">=0.20.0 <1.0.0",
   "web_protocol": 1,

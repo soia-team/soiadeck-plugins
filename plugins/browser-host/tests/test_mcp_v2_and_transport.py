@@ -596,7 +596,7 @@ class CrossPlatformTransportTests(unittest.TestCase):
                 try:
                     init = _rpc_roundtrip(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
                     self.assertEqual(init["result"]["serverInfo"]["name"], "soiadeck-browser-host")
-                    self.assertEqual(init["result"]["serverInfo"]["version"], "0.1.6")
+                    self.assertEqual(init["result"]["serverInfo"]["version"], "0.1.7")
                 finally:
                     for pipe in (proc.stdin, proc.stdout, proc.stderr):
                         if pipe is not None and not pipe.closed:

@@ -36,7 +36,7 @@ class IosSimulatorWebUxContractTests(unittest.TestCase):
     def test_manifest_version_bumped_and_web_declared(self) -> None:
         manifest = json.loads((PLUGIN_ROOT / "soiadeck-plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["plugin_id"], "ios-simulator")
-        self.assertEqual(manifest["version"], "0.1.2")
+        self.assertEqual(manifest["version"], "0.1.3")
         self.assertEqual(manifest["entrypoints"]["web"], web_bundle.WEB_ENTRY)
 
     def test_ui_ratchet_is_zero_debt(self) -> None:

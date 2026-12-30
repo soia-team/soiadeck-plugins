@@ -127,7 +127,7 @@ class TestManifestAndReadmeContracts(unittest.TestCase):
         self.assertEqual(manifest["schema"], "soiadeck.plugin-manifest/v2")
         self.assertEqual(manifest["plugin_id"], "local-llm")
         self.assertEqual(manifest["kind"], "product")
-        self.assertEqual(manifest["version"], "0.1.3")
+        self.assertEqual(manifest["version"], "0.1.4")
         self.assertEqual(manifest["category"], "tools")
         self.assertEqual(manifest["api_version"], "soiadeck.plugin/v2")
         self.assertEqual(manifest["host_api"], ">=0.20.0 <1.0.0")
@@ -275,7 +275,7 @@ class TestManifestAndReadmeContracts(unittest.TestCase):
         self.assertEqual(meta["versions"], entry["versions"])
         versions = [v["version"] for v in meta["versions"]]
         self.assertEqual(len(versions), len(set(versions)))
-        self.assertEqual(versions, ["0.1.2", "0.1.1", "0.1.0"])
+        self.assertEqual(versions, ["0.1.3", "0.1.2", "0.1.1", "0.1.0"])
 
 
 class TestBackendHygiene(unittest.TestCase):
@@ -327,7 +327,7 @@ class TestReadOnlyHealthProbeContracts(unittest.TestCase):
 
         self.ctx = runtime_context.RuntimeContext(
             {
-                "PLUGIN_VERSION": "0.1.3",
+                "PLUGIN_VERSION": "0.1.4",
                 "PLUGIN_DATA_DIR": str(self.data_dir),
                 "PLUGIN_CONFIG_DIR": str(self.config_dir),
                 "PLUGIN_LOGS_DIR": str(self.logs_dir),
@@ -375,7 +375,7 @@ class TestReadOnlyHealthProbeContracts(unittest.TestCase):
             {
                 "ok": True,
                 "status": "ok",
-                "plugin_version": "0.1.3",
+                "plugin_version": "0.1.4",
                 "lifecycle": 1,
                 "lifecycle_role": "standby",
                 "lifecycle_epoch": 0,

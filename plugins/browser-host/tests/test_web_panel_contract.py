@@ -192,8 +192,12 @@ assert.equal(
 );
 
 const sanitized = bridge.createPanelComposerAttachMessage(validPayload);
-assert.ok(sanitized);
-assert.equal(sanitized.t, "composer-attach");
+const sanitized2 = bridge.createPanelComposerAttachMessage(validPayload);
+assert.ok(sanitized && sanitized2);
+assert.equal(sanitized.t, "composer.attach");
+assert.equal(typeof sanitized.id, "number");
+assert.ok(Number.isSafeInteger(sanitized.id) && sanitized.id > 0);
+assert.ok(sanitized2.id > sanitized.id);
 assert.equal(sanitized.text, "helloworld");
 assert.equal(sanitized.fileName, "browser-host-screenshot.png");
 
@@ -229,7 +233,7 @@ assert.deepEqual(
   { ok: true },
 );
 
-// Host bridge sender confirmation rules.
+// Host bridge sender confirmation rules (including numeric-ID PluginFrame wire replies).
 let seen = [];
 bridge.setPanelBridgeSender((msg) => {
   seen.push(msg);
@@ -239,6 +243,60 @@ assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined,
   reason: "unconfirmed",
 });
 assert.equal(seen.length, 1);
+assert.equal(seen[0].t, "composer.attach");
+assert.equal(typeof seen[0].id, "number");
+
+bridge.setPanelBridgeSender((msg) => ({ t: "result", id: msg.id, value: { ok: true } }));
+assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 80 }), {
+  ok: true,
+});
+
+bridge.setPanelBridgeSender((msg) => ({ t: "result", id: msg.id + 42, value: { ok: true } }));
+assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 80 }), {
+  ok: false,
+  reason: "unconfirmed",
+});
+
+bridge.setPanelBridgeSender((msg) => ({
+  t: "error",
+  id: msg.id,
+  error: { code: "permission.capability_denied", message: "denied", status: 403 },
+}));
+assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 80 }), {
+  ok: false,
+  reason: "rejected",
+});
+
+// End-to-end MessageChannel wire roundtrip matching PluginFrame numeric ID replies.
+const channel = new MessageChannel();
+channel.port1.start();
+channel.port2.start();
+channel.port1.addEventListener("message", (event) => {
+  const req = JSON.parse(String(event.data));
+  assert.equal(req.t, "composer.attach");
+  assert.equal(typeof req.id, "number");
+  // Emit a mismatched-ID reply first; sender must ignore it and wait for the exact ID.
+  channel.port1.postMessage(JSON.stringify({ t: "result", id: req.id + 100, value: { ok: true } }));
+  if (req.text === "deny-me") {
+    channel.port1.postMessage(
+      JSON.stringify({
+        t: "error",
+        id: req.id,
+        error: { code: "permission.capability_denied", message: "slot denied", status: 403 },
+      }),
+    );
+  } else {
+    channel.port1.postMessage(JSON.stringify({ t: "result", id: req.id, value: { ok: true } }));
+  }
+});
+bridge.setPanelBridgeSender(bridge.createMessagePortPanelBridgeSender(channel.port2, 500));
+assert.deepEqual(await bridge.deliverComposerAttachment(validPayload), { ok: true });
+assert.deepEqual(await bridge.deliverComposerAttachment({ ...validPayload, note: "deny-me" }), {
+  ok: false,
+  reason: "rejected",
+});
+channel.port1.close();
+channel.port2.close();
 
 bridge.setPanelBridgeSender(() => false);
 assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined, { timeoutMs: 80 }), {
@@ -261,9 +319,9 @@ assert.deepEqual(await bridge.deliverComposerAttachment(validPayload, undefined,
 });
 
 let senderCalls = 0;
-bridge.setPanelBridgeSender(async () => {
+bridge.setPanelBridgeSender(async (msg) => {
   senderCalls += 1;
-  return true;
+  return { t: "result", id: msg.id, value: { ok: true } };
 });
 assert.deepEqual(
   await bridge.deliverComposerAttachment(validPayload, () => false, { timeoutMs: 80 }),
