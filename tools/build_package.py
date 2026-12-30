@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 
+from published_versions import check_publishable, published_versions
 from shared_vendor import SHARED_VENDOR_MAP, check_all_vendors, expected_vendor_payloads, sync_all_vendors
 from web_bundle import BUILD_INFO, LOCK_NAME, LOCK_SCHEMA, WEB_DIST_FILES, WEB_ENTRY
 from web_bundle import check_build, dist_digests, source_digest
@@ -364,7 +365,22 @@ def main(argv: list[str] | None = None) -> int:
                 if child.is_dir() and (child / "soiadeck-plugin.json").is_file():
                     targets.append(child)
 
-    results = [build_plugin_package(target, args.output_dir) for target in targets]
+    published = published_versions(REPO_ROOT)
+    results = []
+    for target in targets:
+        result = build_plugin_package(target, args.output_dir)
+        try:
+            # Archive bytes depend on the local zlib, so a rebuild is compared by content.
+            content = {"package_digest": result["package_digest"]}
+            check_publishable(
+                published, str(result["plugin_id"]), str(result["version"]), content, required=("package_digest",)
+            )
+        except ValueError as exc:
+            Path(str(result["zip_path"])).unlink()
+            Path(str(result["to_sign_path"])).unlink()
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        results.append(result)
     print(json.dumps({"built": results}, ensure_ascii=False, indent=2))
     return 0
 

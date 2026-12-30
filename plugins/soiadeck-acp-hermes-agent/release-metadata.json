@@ -1,4 +1,5 @@
 {
+  "replaces": ["agent-hermes"],
   "versions": [
     {
       "version": "0.1.0",

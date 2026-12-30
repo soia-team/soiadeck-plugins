@@ -1,4 +1,5 @@
 {
+  "replaces": ["agent-qoder"],
   "versions": [
     {
       "version": "0.1.0",

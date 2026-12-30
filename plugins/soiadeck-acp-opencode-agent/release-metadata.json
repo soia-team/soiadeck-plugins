@@ -1,4 +1,5 @@
 {
+  "replaces": ["agent-opencode"],
   "versions": [
     {
       "version": "0.1.0",
