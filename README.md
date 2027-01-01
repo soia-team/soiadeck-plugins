@@ -68,7 +68,7 @@ soia-team/soiadeck-plugins/
 | `soiadeck-acp-opencode-agent` | `0.1.0` | `agents` | `none` | OpenCode CLI 声明式 ACP 适配器 |
 | `soiadeck-acp-qoder-agent` | `0.1.0` | `agents` | `none` | Qoder CLI 声明式 ACP 适配器 |
 | `soiadeck-acp-qwen-agent` | `0.1.0` | `agents` | `none` | Qwen Code CLI 声明式 ACP 适配器 |
-| `soiadeck-acp-si-agent` | `0.1.0` | `agents` | `none` | SoiaCode (`si --mode acp`) 声明式 ACP 适配器 |
+| `soiadeck-acp-si-agent` | `0.1.2` | `agents` | `none` | SoiaCode (`si --mode acp`) 声明式 ACP 适配器 |
 | `soiadeck-theme-official-pack` | `0.1.0` | `themes` | `none` | 官方外观主题与壁纸包（纯 UI 贡献） |
 | `soiadeck-notify-webhook-plugin` | `0.1.0` | `notify` | `subprocess` | 飞书 / 企业微信 / Telegram 脱敏通知外发 |
 | `soiadeck-ops-otlp-plugin` | `0.1.0` | `tools` | `subprocess` | OpenTelemetry OTLP/HTTP 只读请求流水导出 |

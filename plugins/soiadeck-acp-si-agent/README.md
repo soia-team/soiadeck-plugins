@@ -7,7 +7,7 @@
 | 字段 | 当前值（与 `soiadeck-plugin.json` 对齐） |
 |---|---|
 | `plugin_id` | `soiadeck-acp-si-agent` |
-| `version` | `0.1.0` |
+| `version` | `0.1.2` |
 | `kind` | `product` |
 | `category` | `agents` |
 | `trust_tier` | `verified-market` |
@@ -33,7 +33,7 @@
 - **启动方式**：`si --mode acp`（stdio 换行分隔 JSON-RPC 2.0 ACP；不接受 `-C`，`cwd` 通过 `session/new` 传入）
 - **隔离变量**：`SOIACODE_HOME`（会话、配置、审计目录完全隔离，不读取宿主私密目录）
 - **认证探测 / 登录命令**：`provider_keys` 模式；`si auth status` / `si auth login`（无凭据时 `session/new` 返回 `login_required`）
-- **已验证能力**：`list_models`、`plan`、`session_permission_change`（实测 `session/list` 与 `session/close` 可用）；`resume`、`fork`、`steer`、`compact`、`images`、`audio`、`file_attachments`、`questions`、`plan_review`、`session_goal`、`subtask_stop`、`orchestration_tools` 在完成端到端真实推理回合验证前保持 `false` / `[]`
+- **已验证能力**：`list_models`、`plan`、`session_permission_change`、`resume`（实测 `session/list` 与 `session/close` 可用，重启后能接着聊）；`fork`、`steer`、`compact`、`images`、`audio`、`file_attachments`、`questions`、`plan_review`、`session_goal`、`subtask_stop`、`orchestration_tools` 在完成端到端真实推理回合验证前保持 `false` / `[]`
 
 ## 安全与校验边界
 
