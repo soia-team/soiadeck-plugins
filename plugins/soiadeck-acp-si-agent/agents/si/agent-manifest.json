@@ -11,7 +11,8 @@
   "min_version": "0.0.2-alpha.0.dev.20261229.4",
   "min_version_basis": "Isolated stdio ACP handshake and session control verification on si 0.0.2-alpha.0.dev.20261229.4 (f7ad1cc, aarch64-apple-darwin, protocol 1) confirming standard sessionId fork, filtered models, and --permission-mode bypass.",
   "verified_versions": [
-    "0.0.2-alpha.0.dev.20261229.4"
+    "0.0.2-alpha.0.dev.20261229.4",
+    "0.0.2-alpha.0.dev.20261230.5"
   ],
   "login_command": [
     "si",
@@ -81,7 +82,7 @@
     "plan": true,
     "session_permission_change": true,
     "allow_unadvertised_acp_mode": false,
-    "resume": false,
+    "resume": true,
     "fork": true,
     "steer": false,
     "compact": false,
