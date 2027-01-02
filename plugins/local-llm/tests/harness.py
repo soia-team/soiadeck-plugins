@@ -27,7 +27,7 @@ PREFIX = "/api/plugins/local-llm"
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-_PROTECTED_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21998, 21999})
+_PROTECTED_PORTS = frozenset({5173, 9333, 21005, 21010, 21011, 21997, 21998, 21999})
 _RESERVED_LOCK = threading.Lock()
 _RESERVED_PORTS: set[int] = set()
 _RESERVED_BASES: list[int] = []
